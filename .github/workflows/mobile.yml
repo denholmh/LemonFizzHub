@@ -1,0 +1,51 @@
+# Starts iOS/Android builds on Expo Application Services (EAS). Builds run on Expo's
+# servers; this job only uploads the project. Needs secrets.EXPO_TOKEN
+# (expo.dev > Account settings > Access tokens) and an EAS project linked in app.config.ts.
+name: Mobile build
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile (eas.json)
+        type: choice
+        options: [preview, production, development]
+        default: preview
+      platform:
+        type: choice
+        options: [all, ios, android]
+        default: all
+      submit:
+        description: Submit to TestFlight / Play internal testing when the build finishes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Start EAS build
+        working-directory: apps/mobile
+        env:
+          PROFILE: ${{ inputs.profile }}
+          PLATFORM: ${{ inputs.platform }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          args=(--platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait)
+          if [ "$SUBMIT" = "true" ]; then args+=(--auto-submit); fi
+          eas build "${args[@]}"

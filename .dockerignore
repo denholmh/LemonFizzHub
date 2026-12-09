@@ -1,0 +1,16 @@
+# Keep the build context small: images install their own dependencies.
+**/node_modules
+**/dist
+**/.turbo
+**/.expo
+**/*.log
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+docs
+design
+infra
+# The mobile app is built by EAS, not Docker.
+apps/mobile

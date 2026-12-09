@@ -1,0 +1,129 @@
+# Lemon Fizz Hub production stack for a FlyWP server (or any Docker host running
+# nginx-proxy + acme-companion). FlyWP's proxy routes each hostname to the container
+# that declares it in VIRTUAL_HOST and issues the Let's Encrypt certificate for LETSENCRYPT_HOST.
+#
+#   web      hub.example.com       static web app (nginx, port 8080)
+#   api      api.hub.example.com   REST API + Socket.IO realtime gateway (port 4000)
+#   worker   (internal)            push notifications, email and scheduled jobs
+#   migrate  (one-shot)            applies database migrations before api/worker start
+#   postgres, redis                internal only, never joined to the proxy network
+#
+# Settings live in .env next to this file (see .env.example). Deploy with ./deploy.sh.
+name: lemonfizz-hub
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-api-env: &api-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgres://lemonfizz:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/lemonfizz
+  REDIS_URL: redis://redis:6379
+  API_ORIGIN: https://${API_HOST:?set API_HOST in .env}
+  WEB_ORIGIN: https://${WEB_HOST:?set WEB_HOST in .env}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  MAIL_TRANSPORT: smtp
+  SMTP_URL: ${SMTP_URL:?set SMTP_URL in .env}
+  MAIL_FROM: ${MAIL_FROM:-Lemon Fizz Hub <hub@example.com>}
+  PUSH_PROVIDER: ${PUSH_PROVIDER:-expo}
+  EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+  OWNER_EMAIL: ${OWNER_EMAIL:-}
+  OWNER_NAME: ${OWNER_NAME:-Owner}
+  TRUST_PROXY: "true"
+
+x-api-image: &api-image ${API_IMAGE:-ghcr.io/denholmh/lemonfizzhub/api}:${IMAGE_TAG:-latest}
+
+services:
+  migrate:
+    image: *api-image
+    command: ["node", "dist/migrate.js"]
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck: { disable: true }
+    restart: "no"
+    logging: *logging
+
+  api:
+    image: *api-image
+    environment:
+      <<: *api-env
+      VIRTUAL_HOST: ${API_HOST}
+      VIRTUAL_PORT: "4000"
+      LETSENCRYPT_HOST: ${API_HOST}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [default, proxy]
+    init: true
+    restart: unless-stopped
+    logging: *logging
+
+  worker:
+    image: *api-image
+    command: ["node", "--enable-source-maps", "dist/worker.js"]
+    environment: *api-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck: { disable: true }
+    init: true
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/denholmh/lemonfizzhub/web}:${IMAGE_TAG:-latest}
+    environment:
+      API_URL: https://${API_HOST}
+      APPLE_APP_ID: ${APPLE_APP_ID:-}
+      ANDROID_PACKAGE: ${ANDROID_PACKAGE:-}
+      ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}
+      VIRTUAL_HOST: ${WEB_HOST}
+      VIRTUAL_PORT: "8080"
+      LETSENCRYPT_HOST: ${WEB_HOST}
+    networks: [proxy]
+    restart: unless-stopped
+    logging: *logging
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lemonfizz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: lemonfizz
+    volumes: [postgres:/var/lib/postgresql/data]
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lemonfizz -d lemonfizz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    # BullMQ needs noeviction; appendonly keeps queued jobs across restarts.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # FlyWP's shared proxy network. Check the name on the server with `docker network ls`
+  # (FlyWP's guide uses site-network; some servers show proxy-network).
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-site-network}
+
+volumes:
+  postgres:
+  redis:

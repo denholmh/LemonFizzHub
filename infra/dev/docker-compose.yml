@@ -1,0 +1,40 @@
+# Local development services: Postgres, Redis and Mailpit (catches outgoing email).
+#   pnpm services:up      start
+#   pnpm services:down    stop (data is kept in named volumes)
+# Mailpit's inbox is at http://localhost:8025 when the API runs with
+#   MAIL_TRANSPORT=smtp SMTP_URL=smtp://localhost:1025
+name: lemonfizz-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lemonfizz
+      POSTGRES_PASSWORD: lemonfizz
+      POSTGRES_DB: lemonfizz
+    ports: ["5432:5432"]
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lemonfizz -d lemonfizz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["6379:6379"]
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+
+volumes:
+  postgres:
+  redis:

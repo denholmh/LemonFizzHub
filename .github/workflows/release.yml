@@ -1,0 +1,78 @@
+# Builds the API and web images on every push to main, publishes them to GitHub Container
+# Registry, then (once the server is configured) deploys them to the FlyWP server over SSH.
+#
+# Deployment settings (Settings > Secrets and variables > Actions, "production" environment):
+#   vars.DEPLOY_HOST              server hostname or IP; deployment is skipped while unset
+#   vars.DEPLOY_USER              SSH user that can run docker
+#   vars.DEPLOY_PATH              folder holding docker-compose.yml, .env and deploy.sh
+#   vars.DEPLOY_HOST_FINGERPRINT  SHA256 host-key fingerprint (ssh-keyscan HOST | ssh-keygen -lf -)
+#   secrets.DEPLOY_SSH_KEY        private key for DEPLOY_USER (a deploy-only key)
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Publish ${{ matrix.app }} image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Image name (GHCR needs lowercase)
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.app }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ github.sha }}
+            ${{ steps.image.outputs.name }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  deploy:
+    name: Deploy to FlyWP
+    needs: images
+    if: ${{ vars.DEPLOY_HOST != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: appleboy/ssh-action@v1
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ vars.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
+          envs: IMAGE_TAG,DEPLOY_PATH
+          script: cd "$DEPLOY_PATH" && ./deploy.sh "$IMAGE_TAG"

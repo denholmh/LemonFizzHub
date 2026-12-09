@@ -1,0 +1,10 @@
+# Keeps workflow actions and base images current. npm dependencies are upgraded
+# deliberately (Expo SDK upgrades move many packages together).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+  - package-ecosystem: docker
+    directories: [/apps/api, /apps/web]
+    schedule: { interval: monthly }
