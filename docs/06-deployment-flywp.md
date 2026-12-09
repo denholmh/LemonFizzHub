@@ -1,0 +1,165 @@
+# 6. Deployment on FlyWP
+
+Production runs as a Docker Compose stack on a FlyWP server, behind the nginx-proxy and Let's Encrypt
+companion that FlyWP already runs. Files: [`infra/flywp/`](../infra/flywp).
+
+```
+web      hub.example.com       static web app (nginx :8080)
+api      api.hub.example.com   REST API + Socket.IO (:4000)
+worker   internal              push, email, scheduled jobs
+migrate  one-shot              database migrations, then exits
+postgres internal              data (named volume)
+redis    internal              queues and realtime fan-out (named volume)
+```
+
+Only `web` and `api` join FlyWP's proxy network. Postgres and Redis are never exposed.
+
+FlyWP references: [custom Docker container with SSL](https://flywp.com/docs/server/setting-up-a-custom-docker-container-with-ssl-in-flywp/),
+[n8n with Docker Compose](https://flywp.com/blog/13138/deploy-n8n-workflow-automation-with-docker-compose/),
+[Uptime Kuma on FlyWP](https://flywp.com/blog/13130/selfhost-uptime-kuma).
+
+## Server size
+
+Start with 2 vCPU, 4 GB RAM and 40 GB disk. That holds the whole stack, including the planned rostering
+engine, with room to spare at LFC's size.
+
+## First deployment
+
+1. **DNS.** Point A (and AAAA, if the server has IPv6) records for `hub.<domain>` and
+   `api.hub.<domain>` at the server, and wait until they resolve. Certificates are issued on first
+   start and need DNS to be correct.
+2. **Images.** Push to `main` (or run the _Release_ workflow by hand). It publishes
+   `ghcr.io/<owner>/<repo>/api` and `/web`, tagged with the commit SHA and `latest`.
+3. **Folder on the server.** SSH in and create a folder for the stack, then copy the four files from
+   `infra/flywp/` into it:
+
+   ```bash
+   mkdir -p ~/lemonfizz-hub/backups && cd ~/lemonfizz-hub
+   ```
+
+   From your computer:
+
+   ```bash
+   scp infra/flywp/{docker-compose.yml,.env.example,deploy.sh,backup.sh} <user>@<server>:lemonfizz-hub/
+   ```
+
+4. **Proxy network name.** FlyWP's guide uses `site-network`; some servers show `proxy-network`.
+
+   ```bash
+   docker network ls
+   ```
+
+5. **Registry login** (needed while the GitHub repository is private). Create a GitHub classic personal
+   access token with only `read:packages`, then:
+
+   ```bash
+   docker login ghcr.io -u <github-username>
+   ```
+
+6. **Settings.** Copy `.env.example` to `.env`, fill it in and lock it down:
+
+   ```bash
+   cp .env.example .env && chmod 600 .env && nano .env
+   ```
+
+   Generate `POSTGRES_PASSWORD` and `JWT_SECRET` with `openssl rand -hex 32` (hex keeps the password
+   safe inside the database URL). Set `OWNER_EMAIL` to Claire's address so the first migration creates
+   her owner account.
+
+7. **Deploy.**
+
+   ```bash
+   ./deploy.sh
+   ```
+
+   It pulls the images, runs migrations, starts everything and waits until the API and web report
+   healthy (up to three minutes). The compose file refuses to start if a required secret is missing.
+
+8. **Check.** `https://api.hub.<domain>/readyz` returns `{"ok":true}`; `https://hub.<domain>` loads;
+   Claire can sign in with the emailed code.
+
+If your FlyWP dashboard offers a custom Docker app, you can paste `docker-compose.yml` there and enter
+the `.env` values in its environment settings instead of steps 3–7; the stack is the same.
+
+## Automatic deploys from GitHub
+
+The _Release_ workflow deploys every push to `main` once these are set (repository _Settings → Secrets
+and variables → Actions_, environment **production**):
+
+| Name                      | Kind     | Value                                                                                                     |
+| ------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| `DEPLOY_HOST`             | variable | Server hostname or IP. Deploys are skipped while it is empty.                                             |
+| `DEPLOY_USER`             | variable | SSH user that can run Docker                                                                              |
+| `DEPLOY_PATH`             | variable | The stack folder, e.g. `/home/<user>/lemonfizz-hub`                                                       |
+| `DEPLOY_HOST_FINGERPRINT` | variable | `ssh-keyscan <server> \| ssh-keygen -lf -` (the SHA256 value), so the workflow refuses an impostor server |
+| `DEPLOY_SSH_KEY`          | secret   | Private half of a key made only for deploys, whose public half is in the user's `~/.ssh/authorized_keys`  |
+
+Add required reviewers to the _production_ environment if deploys should wait for approval.
+
+## Day-to-day operations
+
+| Task                                   | Command (in the stack folder)                    |
+| -------------------------------------- | ------------------------------------------------ |
+| Status                                 | `docker compose ps`                              |
+| Logs                                   | `docker compose logs -f api worker`              |
+| Deploy a specific version or roll back | `./deploy.sh <commit-sha>`                       |
+| Restart one service                    | `docker compose restart api`                     |
+| Database shell                         | `docker compose exec postgres psql -U lemonfizz` |
+
+Migrations only move forward. Rolling back the code does not undo a schema change, so take a backup
+before a release that changes the database (`./backup.sh`), and write migrations that the previous
+version can still run against (add columns before using them; drop them a release later).
+
+## Backups
+
+`backup.sh` writes a compressed `pg_dump` to `backups/`, readable only by the owner, and deletes dumps
+older than `KEEP_DAYS` (14 by default). Schedule it nightly with `crontab -e`:
+
+```
+15 2 * * * /home/<user>/lemonfizz-hub/backup.sh >> /home/<user>/lemonfizz-hub/backups/backup.log 2>&1
+```
+
+**Keep an off-site copy.** Install `rclone`, configure an encrypted remote (`rclone config`, using a
+`crypt` remote over Backblaze B2, S3 or similar), and set `BACKUP_REMOTE` in the crontab line. A
+server-only backup does not survive losing the server.
+
+**Restore** (test this every few months on a spare server):
+
+```bash
+docker compose exec -T postgres pg_restore -U lemonfizz -d lemonfizz --clean --if-exists < backups/<file>.dump
+```
+
+Redis holds only queues and transient state; it does not need backing up.
+
+## Monitoring
+
+- An uptime check on `https://api.hub.<domain>/readyz` (checks Postgres and Redis) and on the web
+  home page, alerting by email or SMS. Uptime Kuma on the same FlyWP account works, as does any hosted
+  monitor.
+- Logs are rotated automatically (10 MB × 5 per container).
+- Error tracking (for example Sentry) is worth adding before go-live; it needs a DSN in `.env` and a few
+  lines in the API, web and mobile apps.
+
+## Email deliverability
+
+Sign-in codes depend on email arriving. Use a transactional provider (Postmark, Amazon SES, Mailgun or a
+Google Workspace SMTP relay), send from a domain LFC controls, and publish its SPF, DKIM and DMARC records
+before go-live.
+
+## Troubleshooting
+
+| Symptom                                  | Likely cause                                                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 502 or the wrong site                    | The container isn't on the proxy network, or `PROXY_NETWORK` names the wrong network                                            |
+| Certificate not issued                   | DNS didn't resolve to the server when the container started; fix DNS, then `docker compose up -d --force-recreate web api`      |
+| Web loads but every request fails (CORS) | `WEB_HOST` doesn't match the address in the browser                                                                             |
+| Messages only appear after refresh       | WebSocket blocked by something in front of FlyWP (a CDN or firewall); `wss://api…/realtime` must pass through                   |
+| No sign-in emails                        | `SMTP_URL` wrong or the provider rejected the sender; see `docker compose logs api`                                             |
+| No push notifications                    | `PUSH_PROVIDER=expo`, the app's EAS project ID, and the FCM key on Expo for Android; see [mobile release](07-mobile-release.md) |
+
+## Testing the stack locally
+
+The same images and compose file run on any machine with Docker. To try production mode locally, build
+the images, point `API_IMAGE`/`WEB_IMAGE` at them, and add a small override that publishes ports and sets
+`WEB_ORIGIN`/`API_URL` to `http://localhost` addresses. This is how the stack was verified before release
+(sign-in codes over SMTP, an invite, and a live message between two browsers).

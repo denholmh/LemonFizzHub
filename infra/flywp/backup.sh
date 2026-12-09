@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nightly database backup. Add to the server's crontab, for example:
-#   15 2 * * * /home/fly/lemonfizz-hub/backup.sh >> /home/fly/lemonfizz-hub/backups/backup.log 2>&1
+#   15 2 * * * /path/to/lemonfizz-hub/backup.sh >> /path/to/lemonfizz-hub/backups/backup.log 2>&1
 # Restore into a running stack:
 #   docker compose exec -T postgres pg_restore -U lemonfizz -d lemonfizz --clean --if-exists < backups/<file>.dump
 set -euo pipefail

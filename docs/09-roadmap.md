@@ -1,0 +1,72 @@
+# 9. Roadmap, effort and running costs
+
+Estimates are in **developer-weeks** for one experienced full-stack developer, as low–high ranges.
+Multiply by the agreed weekly rate for cost. They assume prompt feedback from Claire at each milestone,
+and include testing and documentation, but not time spent waiting on app store reviews or third
+parties.
+
+## Already built (foundation)
+
+Working and tested in this repository:
+
+- Monorepo, shared types and API client, CI, Docker images, FlyWP production stack, backups.
+- Passwordless sign-in (email link or code) on web and mobile; sessions and push registration.
+- Realtime messaging: private, group, location and business chats; read receipts; typing; mute;
+  search; push notifications with focus-aware suppression; notifications inbox.
+- Directory with contact details for everyone and confidential records for authorised admins.
+- Admins and permissions: owner-defined roles, per-shop assignments, invites, enforced by the API.
+- A modern web console (the most capable client) and the iPhone/Android app shell with chat and
+  directory.
+
+## Release 1: replace Connecteam
+
+| Milestone                      | Scope                                                                                                                                                                                                                                                                                                                                                                                                                     | Weeks     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| **M1 Records and rosters**     | Businesses, spaces, agreement types, agreements, blocks, hour commitments, groups (admin screens). Shop and custom rosters with access rules; opening hours and overrides; shared availability (web and mobile, including a guided list flow); manual roster builder; cross-roster conflict protection; publish, notify, acknowledge; unified "my shifts"; hours per business, shop and block with credited-shop override | 7–10      |
+| **M2 Automatic rostering**     | Solver service with fair proportional allocation and diagnostics; draft review with live metrics, locking and partial regeneration; AI rule capture, draft explanations and conversational adjustments                                                                                                                                                                                                                    | 7–10      |
+| **M3 Cover and communication** | _Unable to work this shift_ options A–D with deadlines, reminders, escalation, history and admin oversight (no automatic charging); announcements with targeting, scheduling, read receipts and acknowledgement; chat attachments; Knowledge Hub; forms, tasks, checklists and basic onboarding                                                                                                                           | 8–11      |
+| **M4 Launch**                  | Vendor home ("things I need to do"), admin dashboard v1, exports, audit log; accessibility review and task testing with vendors; Connecteam import; store submission; a shadow block run alongside Connecteam; go-live support                                                                                                                                                                                            | 4–6       |
+| **Total**                      |                                                                                                                                                                                                                                                                                                                                                                                                                           | **26–37** |
+
+M1 can go live on its own for rosters while Connecteam is still used for the rest; Connecteam can be
+switched off after M3, or M4 at the latest.
+
+### Effect of Claire's clarifications
+
+Compared with the scope before her email:
+
+| Request                                                                                                                            | Effect                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Vendor contact details visible to all vendors                                                                                      | None; already built this way                                                            |
+| No self-removal from shifts                                                                                                        | None; slightly simpler than a drop feature                                              |
+| Multiple rosters, shared availability, per-roster access, cross-roster conflicts, unified view, no developer for new shops/rosters | +1.5–2.5 weeks (inside M1)                                                              |
+| Hours tracked per shop with credited-shop override                                                                                 | +0.5–1 week (inside M1)                                                                 |
+| Custom admin permissions, by location, managed by Claire                                                                           | +1.5–2 weeks, mostly already done; about half a week remains, spread across the modules |
+| AI-assisted rostering (added after the meeting)                                                                                    | +2–3 weeks (inside M2), plus usage costs below                                          |
+
+## Later stages
+
+| Stage          | Scope                                                                                                                                                                      | Weeks                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Soon           | Digital signatures; automatic rent and shift-obligation calculation; improved admin dashboard; renewals (stay, leave, change per space); guided onboarding; payment status | 8–12                                           |
+| Integrations   | Website applications into the Hub (profiles, agreements, chats, groups created automatically); Xero invoices; Square sales reports; marketplace links                      | 6–10, depending on provider APIs and decisions |
+| Fizz assistant | Text first, then voice, on the AI tool layer                                                                                                                               | 4–6 for a first version                        |
+| Spaces         | Visual floor plans, vacancies, waiting lists, bump-in/out reports                                                                                                          | 4–6                                            |
+
+## Running costs
+
+Estimates in Australian dollars unless noted; check current prices when the accounts are opened.
+
+| Item                                 | Cost                                                                                                                                     |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Server (2 vCPU, 4 GB) through FlyWP  | About A$35–60 a month for the server, plus the FlyWP plan                                                                                |
+| Off-site encrypted backups           | Under A$5 a month                                                                                                                        |
+| Transactional email                  | A$0–25 a month at LFC's volume                                                                                                           |
+| Apple Developer Program              | A$149 a year                                                                                                                             |
+| Google Play                          | US$25 once                                                                                                                               |
+| Expo (builds and push)               | Free plan to start; a paid plan only if build volume grows                                                                               |
+| Claude API for AI rostering          | About US$5–30 a month (see [rostering](04-rostering-and-ai.md#model-and-cost))                                                           |
+| Error tracking and uptime monitoring | Free tiers to start                                                                                                                      |
+| Maintenance and support              | A monthly retainer for security updates, dependency and Expo SDK upgrades (twice a year), backups checks and small changes; to be agreed |
+
+Not needed: per-user licences. Unlike Connecteam, costs do not grow with the number of vendors.

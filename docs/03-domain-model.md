@@ -1,0 +1,160 @@
+# 3. Domain model
+
+This answers the meeting-notes question _"How should business, user, space and agreement records be
+structured to avoid rebuilding later?"_. The core idea: **the business is the unit of obligation, a
+person is the unit of attendance.** A business holds space agreements; agreements create hour
+commitments per shop per block; shifts are worked by a person on behalf of a business, and credited to a
+shop's commitment.
+
+Tables marked ✅ exist in `apps/api/src/db/schema.ts` today. The rest are the planned release 1 schema.
+
+## Entity map
+
+```mermaid
+erDiagram
+  USERS ||--o{ BUSINESS_MEMBERS : "logs in for"
+  BUSINESSES ||--o{ BUSINESS_MEMBERS : has
+  BUSINESSES ||--o{ AGREEMENTS : holds
+  SHOPS ||--o{ SPACES : contains
+  SPACES ||--o{ AGREEMENTS : "let under"
+  AGREEMENT_TYPES ||--o{ AGREEMENTS : defines
+  SHOPS ||--o{ BLOCKS : runs
+  BLOCKS ||--o{ HOUR_COMMITMENTS : "per block"
+  BUSINESSES ||--o{ HOUR_COMMITMENTS : owes
+  SHOPS ||--o{ HOUR_COMMITMENTS : "at shop"
+  ROSTERS ||--o{ SHIFTS : contains
+  SHOPS ||--o{ ROSTERS : "shop roster"
+  ROSTERS ||--o{ ROSTER_ACCESS : "who can see / claim"
+  SHIFTS ||--o{ SHIFT_ASSIGNMENTS : "filled by"
+  USERS ||--o{ SHIFT_ASSIGNMENTS : works
+  BUSINESSES ||--o{ SHIFT_ASSIGNMENTS : "responsible"
+  SHOPS ||--o{ SHIFT_ASSIGNMENTS : "credited to"
+  SHIFT_ASSIGNMENTS ||--o{ COVER_REQUESTS : "unable to work"
+  USERS ||--o{ AVAILABILITY : "enters once"
+  GROUPS ||--o{ GROUP_MEMBERS : has
+  ADMIN_ROLES ||--o{ ADMIN_ASSIGNMENTS : grants
+  USERS ||--o{ ADMIN_ASSIGNMENTS : "is admin via"
+  SHOPS ||--o{ ADMIN_ASSIGNMENTS : "limited to"
+```
+
+## Records
+
+| Table                     | Purpose                                                                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ✅ `users`                | A person who can sign in: name, email, phone, status (invited, active, disabled), `is_owner`.                                                                          |
+| ✅ `businesses`           | The central business record: trading name, contact details, product categories, status (active, upcoming, inactive, former), private admin notes (confidential).       |
+| ✅ `business_members`     | Logins linked to a business, with a role (primary, member). Several people can share one business's obligations.                                                       |
+| ✅ `shops`                | A location: name, address, timezone (default Australia/Adelaide), active flag. Adding a shop is a form in Settings.                                                    |
+| ✅ `business_shops`       | Which shops a business trades in (drives location chats and the directory today; derived from agreements once those exist).                                            |
+| `spaces`                  | A rentable space in a shop: label, type, size, status. A business can hold two spaces in one shop.                                                                     |
+| `agreement_types`         | Admin-defined kinds of agreement (e.g. shelf, shift vendor, Young Entrepreneurs, marketplace) with default price, frequency, and shift-obligation rule.                |
+| `agreements`              | Business × space × type × dates: price, frequency, discounts, Christmas uplift, status, document links, signed date. Confidential. History is kept, never overwritten. |
+| `blocks`                  | A shop's trading block: dates (6, 8, 10 weeks or any length), renewal point and deadline. Different shops have different block dates.                                  |
+| `hour_commitments`        | Required hours per business, per shop, per block. Calculated from agreements, then adjustable (manual change, seasonal uplift) with a reason and who changed it.       |
+| `groups`, `group_members` | Custom groups (shift vendors, Young Entrepreneurs, marketplace…); people can be in several. Used for targeting and access.                                             |
+
+## Rosters and shifts
+
+| Table                      | Purpose                                                                                                                                                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rosters`                  | `kind` = shop or custom (workshop, event, bump-in, training…). A shop roster belongs to a shop; a custom roster may name a shop or a venue. Created by an admin with _Shops & settings_.                                                                                                                                  |
+| `roster_access`            | Who can see a roster and who can claim its open shifts, by group or business. Answers Claire's "control which rosters each vendor can access".                                                                                                                                                                            |
+| `opening_hours`            | Per shop, per weekday: open and close times, staffing level. `opening_hour_overrides` change single dates (holidays, events, late nights, double staffing).                                                                                                                                                               |
+| `shifts`                   | Roster, shop worked at, start and end (`timestamptz`), status (draft, published, cancelled), `open` (claimable), `locked` (survives regeneration), notes.                                                                                                                                                                 |
+| `shift_assignments`        | Who works a shift: `user_id` (the person), `business_id` (whose obligation), `credited_shop_id` and `credited_block_id` (whose hours it counts towards, default = where it's worked), `source` (allocated, claimed, swap, own replacement, paid cover, LFC cover), `acknowledged_at`.                                     |
+| `availability_patterns`    | A person's recurring weekly availability: weekday, time range, `kind` = unavailable or preferred, optional `shop_id` for shop-specific preferences. Blank time = flexible.                                                                                                                                                |
+| `availability_exceptions`  | Date-specific overrides (holidays, appointments), same kinds.                                                                                                                                                                                                                                                             |
+| `availability_submissions` | When a person last confirmed their availability for a period, so "not submitted yet" is distinguishable from "submitted and flexible".                                                                                                                                                                                    |
+| `roster_rules`             | Hard restrictions and soft preferences in a structured form: scope (everyone, shop, business, person), kind (min/max shift length, max hours per day, minimum rest between shifts, earliest start, latest finish, preferred full days…), parameters, `hard` flag, reason. Created through forms or the AI rule assistant. |
+| `roster_runs`              | Each automatic generation: inputs snapshot, solver status, objective, coverage and fairness metrics, AI explanation, who ran it.                                                                                                                                                                                          |
+| `roster_changes`           | Append-only history of every change to a published roster (who, what, why, AI-suggested or not).                                                                                                                                                                                                                          |
+| `cover_requests`           | _Unable to work this shift_: assignment, option (A swap, B own replacement, C paid cover, D LFC cover), target person (A, B), offered rate or amount (C), LFC rate and total (D), deadline, status (pending, accepted, declined, withdrawn, resolved, escalated), resolution.                                             |
+| `cover_responses`          | Replies to a paid-cover advertisement; the original vendor picks one, who then formally accepts.                                                                                                                                                                                                                          |
+
+### Shared availability
+
+Availability belongs to the **person**, not to a roster. Every roster and the rostering engine read the
+same rows, so a vendor enters it once (Claire's point 3). Shop-specific preferences are optional rows
+with a `shop_id`.
+
+### Double-booking protection across all rosters
+
+A person cannot hold two overlapping active assignments in any rosters. This is enforced by the
+database itself, not only by the app:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+ALTER TABLE shift_assignments
+  ADD CONSTRAINT no_overlapping_shifts
+  EXCLUDE USING gist (user_id WITH =, during WITH &&)
+  WHERE (status = 'active');
+```
+
+`during` is the shift's time range copied onto the assignment. Travel time or minimum rest between shops
+are rules (`roster_rules`) checked by the app and the engine, with an authorised override that is logged.
+
+### Unified "my shifts"
+
+One query over `shift_assignments` for the person (and, optionally, everyone in their business), across
+every roster, sorted by time. This view is the vendor's home for shifts on web and mobile.
+
+### No self-removal
+
+There is no endpoint that lets a vendor delete their own assignment. Ending an assignment requires
+either an accepted cover request (which transfers it atomically) or an admin with
+_Override allocations_ (`roster.assign_override`) for that shop. Every change writes `roster_changes`.
+
+## Hours and crediting
+
+For each business, shop and block:
+
+| Figure      | Definition                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required    | `hour_commitments` total, including adjustments                                                                                                |
+| Allocated   | Hours of published, future, active assignments **credited** to that shop and block                                                             |
+| Completed   | Hours of past, active assignments credited to that shop and block (no clock-in; a past published shift counts unless an admin marks it missed) |
+| Unallocated | Required − allocated − completed                                                                                                               |
+
+"Credited shop" is a field on the assignment, defaulting to where the shift is worked. An admin with
+_Adjust hours_ can change it, which covers Claire's example of Mount Barker hours worked at Blackwood.
+
+**Proposed crediting rules for swaps and cover** (to confirm with Claire; meeting notes ask to avoid
+double-counting):
+
+| Situation           | Hours credited to                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Own allocated shift | The business that worked it                                                                                    |
+| A. Swap             | Each business gets the shift it ends up working                                                                |
+| B. Own replacement  | The original business (its obligation was met by its arrangement); the replacement earns nothing contractually |
+| C. Paid cover       | The original business, as for B; payment is between vendors                                                    |
+| D. Lemon Fizz cover | The original business, flagged _LFC covered_ with the charge recorded                                          |
+| Admin override      | Whatever the admin sets, with a reason                                                                         |
+
+## Communication, knowledge, forms
+
+| Table                                                               | Purpose                                                                                                                |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| ✅ `conversations`, `conversation_members`, `messages`              | Direct, group, location and business chats; read state and mutes per member; full-text search index on messages.       |
+| ✅ `notifications`, `devices`                                       | In-app inbox and push tokens per device.                                                                               |
+| `attachments`                                                       | Files on messages, announcements, articles and form responses (stored on disk or S3-compatible storage).               |
+| `announcements`, `announcement_targets`, `announcement_receipts`    | Schedule and expiry; targets (everyone, groups, shops, businesses, people); per-person read and acknowledgement times. |
+| `knowledge_categories`, `knowledge_articles`, `knowledge_audiences` | Nested categories, articles with rich content, pinning, audience restrictions.                                         |
+| `forms`, `form_questions`, `form_assignments`, `form_responses`     | Reusable forms, targeted with open and close dates; one response per person or per business.                           |
+| `tasks`, `task_assignments`                                         | Tasks and checklists, including onboarding checklists generated per agreement type and shop.                           |
+
+## Access control
+
+| Table                  | Purpose                                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| ✅ `admin_roles`       | Owner-defined roles, each a set of permissions from the catalogue in `packages/shared/src/permissions.ts`. |
+| ✅ `admin_assignments` | User × role × shop (or all shops). A person can hold different roles in different shops.                   |
+| `audit_log`            | Sensitive actions: admin changes, exports, overrides, confidential record views.                           |
+
+Details in [permissions](05-permissions.md).
+
+## Migration from Connecteam
+
+A one-off import script maps Connecteam exports (CSV/Excel) into `users`, `businesses`,
+`business_members`, `groups` and future `shifts`. What Connecteam can export (for example, chat history)
+needs checking against LFC's account before the cut-over. The plan is a dry run on a copy, a review
+with Claire, then a final import the weekend before go-live.

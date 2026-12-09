@@ -1,0 +1,240 @@
+# 4. Rostering engine and AI-assisted rostering
+
+The meeting notes' highest priority is _"intelligent automatic rostering across locations, with fair
+allocation and full admin control"_. This design splits the job in two:
+
+- **An optimisation solver** does the maths: hard rules, coverage, fair proportional allocation. It is
+  exact, repeatable and explainable, and it never breaks a hard rule.
+- **AI (Claude)** handles language: turning rules written in plain English into structured rules,
+  explaining a draft, and taking requests like "give Sam fewer Saturdays", which it turns into solver
+  runs and proposals.
+
+Neither publishes anything. An admin reviews every draft and every AI proposal, and the solver checks
+every AI proposal against the hard rules before the admin sees it.
+
+```mermaid
+flowchart LR
+  IN[Opening hours, staffing levels,<br/>availability, rules,<br/>hour commitments, locks] --> S[CP-SAT solver]
+  S --> D[Draft roster<br/>+ metrics + issues]
+  D --> UI[Admin review<br/>edit, lock, regenerate]
+  AI[Claude:<br/>rules, explanations,<br/>conversational changes] -- proposes --> S
+  D -- summary --> AI
+  UI --> P[Publish → notify vendors]
+```
+
+## Answers to the meeting-notes questions
+
+- **Is an intelligent scheduling engine feasible within budget? Can existing tools be used?** Yes.
+  Google OR-Tools' CP-SAT solver is free, open source (Apache 2.0) and among the best at exactly this
+  kind of problem (shift scheduling with hard and soft constraints). We write the model, not a solver.
+- **Variable shift lengths across shops, individual restrictions, fair allocation?** Yes. The engine
+  chooses shift boundaries within the opening hours, per shop and per day, honours each person's
+  restrictions across all rosters, and spreads hours in proportion to each business's obligation.
+
+## Inputs
+
+| Input                                               | Source                                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Opening hours and staffing levels per shop, per day | `opening_hours` + date overrides (holidays, events, late nights, double staffing)                       |
+| Period and block                                    | The block being rostered (or selected days and weeks within it)                                         |
+| People and the businesses they work for             | `business_members`, `roster_access` (who may be rostered here)                                          |
+| Availability                                        | Weekly patterns + exceptions: unavailable (hard), preferred (bonus), blank (flexible once submitted)    |
+| Rules                                               | `roster_rules`: hard restrictions and soft preferences at everyone, shop, business or person level      |
+| Already fixed shifts                                | Locked assignments and published shifts in **other** rosters, so nobody is double-booked across rosters |
+| Targets                                             | `hour_commitments` per business, per shop, per block                                                    |
+
+## Model
+
+Time is cut into 15-minute slots. For each shop and day the engine builds **candidate shifts**: every
+start and end within opening hours that satisfies the length rules (default 3–4.5 hours; 8–8.5 hour full
+days for people who prefer them; short local shifts such as 9–10am only for people with that exception).
+Decision variable: `x[p, s] = 1` if person `p` works candidate shift `s`.
+
+**Hard constraints** (never broken; an admin can override afterwards with _Override allocations_, which
+is logged):
+
+- Coverage of every slot at the required staffing level (if impossible, the gap is reported, not hidden).
+- No overlap for a person across all rosters, including fixed shifts elsewhere.
+- Unavailable times; shops a person may not work at; roster access.
+- Mandatory personal restrictions, for example "maximum 2-hour shifts" or "a full day between shifts
+  across both locations"; maximum shifts or hours per day; minimum rest.
+- Locked shifts and assignments.
+
+**Soft goals** (weighted, admin-tunable):
+
+1. **Fair, proportional allocation** (the main objective; below).
+2. Preferred times and shops, preferred full days, mornings or late nights.
+3. Practical shift lengths (fewer very short shifts), continuity within a day.
+4. Stability: when regenerating, stay close to the previous draft except where something changed.
+
+### Fair, proportional allocation
+
+For each shop and block, the engine computes the **demand ratio**:
+
+```
+ratio = min(1, hours needed to cover the roster / total contractual hours offered)
+target(business) = ratio × required hours(business)
+```
+
+It then minimises each business's deviation from its target, both in total and in the worst case
+(so nobody lands far from the rest), separately by shop and block.
+
+Claire's example: if only 70% of hours are needed, businesses with 30, 60 and 90 required hours get
+targets of **21, 42 and 63**, rather than some getting 40% and others 95%.
+
+After solving, every business gets an allocation percentage and, where it is below target, a reason:
+
+| Flag                 | Meaning                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| Limited availability | The business's people offered fewer workable hours than the target                    |
+| Restrictions         | Its hard rules (for example 2-hour maximum) made the target unreachable               |
+| Low demand           | Fewer hours were needed than everyone's obligations; everyone is proportionally lower |
+| Coverage trade-off   | Covering a gap required moving hours elsewhere                                        |
+
+This is the meeting notes' "distinguish insufficient staffing demand from limited availability".
+
+### Scale
+
+LFC's size (a few shops, tens of vendors, 6–10 week blocks) gives a model of tens of thousands of
+variables after availability filtering, which CP-SAT handles in seconds to a few minutes. Runs are
+background jobs with a time limit; the admin sees progress live and can stop early and keep the best
+draft found. If a long block ever proves slow, the engine solves week by week while carrying fairness
+targets forward.
+
+## Admin review and publishing
+
+The web roster builder shows a timeline per shop (and a list view for screen readers):
+
+- Coverage gaps, clashes, rule warnings and allocation totals and percentages per business, updating as
+  shifts are added, removed, moved, resized or reassigned.
+- Lock any shift or assignment; regenerate selected days or weeks without losing locked changes.
+- Save drafts; publish only on approval; vendors affected by a published change get a push and an
+  in-app notification, and must acknowledge new shifts.
+- Overrides of hard rules need _Override allocations_ and a reason, and are logged.
+
+## The AI layer
+
+Built on the Claude API from the TypeScript back end (`@anthropic-ai/sdk`). Four features, in order of
+value:
+
+### 1. Rules in plain English
+
+An admin types _"Maya can only do 9 to 10am openings at Blackwood on school days, and never more than
+two hours"_. Claude returns structured rules matching the `roster_rules` schema, plus questions about
+anything ambiguous ("Which days count as school days?"). The admin sees them as editable cards and saves
+them; nothing is saved automatically.
+
+Implementation: structured outputs, so the response is guaranteed to match the schema. A sketch:
+
+```ts
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+
+const client = new Anthropic(); // ANTHROPIC_API_KEY from the environment
+
+const response = await client.messages.parse({
+  model: 'claude-opus-5-5',
+  max_tokens: 16000,
+  system: [{ type: 'text', text: RULES_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+  messages: [{ role: 'user', content: `People: ${pseudonymousRefs}\n\nRule: ${adminText}` }],
+  output_config: { effort: 'medium', format: zodOutputFormat(RuleDraftSchema) },
+});
+if (response.stop_reason === 'refusal' || !response.parsed_output) {
+  // show "couldn't interpret that rule; please use the form" instead
+}
+```
+
+### 2. Draft explanations
+
+After each run, Claude turns the solver's metrics and flags into a short, plain-English summary for the
+admin: what was covered, where the gaps are and why, which businesses are below target and the reason,
+and the trade-offs it noticed. The numbers come from the solver; Claude only explains them, and the
+summary links to the underlying figures.
+
+### 3. Conversational adjustments
+
+In the roster builder, an assistant panel takes requests such as _"Sam can't do Saturdays in December;
+fill from whoever is furthest under target"_ or _"rebalance Blackwood week 3 so no one is above 80%"_.
+Claude works through tools that run with the admin's permissions and shop scope:
+
+| Tool                 | Does                                                                              |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `get_draft_summary`  | Coverage, gaps and allocation for a shop and date range                           |
+| `get_person_summary` | One person's hours against target, availability summary, rules                    |
+| `find_candidates`    | Eligible people for a shift, ranked by the solver's own scoring                   |
+| `rerun_solver`       | Re-solve selected days with extra constraints or locks; returns a proposal        |
+| `propose_changes`    | Validate a set of moves against every hard rule; returns violations or a proposal |
+
+The result is always a **proposal**: a diff the admin accepts, edits or discards. Tools are defined with
+`strict: true` so their inputs always match the schema, and the tool loop is our own code so each step is
+logged and nothing is applied without the admin's click.
+
+### 4. Cover suggestions
+
+When a vendor taps _Unable to work this shift_, the system lists eligible replacements (authorised for
+that shop, available, no clashes, within their rules), ranked so that people under target come first.
+The ranking is deterministic; Claude can draft the message to send them.
+
+### Later: Fizz
+
+The same tool layer, with a vendor's permissions, powers the future Fizz assistant ("When is my next
+shift?", "Block out these dates", "Who might cover my shift?"). Fizz confirms before changing anything
+and can never see more than the person could see in the app.
+
+## Guardrails
+
+- The app works fully without AI; every AI feature is an optional shortcut, switchable off in Settings.
+- AI never publishes, never edits a published roster directly, and never bypasses permissions.
+- Every AI proposal is checked by the solver against hard rules before it is shown.
+- AI-originated changes are marked in `roster_changes`.
+- Refusals and errors fall back to the manual path with a clear message. Server-side model fallbacks
+  are enabled so a refused request can be retried on another model automatically.
+
+## Privacy and data handling
+
+- **Data minimisation.** Claude receives pseudonymous references (`V12`, `Shop B`), hours, times and
+  rule text, mapped back to names inside our API. It never receives contact details, agreements,
+  financial information, private notes or documents.
+- **Location.** The Claude API processes requests in the US or globally (the `inference_geo` setting
+  accepts `us` or `global`; there is no Australia-only option). Under the Australian Privacy Principles
+  (APP 8, cross-border disclosure), LFC's privacy policy should say that limited roster data is
+  processed by an overseas AI provider. Minimisation keeps that data low-risk.
+- **Retention and training.** Use an organisation API account under Anthropic's commercial terms;
+  confirm the retention settings and current terms when the account is set up.
+
+## Model and cost
+
+- **Model:** Claude Opus 5.5 (`claude-opus-5-5`) for all four features, with effort tuned per feature
+  (`medium` for rule capture and explanations, `high` for conversational adjustments). Thinking is
+  always on for this model; effort is the control.
+- **Prompt caching** on the stable system prompt, rule catalogue and tool definitions, so repeat calls
+  pay a fraction of the input price for the shared part.
+- **Price (list, November 2026):** US$4 per million input tokens and US$20 per million output tokens.
+
+| Feature                                      | Typical call                     | Approximate cost   |
+| -------------------------------------------- | -------------------------------- | ------------------ |
+| Rule capture                                 | 3k tokens in, 0.5k out           | about US$0.02      |
+| Draft explanation                            | 20k in, 2k out                   | about US$0.12      |
+| Conversational session (10 turns with tools) | 150k in (mostly cached), 15k out | about US$0.50–1.00 |
+
+At LFC's scale that is roughly **US$5–30 a month**, depending on how often rosters are regenerated and
+discussed. Prices should be checked against the current price list when the account is set up.
+
+## Testing
+
+- Golden scenarios, including the 30/60/90 example, mandatory 2-hour maximums, cross-shop rest rules and
+  locked-shift regeneration, run in CI against the engine.
+- Property checks on every draft: no hard rule broken, no overlaps across rosters, locked items kept.
+- A shadow period: generate drafts for a real upcoming block alongside the Connecteam roster and compare
+  with Claire before switching.
+
+## Effort
+
+| Piece                                                                                         | Weeks |
+| --------------------------------------------------------------------------------------------- | ----- |
+| Rostering data model, rosters, availability, rules, manual roster builder, publish and notify | 4–6   |
+| Solver service, fairness model, diagnostics, background runs                                  | 3–4   |
+| Draft review UI: live metrics, lock, regenerate selected days                                 | 2–3   |
+| AI layer: rule capture, explanations, conversational adjustments                              | 2–3   |
+
+These are part of the [roadmap](09-roadmap.md) totals.
