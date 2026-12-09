@@ -1,9 +1,11 @@
 import type {
   AdminDto,
+  AdminPersonDto,
   AdminRoleDto,
   AuthResponse,
   ConversationDto,
   DirectoryBusinessDto,
+  PersonSummaryDto,
   ShopSummary,
 } from '@lemonfizz/shared';
 import { hasPermission } from '@lemonfizz/shared';
@@ -157,5 +159,43 @@ describe('admin roles and location-scoped access', () => {
     const none = (await api<ConversationDto[]>(env, 'GET', '/conversations', { token: jane.accessToken }))
       .body;
     expect(none.filter((c) => c.kind === 'location' || c.kind === 'business')).toHaveLength(0);
+  });
+
+  it('lets the owner add staff and pick anyone as an admin, but not other people', async () => {
+    const people = await api<AdminPersonDto[]>(env, 'GET', '/admin/people', { token: claire.accessToken });
+    expect(people.status).toBe(200);
+    expect(people.body.find((p) => p.email === 'maya@example.com')?.businesses.length).toBeGreaterThan(0);
+
+    expect((await api(env, 'GET', '/admin/people', { token: maya.accessToken })).status).toBe(403);
+    expect(
+      (
+        await api(env, 'POST', '/admin/people', {
+          token: maya.accessToken,
+          body: { name: 'X', email: 'x@example.com' },
+        })
+      ).status,
+    ).toBe(403);
+
+    const invited = await api<AdminPersonDto>(env, 'POST', '/admin/people', {
+      token: claire.accessToken,
+      body: { name: 'Robin Staff', email: 'Robin@Example.com' },
+    });
+    expect(invited.status).toBe(201);
+    expect(invited.body).toMatchObject({ email: 'robin@example.com', status: 'invited', isAdmin: false });
+    expect(env.mailer.lastTo('robin@example.com')?.text).toMatch(/code in the app: \d{6}/);
+
+    const duplicate = await api(env, 'POST', '/admin/people', {
+      token: claire.accessToken,
+      body: { name: 'Robin again', email: 'robin@example.com' },
+    });
+    expect(duplicate.status).toBe(409);
+  });
+
+  it('lists people to message by name and label only', async () => {
+    const res = await api<PersonSummaryDto[]>(env, 'GET', '/people', { token: maya.accessToken });
+    expect(res.status).toBe(200);
+    expect(res.body.some((p) => p.id === maya.user.id)).toBe(false);
+    expect(res.body.find((p) => p.kind === 'owner')?.label).toBe('Owner');
+    expect(Object.keys(res.body[0] ?? {})).toEqual(['id', 'name', 'kind', 'label']);
   });
 });

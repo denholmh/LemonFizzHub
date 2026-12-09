@@ -1,6 +1,7 @@
 import type {
   AdminAssignmentDto,
   AdminDto,
+  AdminPersonDto,
   AdminRoleDto,
   AdminRoleRequest,
   ApiErrorBody,
@@ -10,10 +11,12 @@ import type {
   CreateGroupRequest,
   DevicePlatform,
   DirectoryBusinessDto,
+  InvitePersonRequest,
   MeDto,
   MessageDto,
   MessagePage,
   NotificationDto,
+  PersonSummaryDto,
   ShopSummary,
   UpdateMeRequest,
 } from '@lemonfizz/shared';
@@ -171,6 +174,7 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),
     shops: () => request<ShopSummary[]>('GET', '/shops'),
     directory: () => request<DirectoryBusinessDto[]>('GET', '/directory'),
+    people: () => request<PersonSummaryDto[]>('GET', '/people'),
 
     conversations: {
       list: () => request<ConversationDto[]>('GET', '/conversations'),
@@ -203,6 +207,8 @@ export function createApiClient(options: ApiClientOptions) {
         request<AdminRoleDto>('PUT', `/admin/roles/${id}`, role),
       deleteRole: (id: string) => request<void>('DELETE', `/admin/roles/${id}`),
       admins: () => request<AdminDto[]>('GET', '/admin/admins'),
+      people: () => request<AdminPersonDto[]>('GET', '/admin/people'),
+      invite: (person: InvitePersonRequest) => request<AdminPersonDto>('POST', '/admin/people', person),
       setAssignments: (userId: string, assignments: AdminAssignmentDto[]) =>
         request<AdminDto>('PUT', `/admin/admins/${userId}`, { assignments }),
     },

@@ -76,6 +76,16 @@ export const updateMeSchema = z.object({
 });
 export type UpdateMeRequest = z.infer<typeof updateMeSchema>;
 
+/** Owner/admin adds a person who isn't a vendor login yet, e.g. a staff member who will be an admin. */
+export const invitePersonSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  email: emailSchema,
+  phone: z.string().trim().max(40).nullable().default(null),
+  /** Email them a sign-in link straight away. */
+  sendInvite: z.boolean().default(true),
+});
+export type InvitePersonRequest = z.input<typeof invitePersonSchema>;
+
 const permissionSchema = z.enum(PERMISSION_KEYS as [Permission, ...Permission[]]);
 
 export const adminRoleSchema = z.object({

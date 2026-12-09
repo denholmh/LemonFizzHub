@@ -1,11 +1,11 @@
-import type { DirectoryBusinessDto } from '@lemonfizz/shared';
+import type { DirectoryBusinessDto, PersonSummaryDto } from '@lemonfizz/shared';
 import { updateMeSchema } from '@lemonfizz/shared';
 import { asc, eq, inArray, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { loadActor } from '../access/actor';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
-import { businesses, businessMembers, businessShops, shops, users } from '../db/schema';
+import { adminAssignments, businesses, businessMembers, businessShops, shops, users } from '../db/schema';
 import { parse } from '../lib/errors';
 import { buildMe } from './me';
 
@@ -24,6 +24,39 @@ export function peopleRoutes(app: FastifyInstance, ctx: AppContext) {
     }
     const fresh = await loadActor(ctx.db, actor.id);
     return buildMe(ctx.db, fresh ?? actor);
+  });
+
+  /**
+   * Everyone you can start a conversation with: names and a label only. Vendor contact details
+   * live in the directory; staff and admin contact details are not shared here.
+   */
+  app.get('/people', async (req): Promise<PersonSummaryDto[]> => {
+    const actor = requireActor(req);
+    const rows = await ctx.db
+      .select({ id: users.id, name: users.name, isOwner: users.isOwner })
+      .from(users)
+      .where(ne(users.status, 'disabled'))
+      .orderBy(asc(users.name));
+    const memberships = await ctx.db
+      .select({ userId: businessMembers.userId, business: businesses.name })
+      .from(businessMembers)
+      .innerJoin(businesses, eq(businesses.id, businessMembers.businessId))
+      .where(ne(businesses.status, 'former'));
+    const adminIds = new Set(
+      (await ctx.db.selectDistinct({ userId: adminAssignments.userId }).from(adminAssignments)).map(
+        (a) => a.userId,
+      ),
+    );
+    return rows
+      .filter((u) => u.id !== actor.id)
+      .map((u) => {
+        const biz = memberships.filter((m) => m.userId === u.id).map((m) => m.business);
+        if (u.isOwner) return { id: u.id, name: u.name, kind: 'owner' as const, label: 'Owner' };
+        if (adminIds.has(u.id))
+          return { id: u.id, name: u.name, kind: 'admin' as const, label: biz.join(', ') || 'Admin' };
+        if (biz.length) return { id: u.id, name: u.name, kind: 'vendor' as const, label: biz.join(', ') };
+        return { id: u.id, name: u.name, kind: 'staff' as const, label: 'Staff' };
+      });
   });
 
   app.get('/shops', async (req) => {

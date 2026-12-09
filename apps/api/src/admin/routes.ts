@@ -1,13 +1,14 @@
-import type { AdminDto, AdminRoleDto, Permission } from '@lemonfizz/shared';
-import { adminRoleSchema, setAdminAssignmentsSchema } from '@lemonfizz/shared';
+import type { AdminDto, AdminPersonDto, AdminRoleDto, Permission } from '@lemonfizz/shared';
+import { adminRoleSchema, invitePersonSchema, setAdminAssignmentsSchema } from '@lemonfizz/shared';
 import { asc, eq, inArray, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { computeEffectivePermissions } from '../access/actor';
 import { requirePermission } from '../auth/plugin';
+import { requestMagicLink } from '../auth/service';
 import { syncAllDerivedConversations } from '../chat/membership';
 import type { AppContext, RealtimeApi } from '../context';
-import { adminAssignments, adminRoles, shops, users } from '../db/schema';
+import { adminAssignments, adminRoles, businesses, businessMembers, shops, users } from '../db/schema';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 
@@ -112,6 +113,51 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: Rea
     await ctx.db.delete(adminRoles).where(eq(adminRoles.id, id));
     await resyncChats();
     return reply.code(204).send();
+  });
+
+  async function listPeople(): Promise<AdminPersonDto[]> {
+    const rows = await ctx.db.select().from(users).orderBy(asc(users.name));
+    const memberships = await ctx.db
+      .select({ userId: businessMembers.userId, business: businesses.name })
+      .from(businessMembers)
+      .innerJoin(businesses, eq(businesses.id, businessMembers.businessId));
+    const adminIds = new Set(
+      (await ctx.db.selectDistinct({ userId: adminAssignments.userId }).from(adminAssignments)).map(
+        (a) => a.userId,
+      ),
+    );
+    return rows.map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      phone: u.phone,
+      status: u.status,
+      isOwner: u.isOwner,
+      isAdmin: u.isOwner || adminIds.has(u.id),
+      businesses: memberships.filter((m) => m.userId === u.id).map((m) => m.business),
+      lastActiveAt: u.lastActiveAt?.toISOString() ?? null,
+    }));
+  }
+
+  /** Everyone with a login, so the owner can pick who to make an admin. */
+  app.get('/admin/people', async (req) => {
+    requirePermission(req, 'admins.manage');
+    return listPeople();
+  });
+
+  /** Adds a person (typically staff who will become an admin) and optionally emails them a sign-in link. */
+  app.post('/admin/people', async (req, reply) => {
+    requirePermission(req, 'admins.manage');
+    const input = parse(invitePersonSchema, req.body);
+    const [row] = await ctx.db
+      .insert(users)
+      .values({ id: newId(), name: input.name, email: input.email, phone: input.phone, status: 'invited' })
+      .onConflictDoNothing()
+      .returning({ id: users.id });
+    if (!row) throw conflict('Someone with that email already has a login');
+    if (input.sendInvite) await requestMagicLink(ctx, input.email);
+    const person = (await listPeople()).find((p) => p.id === row.id);
+    return reply.code(201).send(person);
   });
 
   app.get('/admin/admins', async (req) => {

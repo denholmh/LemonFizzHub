@@ -4,6 +4,7 @@ import type {
   ConversationKind,
   DevicePlatform,
   NotificationType,
+  UserStatus,
 } from './domain';
 import type { EffectivePermissions, Permission } from './permissions';
 
@@ -60,6 +61,28 @@ export interface DirectoryBusinessDto {
     planTier: string | null;
     privateNotes: string | null;
   };
+}
+
+/** Lightweight entry for people pickers (new message, group members). No contact details. */
+export interface PersonSummaryDto {
+  id: string;
+  name: string;
+  kind: 'owner' | 'admin' | 'vendor' | 'staff';
+  /** Business name(s) for vendors, "Owner" / "Admin" / "Staff" otherwise. */
+  label: string;
+}
+
+/** Everyone with a login, for the admin console. */
+export interface AdminPersonDto {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  status: UserStatus;
+  isOwner: boolean;
+  isAdmin: boolean;
+  businesses: string[];
+  lastActiveAt: string | null;
 }
 
 export interface UserRef {
