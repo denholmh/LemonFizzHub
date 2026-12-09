@@ -1,0 +1,45 @@
+import { Worker } from 'bullmq';
+import { Redis } from 'ioredis';
+import { loadConfig } from './config';
+import { createDb } from './db/client';
+import { createLogger } from './logger';
+import { createProcessor } from './notifications/processor';
+import { createPushProvider } from './notifications/push';
+import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
+import { createRedisEmitter } from './realtime/emitter';
+
+/**
+ * Background worker: push notifications, inbox fan-out and (later) roster reminders,
+ * scheduled announcements and cover deadlines. Runs as its own container.
+ */
+const config = loadConfig();
+const log = createLogger(config, 'worker');
+const { db, sql } = createDb(config.DATABASE_URL, { max: 5 });
+const redis = new Redis(config.REDIS_URL);
+const queue = createNotifyQueue(config.REDIS_URL);
+
+const worker = new Worker<NotifyJob>(
+  NOTIFY_QUEUE,
+  createProcessor({
+    db,
+    push: createPushProvider(config, log),
+    realtime: createRedisEmitter(redis),
+    queue,
+    log,
+  }),
+  { connection: { url: config.REDIS_URL }, concurrency: 5 },
+);
+
+worker.on('failed', (job, err) => log.error({ jobId: job?.id, name: job?.name, err }, 'job failed'));
+worker.on('ready', () => log.info('worker ready'));
+
+const shutdown = async (signal: string) => {
+  log.info({ signal }, 'shutting down');
+  await worker.close();
+  await queue.close();
+  redis.disconnect();
+  await sql.end({ timeout: 5 });
+  process.exit(0);
+};
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.once('SIGINT', () => void shutdown('SIGINT'));

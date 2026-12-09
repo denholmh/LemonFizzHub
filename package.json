@@ -1,0 +1,28 @@
+{
+  "name": "lemonfizz-hub",
+  "private": true,
+  "description": "Lemon Fizz Hub: rostering, check-in, messaging, directory and knowledge base for the Lemon Fizz Collective.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "turbo run dev --filter=@lemonfizz/api --filter=@lemonfizz/web",
+    "dev:mobile": "pnpm --filter @lemonfizz/mobile start",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "services:up": "docker compose -f infra/dev/docker-compose.yml up -d",
+    "services:down": "docker compose -f infra/dev/docker-compose.yml down",
+    "db:generate": "pnpm --filter @lemonfizz/api db:generate",
+    "db:migrate": "pnpm --filter @lemonfizz/api db:migrate",
+    "db:seed": "pnpm --filter @lemonfizz/api db:seed"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "turbo": "2.11.14",
+    "typescript": "7.0.2"
+  }
+}

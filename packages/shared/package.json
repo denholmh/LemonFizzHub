@@ -1,0 +1,16 @@
+{
+  "name": "@lemonfizz/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Domain types, request schemas, realtime event contract and brand tokens shared by the API, web and mobile apps.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,169 @@
+import type { AdminDto, AdminRoleDto, Permission } from '@lemonfizz/shared';
+import { adminRoleSchema, setAdminAssignmentsSchema } from '@lemonfizz/shared';
+import { asc, eq, inArray, or } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { computeEffectivePermissions } from '../access/actor';
+import { requirePermission } from '../auth/plugin';
+import { syncAllDerivedConversations } from '../chat/membership';
+import type { AppContext, RealtimeApi } from '../context';
+import { adminAssignments, adminRoles, shops, users } from '../db/schema';
+import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
+import { newId } from '../lib/ids';
+
+const idParams = z.object({ id: z.uuid() });
+const userParams = z.object({ userId: z.uuid() });
+
+const toRoleDto = (r: typeof adminRoles.$inferSelect): AdminRoleDto => ({
+  id: r.id,
+  name: r.name,
+  description: r.description,
+  permissions: r.permissions as Permission[],
+});
+
+/**
+ * Admin roles and assignments. The owner defines roles (bundles of permissions) and assigns
+ * them to people, optionally limited to particular shops. Only the owner can hand out roles
+ * that include admins.manage, and nobody can change their own assignments.
+ */
+export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: RealtimeApi) {
+  async function listAdmins(): Promise<AdminDto[]> {
+    const assignmentRows = await ctx.db
+      .select({
+        userId: adminAssignments.userId,
+        roleId: adminAssignments.roleId,
+        shopId: adminAssignments.shopId,
+        permissions: adminRoles.permissions,
+      })
+      .from(adminAssignments)
+      .innerJoin(adminRoles, eq(adminRoles.id, adminAssignments.roleId));
+    const ids = [...new Set(assignmentRows.map((a) => a.userId))];
+    const people = await ctx.db
+      .select({ id: users.id, name: users.name, email: users.email, isOwner: users.isOwner })
+      .from(users)
+      .where(ids.length ? or(eq(users.isOwner, true), inArray(users.id, ids)) : eq(users.isOwner, true))
+      .orderBy(asc(users.name));
+    return people.map((p) => {
+      const mine = assignmentRows.filter((a) => a.userId === p.id);
+      return {
+        user: { id: p.id, name: p.name, email: p.email },
+        isOwner: p.isOwner,
+        assignments: mine.map(({ roleId, shopId }) => ({ roleId, shopId })),
+        permissions: computeEffectivePermissions(mine),
+      };
+    });
+  }
+
+  async function resyncChats() {
+    const changes = await syncAllDerivedConversations(ctx.db);
+    for (const change of changes) {
+      realtime.toUsers([...change.added, ...change.removed], 'conversation.updated', {
+        conversationId: change.conversationId,
+      });
+    }
+  }
+
+  app.get('/admin/roles', async (req) => {
+    requirePermission(req, 'admins.manage');
+    const rows = await ctx.db.select().from(adminRoles).orderBy(asc(adminRoles.name));
+    return rows.map(toRoleDto);
+  });
+
+  app.post('/admin/roles', async (req, reply) => {
+    const actor = requirePermission(req, 'admins.manage');
+    const input = parse(adminRoleSchema, req.body);
+    if (input.permissions.includes('admins.manage') && !actor.isOwner) {
+      throw forbidden('Only the owner can create roles that manage admins');
+    }
+    const [row] = await ctx.db
+      .insert(adminRoles)
+      .values({ id: newId(), ...input })
+      .onConflictDoNothing()
+      .returning();
+    if (!row) throw conflict('A role with that name already exists');
+    return reply.code(201).send(toRoleDto(row));
+  });
+
+  app.put('/admin/roles/:id', async (req) => {
+    const actor = requirePermission(req, 'admins.manage');
+    const { id } = parse(idParams, req.params);
+    const input = parse(adminRoleSchema, req.body);
+    const [existing] = await ctx.db.select().from(adminRoles).where(eq(adminRoles.id, id)).limit(1);
+    if (!existing) throw notFound('Role not found');
+    const touchesAdmins =
+      input.permissions.includes('admins.manage') || existing.permissions.includes('admins.manage');
+    if (touchesAdmins && !actor.isOwner)
+      throw forbidden('Only the owner can change roles that manage admins');
+    const [row] = await ctx.db
+      .update(adminRoles)
+      .set({ ...input, updatedAt: new Date() })
+      .where(eq(adminRoles.id, id))
+      .returning();
+    await resyncChats();
+    return toRoleDto(row ?? existing);
+  });
+
+  app.delete('/admin/roles/:id', async (req, reply) => {
+    const actor = requirePermission(req, 'admins.manage');
+    const { id } = parse(idParams, req.params);
+    const [existing] = await ctx.db.select().from(adminRoles).where(eq(adminRoles.id, id)).limit(1);
+    if (!existing) throw notFound('Role not found');
+    if (existing.permissions.includes('admins.manage') && !actor.isOwner) throw forbidden();
+    await ctx.db.delete(adminRoles).where(eq(adminRoles.id, id));
+    await resyncChats();
+    return reply.code(204).send();
+  });
+
+  app.get('/admin/admins', async (req) => {
+    requirePermission(req, 'admins.manage');
+    return listAdmins();
+  });
+
+  /** Replaces a person's admin role assignments. An empty list removes their admin access. */
+  app.put('/admin/admins/:userId', async (req) => {
+    const actor = requirePermission(req, 'admins.manage');
+    const { userId } = parse(userParams, req.params);
+    const { assignments } = parse(setAdminAssignmentsSchema, req.body);
+    if (userId === actor.id) throw forbidden("You can't change your own admin access");
+
+    const [target] = await ctx.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!target) throw notFound('Person not found');
+    if (target.isOwner) throw badRequest('The owner already has full access');
+
+    const roleIds = [...new Set(assignments.map((a) => a.roleId))];
+    const roles = roleIds.length
+      ? await ctx.db.select().from(adminRoles).where(inArray(adminRoles.id, roleIds))
+      : [];
+    if (roles.length !== roleIds.length) throw badRequest('Unknown role');
+    if (!actor.isOwner && roles.some((r) => r.permissions.includes('admins.manage'))) {
+      throw forbidden('Only the owner can grant admin management');
+    }
+    const shopIds = [...new Set(assignments.map((a) => a.shopId).filter((s): s is string => s !== null))];
+    if (shopIds.length) {
+      const found = await ctx.db.select({ id: shops.id }).from(shops).where(inArray(shops.id, shopIds));
+      if (found.length !== shopIds.length) throw badRequest('Unknown shop');
+    }
+
+    await ctx.db.transaction(async (tx) => {
+      await tx.delete(adminAssignments).where(eq(adminAssignments.userId, userId));
+      if (assignments.length) {
+        await tx
+          .insert(adminAssignments)
+          .values(assignments.map((a) => ({ id: newId(), userId, roleId: a.roleId, shopId: a.shopId })))
+          .onConflictDoNothing();
+      }
+    });
+    await resyncChats();
+
+    const admins = await listAdmins();
+    const updated = admins.find((a) => a.user.id === userId);
+    return (
+      updated ?? {
+        user: { id: target.id, name: target.name, email: target.email },
+        isOwner: false,
+        assignments: [],
+        permissions: {},
+      }
+    );
+  });
+}

@@ -1,0 +1,65 @@
+import type { ServerToClientEvents } from '@lemonfizz/shared';
+import type { FastifyBaseLogger } from 'fastify';
+import { Redis } from 'ioredis';
+import type { Sql } from 'postgres';
+import { AccessTokens } from './auth/tokens';
+import type { Config } from './config';
+import { createDb, type Db } from './db/client';
+import { createMailer, type Mailer } from './mail/mailer';
+import { createNotifyQueue, type NotifyQueue } from './notifications/queue';
+
+export type EmitArgs<E extends keyof ServerToClientEvents> = Parameters<ServerToClientEvents[E]>;
+
+/** Server -> client realtime fan-out. Implemented by Socket.IO in the API and the Redis emitter in the worker. */
+export interface RealtimeEmitter {
+  toUsers<E extends keyof ServerToClientEvents>(userIds: string[], event: E, ...args: EmitArgs<E>): void;
+  disconnectUser(userId: string): void;
+}
+
+export interface RealtimeApi extends RealtimeEmitter {
+  /** Users with a connected client that currently has this conversation on screen. */
+  focusedUserIds(conversationId: string): Promise<string[]>;
+}
+
+export interface AppContext {
+  config: Config;
+  db: Db;
+  sql: Sql;
+  redis: Redis;
+  notifyQueue: NotifyQueue;
+  mailer: Mailer;
+  tokens: AccessTokens;
+  log: FastifyBaseLogger;
+}
+
+export interface ContextOverrides {
+  mailer?: Mailer;
+}
+
+export function createContext(
+  config: Config,
+  log: FastifyBaseLogger,
+  overrides: ContextOverrides = {},
+): AppContext {
+  const { db, sql } = createDb(config.DATABASE_URL);
+  const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3, lazyConnect: false });
+  return {
+    config,
+    db,
+    sql,
+    redis,
+    notifyQueue: createNotifyQueue(config.REDIS_URL),
+    mailer: overrides.mailer ?? createMailer(config, log),
+    tokens: new AccessTokens(config.JWT_SECRET, config.ACCESS_TOKEN_TTL_MINUTES),
+    log,
+  };
+}
+
+export async function closeContext(ctx: AppContext) {
+  await ctx.notifyQueue.close();
+  ctx.redis.disconnect();
+  await ctx.sql.end({ timeout: 5 });
+}
+
+export const userRoom = (userId: string) => `user:${userId}`;
+export const focusRoom = (conversationId: string) => `focus:${conversationId}`;

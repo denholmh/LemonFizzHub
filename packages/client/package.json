@@ -1,0 +1,17 @@
+{
+  "name": "@lemonfizz/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed HTTP + realtime client for the Lemon Fizz Hub API. Used by the web and mobile apps.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@lemonfizz/shared": "workspace:*",
+    "socket.io-client": "4.8.4"
+  }
+}
