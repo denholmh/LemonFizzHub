@@ -3,6 +3,8 @@ import {
   addDays,
   assignSchema,
   createShiftSchema,
+  type DraftProgressDto,
+  type DraftStatusDto,
   dateRange,
   dateRangeQuerySchema,
   type FillResultDto,
@@ -22,14 +24,15 @@ import { z } from 'zod';
 import { requireActor } from '../auth/plugin';
 import type { AppContext, RealtimeApi } from '../context';
 import { openingHourOverrides, openingHours, shiftAssignments, shifts, shops } from '../db/schema';
-import { badRequest, conflict, forbidden, parse } from '../lib/errors';
+import { badRequest, forbidden, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { canViewRoster, vendorRosterAccess } from './access';
 import { availabilityRoutes, fitFor, loadAvailability } from './availability';
 import { calendarRoutes } from './calendar';
 import { logChange, notifyUsers, openingOn, rangeBounds, shiftInstants, tzOr } from './common';
 import { coverRoutes } from './cover';
-import { generateDraft, listRuns } from './generate';
+import { currentDraft, draftStatus, startDraft, stopDraft, stopRunningDrafts } from './drafting';
+import { listRuns } from './generate';
 import { hoursLookup, hoursRoutes } from './hours';
 import { locationRoutes } from './locations';
 import { ruleRoutes } from './rules';
@@ -37,6 +40,7 @@ import { loadRoster, settingsRoutes } from './settings';
 import { findClashes, listShifts, loadShift, ShiftService, shiftLabel, withWarnings } from './shifts';
 
 const idParams = z.object({ id: z.uuid() });
+const runParams = z.object({ id: z.uuid(), runId: z.uuid() });
 const unassignQuery = z.object({ reopen: z.enum(['true', 'false']).default('false') });
 const adminShiftsQuery = z.object({
   from: z.string(),
@@ -65,6 +69,8 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   calendarRoutes(app, ctx);
   ruleRoutes(app, ctx);
   coverRoutes(app, ctx);
+  // Shutting down: drafts in progress stop and save the best they have.
+  app.addHook('onClose', () => stopRunningDrafts(ctx));
 
   // ─── Roster builder (admins) ──────────────────────────────────────────────
 
@@ -285,30 +291,50 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   });
 
   /**
-   * Drafts the roster for a date range with the rostering engine. Replaces unlocked drafts,
-   * keeps published and locked shifts, publishes nothing. One run per roster at a time.
+   * Starts drafting the roster for a date range with the rostering engine, in the background.
+   * Replaces unlocked drafts, keeps published and locked shifts, publishes nothing. One draft
+   * per roster at a time. Answers once the engine starts, with where it's got to; follow it at
+   * /rosters/:id/runs/:runId/status.
    */
   app.post(
     '/rosters/:id/generate',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
-    async (req, reply): Promise<RosterRunDto> => {
+    async (req, reply): Promise<DraftProgressDto> => {
       const actor = requireActor(req);
       const { id } = parse(idParams, req.params);
       const input = parse(generateSchema, req.body);
       const roster = await loadRoster(ctx.db, id);
       if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
-      const key = `lf-generate:${roster.id}`;
-      if (!(await ctx.redis.set(key, actor.id, 'EX', 180, 'NX'))) {
-        throw conflict('A draft is already being made for this roster. Please wait for it to finish.');
-      }
-      try {
-        const run = await generateDraft(ctx, actor, roster, input);
-        return reply.code(201).send(run);
-      } finally {
-        await ctx.redis.del(key);
-      }
+      return reply.code(202).send(await startDraft(ctx, actor, roster, input));
     },
   );
+
+  /** The draft being made for this roster now, if any: so a page opened later can follow it. */
+  app.get('/rosters/:id/drafting', async (req): Promise<{ progress: DraftProgressDto | null }> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const roster = await loadRoster(ctx.db, id);
+    if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+    return { progress: await currentDraft(ctx, roster.id) };
+  });
+
+  /** How a background draft is going, or how it ended. Pages check once a second while it runs. */
+  app.get('/rosters/:id/runs/:runId/status', async (req): Promise<DraftStatusDto> => {
+    const actor = requireActor(req);
+    const { id, runId } = parse(runParams, req.params);
+    const roster = await loadRoster(ctx.db, id);
+    if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+    return draftStatus(ctx, roster.id, runId);
+  });
+
+  /** Stops a draft early: it keeps the best draft found so far, or changes nothing if none yet. */
+  app.post('/rosters/:id/runs/:runId/stop', async (req): Promise<DraftStatusDto> => {
+    const actor = requireActor(req);
+    const { id, runId } = parse(runParams, req.params);
+    const roster = await loadRoster(ctx.db, id);
+    if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+    return stopDraft(ctx, roster.id, runId);
+  });
 
   /** Recent automatic drafts for a roster, newest first. */
   app.get('/rosters/:id/runs', async (req): Promise<RosterRunDto[]> => {

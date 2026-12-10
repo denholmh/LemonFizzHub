@@ -1,10 +1,12 @@
 import {
   addDays,
   DATE_RE,
+  type DraftProgressDto,
   dayLabel,
   hoursLabel,
   type OpeningHoursDto,
   type RosterDto,
+  type RosterRunDto,
   type ShiftDto,
   startOfWeek,
   timeRangeLabel,
@@ -24,7 +26,7 @@ import {
   Sparkles,
   TriangleAlert,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button, Dialog, EmptyState, IconButton, PageHeader, Spinner, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
@@ -42,7 +44,7 @@ import {
   weekEnd,
 } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
-import { GenerateDialog, RunPanel } from './GenerateDraft';
+import { DraftProgressPanel, GenerateDialog, RunPanel, seedDraftStatus } from './GenerateDraft';
 import { HoursTab } from './HoursTab';
 import { RosterDialog } from './RosterDialog';
 import { RulesTab } from './RulesTab';
@@ -217,6 +219,26 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
     enabled: canGenerate,
   });
   const run = runs.data?.find((r) => r.from <= weekEnd(week) && r.to >= week && !hiddenRuns.includes(r.id));
+  // A draft being made in the background: one just started here, or one found on opening the page.
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const drafting = useQuery({
+    queryKey: rosterKeys.drafting(roster.id),
+    queryFn: () => api.rosters.drafting(roster.id),
+    enabled: canGenerate,
+  });
+  const activeDraft = draftId ?? drafting.data?.progress?.id ?? null;
+  const startedDraft = (draft: DraftProgressDto) => {
+    seedDraftStatus(queryClient, draft);
+    setDraftId(draft.id);
+  };
+  const endedDraft = useCallback(
+    (ended: RosterRunDto | null) => {
+      setDraftId(null);
+      queryClient.setQueryData(rosterKeys.drafting(roster.id), { progress: null });
+      if (ended) setHiddenRuns((hidden) => hidden.filter((id) => id !== ended.id));
+    },
+    [queryClient, roster.id],
+  );
 
   const list = shifts.data ?? [];
   const grouped = useMemo(() => byDate(list), [list]);
@@ -288,9 +310,9 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
               <Button
                 icon={<Sparkles />}
                 onClick={() => setGenerating(true)}
-                disabled={weekEnd(week) < today()}
+                disabled={weekEnd(week) < today() || !!activeDraft}
               >
-                Generate draft
+                {activeDraft ? 'Drafting…' : 'Generate draft'}
               </Button>
             ) : null}
             {roster.shop ? (
@@ -331,8 +353,15 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
         ) : null}
       </div>
 
-      {run ? (
-        <RunPanel run={run} roster={roster} onDismiss={() => setHiddenRuns([...hiddenRuns, run.id])} />
+      {activeDraft ? (
+        <DraftProgressPanel key={activeDraft} rosterId={roster.id} runId={activeDraft} onEnded={endedDraft} />
+      ) : run ? (
+        <RunPanel
+          run={run}
+          roster={roster}
+          onDismiss={() => setHiddenRuns([...hiddenRuns, run.id])}
+          onDrafting={startedDraft}
+        />
       ) : null}
 
       {shifts.isPending ? (
@@ -364,9 +393,9 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
           weekShifts={list}
           open={generating}
           onClose={() => setGenerating(false)}
-          onDone={(r) => {
+          onStarted={(draft) => {
             setGenerating(false);
-            setHiddenRuns(hiddenRuns.filter((id) => id !== r.id));
+            startedDraft(draft);
           }}
         />
       ) : null}

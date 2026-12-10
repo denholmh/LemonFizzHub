@@ -7,6 +7,17 @@ It has no database access and no secrets, and runs on the stack's private networ
 
 Design: [docs/04-rostering-and-ai.md](../../docs/04-rostering-and-ai.md).
 
+## Its API
+
+- `POST /solve` takes the problem as JSON. Sent with `Accept: application/x-ndjson`, it streams one
+  JSON object a line: `progress` about once a second (seconds so far, drafts found, minutes the best
+  draft leaves unfilled), `waiting` while other drafts have the solver, then one `result` or
+  `error`. Otherwise it answers with the result alone. If it can't write a line (the API went away),
+  it stops.
+- `POST /stop` with `{"id": runId}` stops the streaming solve whose problem had that `runId`. The
+  result is the best draft so far with `"stopped": true` (status `failed` if none was found yet).
+- `GET /healthz`.
+
 ## Run it
 
 ```bash

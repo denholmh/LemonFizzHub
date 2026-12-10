@@ -161,10 +161,19 @@ This is the meeting notes' "distinguish insufficient staffing demand from limite
 ### Scale
 
 LFC's size (a few shops, tens of vendors, 6–10 week blocks) gives a model of tens of thousands of
-variables after availability filtering, which CP-SAT handles in seconds to a few minutes. Runs are
-background jobs with a time limit; the admin sees progress live and can stop early and keep the best
-draft found. If a long block ever proves slow, the engine solves week by week while carrying fairness
+variables after availability filtering, which CP-SAT handles in seconds to a few minutes. Drafts
+run in the background with a time limit (5 seconds plus one a day, at most 30), and stop sooner once
+the draft stops improving. The admin sees progress live and can stop early and keep the best draft
+found. If a long block ever proves slow, the engine solves week by week while carrying fairness
 targets forward.
+
+How it works: starting a draft gathers who can work, their rules and the fair shares while the
+request waits, so mistakes come straight back; the request then returns and the API asks the engine
+for a stream: a line of progress about once a second (how much of the opening hours the best draft
+so far leaves unfilled), then the result. Where the draft has got to is kept in Redis, renewed while
+it runs, so any API container can answer _how's it going?_ and pass on _stop_ (the engine's
+`POST /stop`); the web page checks every second. If the API goes away mid-draft, the engine notices
+it can't write and stops; if the API shuts down, its drafts stop and save what they have.
 
 ## Admin review and publishing
 

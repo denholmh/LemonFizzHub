@@ -1,3 +1,4 @@
+import threading
 import unittest
 from datetime import date, timedelta
 
@@ -338,3 +339,49 @@ class Preferences(unittest.TestCase):
         self.assertEqual(len(ann), 1)
         self.assertGreaterEqual(ann[0]["start"], 12 * 60)
         self.assertEqual(result["gaps"], [])
+
+
+def slow_problem(**options):
+    """Four weeks, two on at once, 24 people in six businesses: the first draft takes a moment."""
+    ds = dates(28)
+    people = []
+    for b in range(6):
+        for i in range(4):
+            days_on = [d for j, d in enumerate(ds) if (j + i + b) % 7 not in (0, 3)]
+            people.append(person(f"p{b}{i}", f"b{b}", days_on))
+    targets = [{"id": f"b{b}", "targetMinutes": 2500 + 300 * b, "requiredMinutes": 3000} for b in range(6)]
+    return problem(open_days(ds, staff=2), people, targets, stallSeconds=0, timeLimitSeconds=20, **options)
+
+
+class Progress(unittest.TestCase):
+    def test_reports_progress_and_stops_keeping_the_best_draft(self):
+        stop = threading.Event()
+        reports = []
+
+        def heard(p):
+            reports.append(p)
+            if p["solutions"] > 0:
+                stop.set()
+
+        result = solve(slow_problem(), on_progress=heard, stop=stop)
+        self.assertTrue(result["stopped"])
+        self.assertEqual(result["status"], "feasible")
+        self.assertLess(result["seconds"], 15)
+        self.assertEqual(sorted(r["seconds"] for r in reports), [r["seconds"] for r in reports])
+        last = reports[-1]
+        self.assertIsInstance(last["unfilledMinutes"], int)
+        # What it reported is what the draft leaves unfilled.
+        self.assertLessEqual(sum((g["end"] - g["start"]) * g["missing"] for g in result["gaps"]), last["unfilledMinutes"])
+
+    def test_stops_when_nobody_is_listening(self):
+        def gone(_):
+            raise BrokenPipeError
+
+        result = solve(slow_problem(), on_progress=gone)
+        self.assertTrue(result["stopped"])
+        self.assertLess(result["seconds"], 5)
+
+    def test_not_stopped_when_it_finishes(self):
+        ds = dates(1)
+        result = solve(problem(open_days(ds), [person("ann", "a", ds)], [{"id": "a", "targetMinutes": 420}]))
+        self.assertFalse(result["stopped"])

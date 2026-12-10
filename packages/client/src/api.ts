@@ -40,6 +40,8 @@ import type {
   DashboardDto,
   DevicePlatform,
   DirectoryBusinessDto,
+  DraftProgressDto,
+  DraftStatusDto,
   FeaturesDto,
   FillResultDto,
   FormAssignmentDto,
@@ -345,8 +347,17 @@ export function createApiClient(options: ApiClientOptions) {
       fill: (id: string, from: string, to: string) =>
         request<FillResultDto>('POST', `/rosters/${id}/fill`, { from, to }),
       /** Drafts the dates with the rostering engine, replacing unlocked drafts. */
+      /** Starts a draft in the background; follow it with draftStatus. */
       generate: (id: string, body: GenerateRequest) =>
-        request<RosterRunDto>('POST', `/rosters/${id}/generate`, body),
+        request<DraftProgressDto>('POST', `/rosters/${id}/generate`, body),
+      /** The draft being made for this roster now, if any. */
+      drafting: (id: string) =>
+        request<{ progress: DraftProgressDto | null }>('GET', `/rosters/${id}/drafting`),
+      draftStatus: (id: string, runId: string) =>
+        request<DraftStatusDto>('GET', `/rosters/${id}/runs/${runId}/status`),
+      /** Stops a draft early, keeping the best one found so far. */
+      stopDraft: (id: string, runId: string) =>
+        request<DraftStatusDto>('POST', `/rosters/${id}/runs/${runId}/stop`),
       runs: (id: string) => request<RosterRunDto[]>('GET', `/rosters/${id}/runs`),
       /** A plain-English summary of a draft (AI), kept with it. */
       explainRun: (id: string, runId: string) =>

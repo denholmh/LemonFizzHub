@@ -356,11 +356,46 @@ export interface RosterRunDto {
   businesses: RunBusinessDto[];
   /** Shifts in the draft that go against someone's preference, because nobody else could do them. */
   preferencesMissed?: RunPreferenceDto[];
+  /** Stopped early by the admin: the best draft found by then. */
+  stoppedEarly?: boolean;
   /** A plain-English summary by the AI assistant, once asked for. */
   explanation: string | null;
   createdBy: UserRef | null;
   createdAt: string;
 }
+
+/**
+ * Where a draft being made in the background has got to: gathering who can work, waiting for
+ * the engine (busy with other drafts), drafting, or saving.
+ */
+export type DraftPhase = 'preparing' | 'waiting' | 'drafting' | 'saving';
+
+export interface DraftProgressDto {
+  /** The run's id: the finished draft is saved under it. */
+  id: string;
+  rosterId: string;
+  from: string;
+  to: string;
+  phase: DraftPhase;
+  startedAt: string;
+  startedBy: UserRef;
+  /** Seconds the engine has been drafting, and the most it takes. */
+  seconds: number;
+  limitSeconds: number;
+  /** Staffed minutes the opening hours need, once known. */
+  neededMinutes: number | null;
+  /** What the best draft so far leaves unfilled; null until there is one. */
+  unfilledMinutes: number | null;
+  /** Someone asked it to stop: it keeps the best draft so far, if there is one. */
+  stopping: boolean;
+}
+
+/** How a background draft is going, or how it ended. */
+export type DraftStatusDto =
+  | { state: 'running'; progress: DraftProgressDto }
+  | { state: 'done'; run: RosterRunDto }
+  | { state: 'cancelled' }
+  | { state: 'failed'; error: string; message: string };
 
 // ─── Roster rules ────────────────────────────────────────────────────────────
 

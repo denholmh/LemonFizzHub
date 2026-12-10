@@ -1,6 +1,8 @@
 import {
   type AuthResponse,
   addDays,
+  type DraftProgressDto,
+  type DraftStatusDto,
   daysBetween,
   minutesOf,
   type RosterDto,
@@ -12,7 +14,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { businesses, businessMembers, businessShops, shops, users } from '../src/db/schema';
-import { httpEngine } from '../src/rostering/engine';
+import { type EngineResult, httpEngine, type RosterEngine } from '../src/rostering/engine';
 import { splitGap } from '../src/rostering/generate';
 import { api, signIn, startEngine, startTestEnv, type TestEnv } from './helpers';
 
@@ -45,11 +47,32 @@ describe.skipIf(!engine)('automatic drafts', () => {
   const rosterId = (name: string) => rosters.find((r) => r.name === name)?.id ?? '';
   const mountBarker = () => rosterId('Mount Barker');
 
-  const generate = (who: AuthResponse, body: Record<string, unknown>, roster = mountBarker()) =>
-    api<RosterRunDto & { error?: string; message?: string }>(env, 'POST', `/rosters/${roster}/generate`, {
-      ...as(who),
-      body,
-    });
+  type Started = DraftProgressDto & { error?: string; message?: string };
+  const start = (who: AuthResponse, body: Record<string, unknown>, roster = mountBarker()) =>
+    api<Started>(env, 'POST', `/rosters/${roster}/generate`, { ...as(who), body });
+  const status = async (runId: string, roster = mountBarker()) =>
+    (await api<DraftStatusDto>(env, 'GET', `/rosters/${roster}/runs/${runId}/status`, as(claire))).body;
+  /** Polls a draft until `done` says so (by default, until it ends). */
+  async function until(
+    runId: string,
+    done: (s: DraftStatusDto) => boolean = (s) => s.state !== 'running',
+    roster = mountBarker(),
+  ) {
+    for (let i = 0; i < 240; i++) {
+      const now = await status(runId, roster);
+      if (done(now)) return now;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error('The draft never got there');
+  }
+  /** Starts a draft and waits for it: 201 with the run when it's saved, else how it ended. */
+  async function generate(who: AuthResponse, body: Record<string, unknown>, roster = mountBarker()) {
+    const started = await start(who, body, roster);
+    if (started.status !== 202) return started as unknown as { status: number; body: RosterRunDto & Started };
+    const end = await until(started.body.id, undefined, roster);
+    if (end.state === 'done') return { status: 201, body: end.run as RosterRunDto & Started };
+    return { status: end.state === 'failed' ? 503 : 409, body: end as unknown as RosterRunDto & Started };
+  }
   const weekShifts = async () =>
     (
       await api<ShiftDto[]>(
@@ -265,6 +288,103 @@ describe.skipIf(!engine)('automatic drafts', () => {
       env.ctx.engine = real;
     }
     expect((await weekShifts()).map((s) => s.id).sort()).toEqual(before.map((s) => s.id).sort());
+  });
+
+  /**
+   * An engine that drafts for real, says how it's going, then waits to be stopped: the result
+   * is the real draft (kept), or nothing when stopped before it "found" one.
+   */
+  function heldEngine(real: RosterEngine, { findsOne = true } = {}) {
+    const waiting = new Map<string, () => void>();
+    // Like the real engine, a stop that comes before the wait still counts.
+    const stopped = new Set<string>();
+    const engine: RosterEngine = {
+      async solve(problem, options = {}) {
+        options.onProgress?.({ seconds: 1, solutions: 0, unfilledMinutes: null });
+        const draft = await real.solve(problem);
+        if (findsOne) options.onProgress?.({ seconds: 2, solutions: 3, unfilledMinutes: 120 });
+        const id = options.runId ?? '';
+        await new Promise<void>((resolve) => (stopped.has(id) ? resolve() : waiting.set(id, resolve)));
+        const empty: EngineResult = { ...draft, status: 'failed', assignments: [], gaps: [] };
+        return { ...(findsOne ? { ...draft, status: 'feasible' } : empty), stopped: true };
+      },
+      async stop(runId) {
+        stopped.add(runId);
+        waiting.get(runId)?.();
+      },
+    };
+    return engine;
+  }
+
+  it('drafts in the background, says how it is going, and stops keeping the best so far', async () => {
+    const real = env.ctx.engine;
+    env.ctx.engine = heldEngine(real);
+    try {
+      const started = await start(claire, { from: WEEK, to: WEEK_END });
+      expect(started.status).toBe(202);
+      const draft = started.body;
+      expect(draft).toMatchObject({ phase: 'drafting', from: WEEK, to: WEEK_END, stopping: false });
+      expect(draft.neededMinutes).toBe((5 * 8 + 16 + 6) * 60);
+      expect(draft.limitSeconds).toBeGreaterThan(0);
+      expect(draft.startedBy.id).toBe(claire.user.id);
+
+      // One at a time, and anyone managing the roster can see it.
+      expect((await start(claire, { from: WEEK, to: WEEK_END })).status).toBe(409);
+      const current = await api<{ progress: DraftProgressDto | null }>(
+        env,
+        'GET',
+        `/rosters/${mountBarker()}/drafting`,
+        as(claire),
+      );
+      expect(current.body.progress?.id).toBe(draft.id);
+      expect((await api(env, 'GET', `/rosters/${mountBarker()}/drafting`, as(jane))).status).toBe(403);
+
+      const going = await until(draft.id, (s) => s.state === 'running' && s.progress.unfilledMinutes === 120);
+      expect(going.state === 'running' && going.progress.seconds).toBe(2);
+
+      const stop = await api<DraftStatusDto>(
+        env,
+        'POST',
+        `/rosters/${mountBarker()}/runs/${draft.id}/stop`,
+        as(claire),
+      );
+      expect(stop.body).toMatchObject({ state: 'running', progress: { stopping: true } });
+      const end = await until(draft.id);
+      if (end.state !== 'done') throw new Error(`Expected the draft to be saved, got ${end.state}`);
+      expect(end.run.id).toBe(draft.id);
+      expect(end.run.stoppedEarly).toBe(true);
+      expect(end.run.filled).toBeGreaterThan(0);
+      expect((await weekShifts()).filter((s) => s.status === 'draft').length).toBeGreaterThan(0);
+
+      const after = await api<{ progress: DraftProgressDto | null }>(
+        env,
+        'GET',
+        `/rosters/${mountBarker()}/drafting`,
+        as(claire),
+      );
+      expect(after.body.progress).toBeNull();
+    } finally {
+      env.ctx.engine = real;
+    }
+  });
+
+  it('changes nothing when stopped before a draft is found', async () => {
+    const before = await weekShifts();
+    const real = env.ctx.engine;
+    env.ctx.engine = heldEngine(real, { findsOne: false });
+    try {
+      const started = await start(claire, { from: WEEK, to: WEEK_END });
+      expect(started.status).toBe(202);
+      await until(started.body.id, (s) => s.state === 'running' && s.progress.seconds === 1);
+      await api(env, 'POST', `/rosters/${mountBarker()}/runs/${started.body.id}/stop`, as(claire));
+      expect(await until(started.body.id)).toEqual({ state: 'cancelled' });
+    } finally {
+      env.ctx.engine = real;
+    }
+    expect((await weekShifts()).map((s) => s.id).sort()).toEqual(before.map((s) => s.id).sort());
+    // The roster is free again.
+    const again = await generate(claire, { from: WEEK, to: WEEK_END });
+    expect(again.status).toBe(201);
   });
 });
 

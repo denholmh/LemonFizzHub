@@ -1,5 +1,7 @@
 import {
   addDays,
+  type DraftProgressDto,
+  type DraftStatusDto,
   dayLabel,
   hoursLabel,
   type RosterDto,
@@ -11,13 +13,14 @@ import {
   type ShiftDto,
   timeRangeLabel,
 } from '@lemonfizz/shared';
-import { useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, Sparkles, TriangleAlert, X } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CircleAlert, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button, Dialog, FormError, IconButton, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { plural, relative } from '../../lib/format';
 import { errorMessage, percent, rosterKeys, today, useFeatures } from '../../lib/rostering';
+import { useMe } from '../../lib/session';
 
 const HALF_HOURS = Array.from({ length: 21 }, (_, i) => 120 + i * 30); // 2 to 12 hours
 
@@ -26,7 +29,8 @@ const rangeLabel = (from: string, to: string) =>
 
 /**
  * Asks the rostering engine for a draft of one or more weeks. Explains what will be replaced
- * and what stays before anything changes.
+ * and what stays before anything changes. The draft is made in the background: the page shows
+ * how it's going, and the admin can carry on meanwhile.
  */
 export function GenerateDialog({
   roster,
@@ -34,17 +38,15 @@ export function GenerateDialog({
   weekShifts,
   open,
   onClose,
-  onDone,
+  onStarted,
 }: {
   roster: RosterDto;
   week: string;
   weekShifts: ShiftDto[];
   open: boolean;
   onClose: () => void;
-  onDone: (run: RosterRunDto) => void;
+  onStarted: (draft: DraftProgressDto) => void;
 }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
   const id = useId();
   /** "w2" = this week and the next; "d:2026-12-16" = one day. */
   const [span, setSpan] = useState('w1');
@@ -68,17 +70,13 @@ export function GenerateDialog({
     setBusy(true);
     setError(null);
     try {
-      const run = await api.rosters.generate(roster.id, {
+      const draft = await api.rosters.generate(roster.id, {
         from,
         to,
         minShiftMinutes: shortest,
         maxShiftMinutes: Math.max(shortest, longest),
       });
-      await queryClient.invalidateQueries({ queryKey: rosterKeys.all });
-      toast(
-        `Drafted ${plural(run.filled, 'shift')}${run.empty ? `; ${plural(run.empty, 'empty shift')} where nobody could work` : ''}`,
-      );
-      onDone(run);
+      onStarted(draft);
     } catch (err) {
       setError(errorMessage(err, 'Could not make a draft.'));
     } finally {
@@ -103,7 +101,7 @@ export function GenerateDialog({
             disabled={past}
             onClick={() => void generate()}
           >
-            {busy ? 'Drafting…' : 'Make the draft'}
+            {busy ? 'Starting…' : 'Make the draft'}
           </Button>
         </>
       }
@@ -204,14 +202,168 @@ export function GenerateDialog({
             Lock a draft first to keep it.
           </span>
         </div>
-        {busy ? (
-          <p className="small muted" role="status">
-            Working out the fairest roster. This usually takes under 15 seconds, up to 30 for four weeks.
-          </p>
-        ) : null}
+        <p className="small muted">
+          Drafting usually takes under 15 seconds, up to 30 for four weeks. You can carry on while it works,
+          and stop it early to keep the best draft so far.
+        </p>
         <FormError message={error} />
       </div>
     </Dialog>
+  );
+}
+
+const draftStatusKey = (rosterId: string, runId: string) => ['rosters', 'draft', rosterId, runId] as const;
+
+/** Shows a draft just started without waiting for the first check. */
+export function seedDraftStatus(queryClient: ReturnType<typeof useQueryClient>, draft: DraftProgressDto) {
+  queryClient.setQueryData<DraftStatusDto>(draftStatusKey(draft.rosterId, draft.id), {
+    state: 'running',
+    progress: draft,
+  });
+}
+
+const PHASE_LABELS = {
+  preparing: 'Gathering who can work, and their rules',
+  waiting: 'Waiting for another draft to finish',
+  drafting: 'Looking for a first draft',
+  saving: 'Saving the draft',
+} as const;
+
+/**
+ * A draft being made in the background: how far the best draft so far covers the opening hours,
+ * and a way to stop early and keep it. Checks every second until the draft ends.
+ */
+export function DraftProgressPanel({
+  rosterId,
+  runId,
+  onEnded,
+}: {
+  rosterId: string;
+  runId: string;
+  /** The saved run, or null when it was stopped before finding one or failed and was dismissed. */
+  onEnded: (run: RosterRunDto | null) => void;
+}) {
+  const titleId = useId();
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [stopError, setStopError] = useState<string | null>(null);
+  const status = useQuery({
+    queryKey: draftStatusKey(rosterId, runId),
+    queryFn: () => api.rosters.draftStatus(rosterId, runId),
+    refetchInterval: (q) => (q.state.data && q.state.data.state !== 'running' ? false : 1000),
+  });
+  const data = status.data;
+  const ended = useRef(false);
+
+  useEffect(() => {
+    if (!data || ended.current) return;
+    if (data.state === 'done') {
+      ended.current = true;
+      const run = data.run;
+      void queryClient.invalidateQueries({ queryKey: rosterKeys.all });
+      toast(
+        `Drafted ${plural(run.filled, 'shift')}${run.empty ? `; ${plural(run.empty, 'empty shift')} where nobody could work` : ''}`,
+      );
+      onEnded(run);
+    } else if (data.state === 'cancelled') {
+      ended.current = true;
+      toast('Stopped before a draft was found. Nothing was changed.');
+      onEnded(null);
+    }
+  }, [data, onEnded, queryClient, toast]);
+
+  async function stop() {
+    setStopError(null);
+    try {
+      const next = await api.rosters.stopDraft(rosterId, runId);
+      queryClient.setQueryData(draftStatusKey(rosterId, runId), next);
+    } catch (err) {
+      setStopError(errorMessage(err, 'Could not stop the draft.'));
+    }
+  }
+
+  if (data?.state === 'failed') {
+    return (
+      <section className="card stack run-panel" aria-labelledby={titleId}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 id={titleId} style={{ fontSize: '1.1rem' }}>
+            The draft didn't finish
+          </h2>
+          <IconButton label="Dismiss" size="sm" onClick={() => onEnded(null)}>
+            <X />
+          </IconButton>
+        </div>
+        <div className="callout" role="alert">
+          <CircleAlert aria-hidden /> <span>{data.message} Nothing was changed.</span>
+        </div>
+      </section>
+    );
+  }
+
+  const progress = data?.state === 'running' ? data.progress : null;
+  const found = progress?.unfilledMinutes !== null && progress?.unfilledMinutes !== undefined;
+  const needed = progress?.neededMinutes ?? 0;
+  const covered = found ? Math.max(0, needed - (progress?.unfilledMinutes ?? 0)) : 0;
+  const phase = progress?.phase ?? 'preparing';
+  const headline = progress?.stopping
+    ? found
+      ? 'Stopping, and keeping the best draft so far'
+      : 'Stopping'
+    : phase === 'drafting' && found
+      ? covered >= needed
+        ? 'Every opening hour is covered; now making the shares fairer'
+        : 'Improving the draft'
+      : PHASE_LABELS[phase];
+  const limit = progress?.limitSeconds ?? 0;
+  const seconds = Math.min(progress?.seconds ?? 0, limit);
+
+  return (
+    <section className="card stack run-panel" aria-labelledby={titleId} aria-busy="true">
+      <div className="card-header" style={{ marginBottom: 0 }}>
+        <div>
+          <h2 id={titleId} style={{ fontSize: '1.1rem' }}>
+            <LoaderCircle aria-hidden className="inline-icon spin" /> Drafting
+            {progress ? ` ${rangeLabel(progress.from, progress.to)}` : '…'}
+          </h2>
+          <p className="small muted">
+            {progress && progress.startedBy.id !== me.id ? `Started by ${progress.startedBy.name}. ` : ''}
+            You can carry on while it works.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          disabled={!progress || progress.stopping || phase === 'saving'}
+          onClick={() => void stop()}
+        >
+          {progress?.stopping ? 'Stopping…' : found ? 'Stop and keep this draft' : 'Stop'}
+        </Button>
+      </div>
+      {/* Announced when the step changes, not every second. */}
+      <p className="small" role="status">
+        {headline}
+      </p>
+      <div
+        className="progress large"
+        role="progressbar"
+        aria-label="Time spent drafting"
+        aria-valuemin={0}
+        aria-valuemax={limit || 1}
+        aria-valuenow={seconds}
+        aria-valuetext={limit ? `${Math.round(seconds)} of up to ${limit} seconds` : 'Starting'}
+      >
+        <div className="draft" style={{ width: `${limit ? (seconds / limit) * 100 : 0}%` }} />
+      </div>
+      <p className="small muted">
+        {found
+          ? `The best draft so far covers ${hoursLabel(covered)} of ${hoursLabel(needed)} (${percent(covered, needed)}%).`
+          : needed
+            ? `The opening hours need ${hoursLabel(needed)} of shifts.`
+            : null}{' '}
+        {limit ? `It stops by itself within ${limit} seconds, often much sooner.` : null}
+      </p>
+      <FormError message={stopError} />
+    </section>
   );
 }
 
@@ -220,10 +372,13 @@ export function RunPanel({
   run,
   roster,
   onDismiss,
+  onDrafting,
 }: {
   run: RosterRunDto;
   roster: RosterDto;
   onDismiss: () => void;
+  /** A new draft of these dates has started. */
+  onDrafting: (draft: DraftProgressDto) => void;
 }) {
   const titleId = useId();
   const queryClient = useQueryClient();
@@ -255,9 +410,11 @@ export function RunPanel({
           <p className="small muted">
             {run.createdBy ? `By ${run.createdBy.name}, ` : ''}
             {relative(run.createdAt)} ·{' '}
-            {run.status === 'optimal'
-              ? 'the best possible draft'
-              : 'the best draft found in the time allowed'}{' '}
+            {run.stoppedEarly
+              ? 'stopped early: the best draft found by then'
+              : run.status === 'optimal'
+                ? 'the best possible draft'
+                : 'the best draft found in the time allowed'}{' '}
             · figures as drafted, before any changes since
           </p>
         </div>
@@ -413,7 +570,7 @@ export function RunPanel({
           ))}
         </ul>
       ) : null}
-      <AdjustDraft run={run} roster={roster} />
+      <AdjustDraft run={run} roster={roster} onDrafting={onDrafting} />
     </section>
   );
 }
@@ -423,7 +580,15 @@ export function RunPanel({
  * the assistant, say what to change in plain words. What it suggests is shown to check; the chosen
  * rules are saved and the dates drafted again.
  */
-function AdjustDraft({ run, roster }: { run: RosterRunDto; roster: RosterDto }) {
+function AdjustDraft({
+  run,
+  roster,
+  onDrafting,
+}: {
+  run: RosterRunDto;
+  roster: RosterDto;
+  onDrafting: (draft: DraftProgressDto) => void;
+}) {
   const id = useId();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -459,18 +624,18 @@ function AdjustDraft({ run, roster }: { run: RosterRunDto; roster: RosterDto }) 
     try {
       const rules = (result?.suggestions ?? []).filter((_, i) => chosen.has(i));
       for (const s of rules) await api.rules.create(s.rule);
-      const next = await api.rosters.generate(roster.id, {
+      if (rules.length)
+        await queryClient.invalidateQueries({ queryKey: rosterKeys.rules(roster.shop?.id ?? '') });
+      const draft = await api.rosters.generate(roster.id, {
         from,
         to: run.to,
         minShiftMinutes: run.minShiftMinutes,
         maxShiftMinutes: run.maxShiftMinutes,
       });
-      await queryClient.invalidateQueries({ queryKey: rosterKeys.all });
-      toast(
-        `Drafted again${rules.length ? ` with ${plural(rules.length, 'new rule')}` : ''}: ${plural(next.filled, 'shift')}${next.empty ? `, ${plural(next.empty, 'empty shift')}` : ''}`,
-      );
+      if (rules.length) toast(`Saved ${plural(rules.length, 'new rule')}. Drafting again…`);
       setResult(null);
       setText('');
+      onDrafting(draft);
     } catch (err) {
       setError(errorMessage(err, 'Could not draft again.'));
     } finally {

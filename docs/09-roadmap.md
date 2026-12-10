@@ -100,7 +100,13 @@ engine, and a browser check):
   what to change in plain words, ticks the suggested rules and preferences, and the same dates are
   drafted again with them; without it, _Draft these dates again_ after adding rules or locking shifts.
 
-Next in M2: background runs with live progress.
+- **Drafts in the background:** the dialog closes as soon as the engine starts, and the week shows how
+  the draft is going: how much of the opening hours the best draft so far covers, against the time
+  allowed. The admin can carry on, leave the page and come back, or _Stop and keep this draft_; stopped
+  before a draft is found, nothing changes. One draft per roster at a time; a draft that fails says
+  why. When the API restarts mid-draft, the draft stops and saves what it has.
+
+That completes the M2 features; testing with the team is still to come.
 
 ### M3 progress
 

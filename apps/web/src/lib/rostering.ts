@@ -36,6 +36,7 @@ export const rosterKeys = {
   openingHours: (shopId: string) => ['rosters', 'opening-hours', shopId] as const,
   groups: () => ['rosters', 'groups'] as const,
   runs: (rosterId: string) => ['rosters', 'runs', rosterId] as const,
+  drafting: (rosterId: string) => ['rosters', 'drafting', rosterId] as const,
   rules: (shopId: string) => ['rosters', 'rules', shopId] as const,
 };
 
@@ -87,5 +88,6 @@ export type ShiftState = 'open' | 'unfilled' | 'filled';
 export const shiftState = (s: ShiftDto): ShiftState => (s.assignee ? 'filled' : s.open ? 'open' : 'unfilled');
 
 /** 0–100, for progress bars. */
+/** Rounded, but never 100 until it's all there: 191.5h of 192h is 99%. */
 export const percent = (part: number, whole: number | null) =>
-  whole && whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0;
+  whole && whole > 0 ? Math.min(part < whole ? 99 : 100, Math.round((part / whole) * 100)) : 0;

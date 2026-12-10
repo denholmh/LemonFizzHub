@@ -40,7 +40,7 @@ import type { RosterRow } from './access';
 import { rosterReach } from './access';
 import { loadAvailability } from './availability';
 import { EXCLUSION_VIOLATION, logChange, openingOn, pgCode, rangeBounds, shiftInstants } from './common';
-import type { EngineProblem } from './engine';
+import type { EngineProblem, EngineProgress } from './engine';
 import { creditedMinutes } from './hours';
 import { rulesFor } from './rules';
 import { listShifts, rangeSql } from './shifts';
@@ -57,6 +57,26 @@ const MAX_REST_DAYS = RULE_LIMITS.rest_days[1];
  */
 const shortBy = (target: number, shortestShift: number) => Math.max(60, shortestShift / 2, target * 0.1);
 
+/** Someone stopped the draft before the engine found one: nothing changes. */
+export class DraftStopped extends Error {
+  constructor() {
+    super('The draft was stopped before it found anything. Nothing was changed.');
+  }
+}
+
+/** How a draft made in the background reports where it's got to. */
+export interface DraftHooks {
+  /** The id to save the run under; the engine can be stopped by it. */
+  runId?: string;
+  /** Everything's gathered and the engine is about to start. Throwing here stops the draft. */
+  ready?: (info: { neededMinutes: number; limitSeconds: number }) => Promise<void> | void;
+  /** The engine is busy with other drafts; this one waits its turn. */
+  waiting?: () => void;
+  progress?: (progress: EngineProgress) => void;
+  /** The engine has finished; the draft is being saved. */
+  saving?: () => void;
+}
+
 /**
  * Drafts a shop roster for a date range with the rostering engine.
  *
@@ -70,6 +90,7 @@ export async function generateDraft(
   actor: Actor,
   roster: RosterRow,
   input: GenerateInput,
+  hooks: DraftHooks = {},
 ): Promise<RosterRunDto> {
   const { db } = ctx;
   const shopId = roster.shopId;
@@ -365,14 +386,24 @@ export async function generateDraft(
     timeLimitSeconds: Math.min(30, 5 + engineDays.length),
   };
 
-  const result = await ctx.engine.solve(problem);
+  const neededMinutes = engineDays.reduce((sum, d) => sum + (d.closes - d.opens) * d.staff, 0);
+  await hooks.ready?.({ neededMinutes, limitSeconds: problem.timeLimitSeconds });
+
+  const result = await ctx.engine.solve(problem, {
+    runId: hooks.runId,
+    onProgress: hooks.progress,
+    onWaiting: hooks.waiting,
+  });
   if (result.status === 'failed') {
+    if (result.stopped) throw new DraftStopped();
     throw new HttpError(
       503,
       'engine_timeout',
       "The engine couldn't finish a draft in the time allowed. Try fewer days at a time.",
     );
   }
+
+  hooks.saving?.();
 
   // ─── The new drafts ─────────────────────────────────────────────────────
   type ShiftInsert = typeof shifts.$inferInsert;
@@ -444,11 +475,11 @@ export async function generateDraft(
         .from(businesses)
         .where(inArray(businesses.id, [...businessIds]))
     : [];
-  const neededMinutes = engineDays.reduce((sum, d) => sum + (d.closes - d.opens) * d.staff, 0);
   const gapMinutes = result.gaps.reduce((sum, g) => sum + (g.end - g.start) * g.missing, 0);
   const summary: Summary = {
     explanation: null,
     status: result.status,
+    ...(result.stopped && { stoppedEarly: true }),
     seconds: result.seconds,
     minShiftMinutes: input.minShiftMinutes,
     maxShiftMinutes: input.maxShiftMinutes,
@@ -506,7 +537,7 @@ export async function generateDraft(
   };
 
   // ─── Write it ───────────────────────────────────────────────────────────
-  const runId = newId();
+  const runId = hooks.runId ?? newId();
   try {
     await db.transaction(async (tx) => {
       // Someone may have edited the roster while the engine worked.
@@ -561,13 +592,17 @@ export async function generateDraft(
   };
 }
 
-/** Recent drafts for a roster, newest first. */
-export async function listRuns(ctx: AppContext, rosterId: string, limit = 10): Promise<RosterRunDto[]> {
+/** Recent drafts for a roster, newest first; or the one with `runId`. */
+export async function listRuns(
+  ctx: AppContext,
+  rosterId: string,
+  { limit = 10, runId }: { limit?: number; runId?: string } = {},
+): Promise<RosterRunDto[]> {
   const rows = await ctx.db
     .select({ run: rosterRuns, userName: users.name })
     .from(rosterRuns)
     .leftJoin(users, eq(users.id, rosterRuns.createdBy))
-    .where(eq(rosterRuns.rosterId, rosterId))
+    .where(and(eq(rosterRuns.rosterId, rosterId), runId ? eq(rosterRuns.id, runId) : undefined))
     .orderBy(desc(rosterRuns.createdAt))
     .limit(limit);
   return rows.map(({ run, userName }) => ({

@@ -27,7 +27,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date as Date
-from typing import Any
+from typing import Any, Callable
 
 from ortools.sat.python import cp_model
 
@@ -117,7 +117,13 @@ def _segments(day: Day, candidates: list[Candidate]) -> list[tuple[int, int]]:
     return [(a, b) for a, b in zip(marks, marks[1:]) if b > a]
 
 
-def solve(problem: dict[str, Any]) -> dict[str, Any]:
+def solve(
+    problem: dict[str, Any],
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
+    stop: threading.Event | None = None,
+) -> dict[str, Any]:
+    """Drafts the roster. `on_progress` hears how the search is going about once a second; setting
+    `stop` ends the search early and keeps the best draft so far (`stopped` in the result)."""
     began = time.monotonic()
     step = int(problem.get("stepMinutes", 30))
     min_len = int(problem.get("minShiftMinutes", 180))
@@ -294,7 +300,9 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
     solver.parameters.max_time_in_seconds = float(problem.get("timeLimitSeconds", 10))
     solver.parameters.num_workers = int(problem.get("workers", 8))
     solver.parameters.random_seed = int(problem.get("seed", 0))
-    status = _solve_until_settled(solver, model, float(problem.get("stallSeconds", 3)))
+    status, stopped = _solve_until_settled(
+        solver, model, float(problem.get("stallSeconds", 3)), gap_vars, on_progress, stop
+    )
     found = status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
 
     assignments = []
@@ -323,6 +331,7 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
             cp_model.OPTIMAL: "optimal",
             cp_model.FEASIBLE: "feasible",
         }.get(status, "failed"),
+        "stopped": stopped,
         "seconds": round(time.monotonic() - began, 3),
         "assignments": assignments,
         "gaps": gaps,
@@ -358,35 +367,76 @@ def _preference_cost(
 
 
 class _Progress(cp_model.CpSolverSolutionCallback):
-    """Notes when the draft last got better."""
+    """Notes when the draft last got better, and how much of the opening hours it leaves unfilled."""
 
-    def __init__(self) -> None:
+    def __init__(self, gap_vars: list[tuple[Day, tuple[int, int], cp_model.IntVar]]) -> None:
         super().__init__()
+        self.gap_vars = gap_vars
         self.last = time.monotonic()
         self.found = False
+        self.solutions = 0
+        self.unfilled: int | None = None
 
     def on_solution_callback(self) -> None:
         self.last = time.monotonic()
         self.found = True
+        self.solutions += 1
+        self.unfilled = sum((seg[1] - seg[0]) * self.value(g) for _, seg, g in self.gap_vars)
 
 
-def _solve_until_settled(solver: cp_model.CpSolver, model: cp_model.CpModel, stall: float) -> int:
-    """Solves until optimal, the time limit, or `stall` seconds without a better draft. Proving
-    a roster is the very best can take far longer than finding it, and the admin is waiting."""
-    progress = _Progress()
+def _solve_until_settled(
+    solver: cp_model.CpSolver,
+    model: cp_model.CpModel,
+    stall: float,
+    gap_vars: list[tuple[Day, tuple[int, int], cp_model.IntVar]],
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
+    stop: threading.Event | None = None,
+) -> tuple[int, bool]:
+    """Solves until optimal, the time limit, `stall` seconds without a better draft, or `stop`.
+    Proving a roster is the very best can take far longer than finding it, and the admin is
+    waiting. Reports progress about once a second, and soon after each better draft. Returns the
+    solver status and whether it was stopped (by `stop`, or because nobody's listening)."""
+    progress = _Progress(gap_vars)
     done = threading.Event()
+    stopped = threading.Event()
+    began = time.monotonic()
+
+    def halt() -> None:
+        stopped.set()
+        solver.stop_search()
 
     def watch() -> None:
+        reported_at = 0.0
+        reported = 0
         while not done.wait(0.2):
-            if progress.found and time.monotonic() - progress.last > stall:
+            now = time.monotonic()
+            if stop is not None and stop.is_set():
+                halt()
+                return
+            if stall > 0 and progress.found and now - progress.last > stall:
                 solver.stop_search()
                 return
+            if on_progress is None:
+                continue
+            better = progress.solutions != reported
+            if (better and now - reported_at >= 0.5) or now - reported_at >= 1:
+                reported_at, reported = now, progress.solutions
+                try:
+                    on_progress(
+                        {
+                            "seconds": round(now - began, 1),
+                            "solutions": progress.solutions,
+                            "unfilledMinutes": progress.unfilled,
+                        }
+                    )
+                except Exception:  # noqa: BLE001 - whoever asked has gone: stop
+                    halt()
+                    return
 
     watcher = threading.Thread(target=watch, daemon=True)
-    if stall > 0:
-        watcher.start()
+    watcher.start()
     try:
-        return solver.solve(model, progress)
+        return solver.solve(model, progress), stopped.is_set()
     finally:
         done.set()
 
