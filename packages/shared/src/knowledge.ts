@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AUDIENCE_KINDS, type AudienceDto } from './announcements';
+import type { AttachmentDto } from './files';
 import type { NamedRef } from './rostering';
 
 // ─── Responses ───────────────────────────────────────────────────────────────
@@ -28,6 +29,8 @@ export interface ArticleSummaryDto {
 
 export interface ArticleDto extends ArticleSummaryDto {
   body: string;
+  /** Pictures and documents shown under the article. */
+  attachments: AttachmentDto[];
   author: NamedRef | null;
   updatedBy: NamedRef | null;
 }
@@ -66,6 +69,8 @@ export const articleSchema = z.object({
     .transform((v) => v ?? null),
   pinned: z.boolean().default(false),
   published: z.boolean().default(true),
+  /** Pictures and documents, uploaded with POST /files first. The full list, in order. */
+  attachmentIds: z.array(z.uuid()).max(20, 'Up to 20 files').default([]),
   /** Leave empty for everyone. */
   audience: z
     .array(

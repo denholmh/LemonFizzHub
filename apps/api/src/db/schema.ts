@@ -34,6 +34,7 @@ import {
 } from '@lemonfizz/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   customType,
@@ -756,8 +757,9 @@ export const messages = pgTable(
 // ─── Attachments ─────────────────────────────────────────────────────────────
 
 /**
- * A shared file. Uploaded first (no message yet), then attached when the message is sent;
- * uploads never attached are removed by the worker after a day. The file itself lives under
+ * A shared file. Uploaded first (belonging to nothing yet), then attached to a message, an
+ * announcement or a Knowledge Hub article when that's saved; uploads never attached are removed
+ * by the worker after a day. The file itself lives under
  * FILES_DIR at storage_key, which the API makes up: nothing from the upload goes into the path.
  */
 export const attachments = pgTable(
@@ -768,7 +770,9 @@ export const attachments = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     messageId: uuid().references(() => messages.id, { onDelete: 'cascade' }),
-    /** Order within the message. */
+    announcementId: uuid().references((): AnyPgColumn => announcements.id, { onDelete: 'cascade' }),
+    articleId: uuid().references((): AnyPgColumn => knowledgeArticles.id, { onDelete: 'cascade' }),
+    /** Order within the message, announcement or article. */
     position: integer().notNull().default(0),
     storageKey: text().notNull().unique(),
     fileName: text().notNull(),
@@ -782,8 +786,16 @@ export const attachments = pgTable(
   },
   (t) => [
     index('attachments_message_idx').on(t.messageId, t.position),
-    index('attachments_pending_idx').on(t.uploaderId, t.createdAt).where(sql`${t.messageId} is null`),
+    index('attachments_pending_idx')
+      .on(t.uploaderId, t.createdAt)
+      .where(sql`${t.messageId} is null and ${t.announcementId} is null and ${t.articleId} is null`),
     check('attachments_size_check', sql`${t.sizeBytes} >= 0`),
+    check(
+      'attachments_one_owner',
+      sql`num_nonnulls(${t.messageId}, ${t.announcementId}, ${t.articleId}) <= 1`,
+    ),
+    index('attachments_announcement_idx').on(t.announcementId, t.position),
+    index('attachments_article_idx').on(t.articleId, t.position),
   ],
 );
 

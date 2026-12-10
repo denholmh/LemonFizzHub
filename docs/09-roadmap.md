@@ -141,8 +141,11 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   before it's due. Senders see who has finished, and can change the words, steps or due date
   afterwards.
 
-M3 is complete apart from pictures and PDFs in announcements and articles (the same attachments) and
-onboarding checklists, which wait for agreements (M4).
+- **Pictures and documents in announcements and articles:** publishers and editors add photos,
+  videos, PDFs and Office documents (up to 10 on an announcement, 20 on an article); people see the
+  pictures and open the documents on the web and the phone.
+
+M3 is complete apart from onboarding checklists, which wait for agreements (M4).
 
 ### Effect of Claire's clarifications
 

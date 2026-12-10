@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, Text } from 'react-native';
 import { ArticleBody } from '../../../components/articleBody';
+import { MessageFiles } from '../../../components/attachments';
 import { EmptyState, Loading, Muted } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { shortTime } from '../../../lib/format';
@@ -28,6 +29,7 @@ export default function Article() {
         {shortTime(a.updatedAt)}
       </Muted>
       <ArticleBody body={a.body} />
+      <MessageFiles attachments={a.attachments} />
     </ScrollView>
   );
 }

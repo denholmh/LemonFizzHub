@@ -11,7 +11,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-or
 import type { Actor } from '../access/actor';
 import type { AppContext, RealtimeApi } from '../context';
 import { attachments, conversationMembers, conversations, messages, users } from '../db/schema';
-import { attachmentsFor } from '../files/routes';
+import { attachmentsFor, unowned } from '../files/routes';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { newId } from '../lib/ids';
 
@@ -268,13 +268,7 @@ export class ChatService {
         const attached = await tx
           .update(attachments)
           .set({ messageId: id, position, attachedAt: now })
-          .where(
-            and(
-              eq(attachments.id, fileId),
-              eq(attachments.uploaderId, actor.id),
-              isNull(attachments.messageId),
-            ),
-          )
+          .where(and(eq(attachments.id, fileId), eq(attachments.uploaderId, actor.id), unowned()))
           .returning({ id: attachments.id });
         if (attached.length === 0) {
           throw badRequest('One of the files is no longer available. Remove it and try again.');

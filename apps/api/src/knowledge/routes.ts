@@ -27,6 +27,7 @@ import {
   shops,
   users,
 } from '../db/schema';
+import { attachmentsOf, removeStored, setAttachments, storageKeysOf } from '../files/routes';
 import { badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 
@@ -154,7 +155,14 @@ export function knowledgeRoutes(app: FastifyInstance, ctx: AppContext) {
       );
     const person = (id: string | null) => (id ? (people.find((p) => p.id === id) ?? null) : null);
     if (!summary) throw notFound();
-    return { ...summary, body: row.body, author: person(row.authorId), updatedBy: person(row.updatedBy) };
+    const files = await attachmentsOf(db, ctx.fileLinks, 'articleId', [row.id]);
+    return {
+      ...summary,
+      body: row.body,
+      author: person(row.authorId),
+      updatedBy: person(row.updatedBy),
+      attachments: files.get(row.id) ?? [],
+    };
   }
 
   /** Categories with counts, and the articles the reader can see: by category, or matching a search. */
@@ -225,7 +233,7 @@ export function knowledgeRoutes(app: FastifyInstance, ctx: AppContext) {
     const input = parse(articleSchema, req.body);
     await checkCategory(input.categoryId);
     const id = newId();
-    await db.transaction(async (tx) => {
+    const dropped = await db.transaction(async (tx) => {
       await tx.insert(knowledgeArticles).values({
         id,
         categoryId: input.categoryId,
@@ -241,7 +249,9 @@ export function knowledgeRoutes(app: FastifyInstance, ctx: AppContext) {
           .insert(knowledgeAudiences)
           .values(input.audience.map((t) => ({ id: newId(), articleId: id, kind: t.kind, targetId: t.id })));
       }
+      return setAttachments(tx, actor.id, { column: 'articleId', id }, input.attachmentIds);
     });
+    await removeStored(ctx.files, dropped);
     const [row] = await db.select().from(knowledgeArticles).where(eq(knowledgeArticles.id, id));
     if (!row) throw notFound();
     return reply.code(201).send(await full(actor, row));
@@ -255,7 +265,7 @@ export function knowledgeRoutes(app: FastifyInstance, ctx: AppContext) {
     const [existing] = await db.select().from(knowledgeArticles).where(eq(knowledgeArticles.id, id));
     if (!existing) throw notFound('Article not found');
     await checkCategory(input.categoryId);
-    await db.transaction(async (tx) => {
+    const dropped = await db.transaction(async (tx) => {
       await tx
         .update(knowledgeArticles)
         .set({
@@ -274,7 +284,9 @@ export function knowledgeRoutes(app: FastifyInstance, ctx: AppContext) {
           .insert(knowledgeAudiences)
           .values(input.audience.map((t) => ({ id: newId(), articleId: id, kind: t.kind, targetId: t.id })));
       }
+      return setAttachments(tx, actor.id, { column: 'articleId', id }, input.attachmentIds);
     });
+    await removeStored(ctx.files, dropped);
     const [row] = await db.select().from(knowledgeArticles).where(eq(knowledgeArticles.id, id));
     if (!row) throw notFound();
     return full(actor, row);
@@ -284,7 +296,9 @@ export function knowledgeRoutes(app: FastifyInstance, ctx: AppContext) {
     const actor = requireActor(req);
     requireEditor(actor);
     const { id } = parse(idParams, req.params);
+    const keys = await storageKeysOf(db, 'articleId', id);
     await db.delete(knowledgeArticles).where(eq(knowledgeArticles.id, id));
+    await removeStored(ctx.files, keys);
     return reply.code(204).send();
   });
 

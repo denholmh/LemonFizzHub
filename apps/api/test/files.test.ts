@@ -292,3 +292,118 @@ describe('tidying up', () => {
     expect(sent.every((a) => a.messageId !== null || a.createdAt > new Date(Date.now() - 60_000))).toBe(true);
   });
 });
+
+describe('files in announcements and articles', () => {
+  it('shows an announcement’s pictures to the people it went to', async () => {
+    const photo = (await upload(claire, PNG, 'new-signage.png', { fields: { width: '1', height: '1' } }))
+      .body;
+    const sent = await api<{ id: string; attachments: AttachmentDto[] }>(env, 'POST', '/announcements', {
+      token: claire.accessToken,
+      body: {
+        title: 'New signage',
+        body: 'Here is how the new signs look.',
+        audience: [{ kind: 'shop', id: blackwood.shopId }],
+        send: 'now',
+        attachmentIds: [photo.id],
+      },
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body.attachments.map((a) => a.id)).toEqual([photo.id]);
+
+    const inbox = await api<{ id: string; attachments: AttachmentDto[] }[]>(env, 'GET', '/announcements', {
+      token: maya.accessToken,
+    });
+    const mine = inbox.body.find((a) => a.id === sent.body.id);
+    expect(mine?.attachments[0]?.kind).toBe('image');
+    const res = await fetch(`${env.baseUrl}${mine?.attachments[0]?.url}`);
+    expect(res.status).toBe(200);
+
+    // Already part of an announcement: it can't go into a message as well.
+    const reuse = await send(claire, { body: 'again', clientId: 'reuse-1', attachmentIds: [photo.id] });
+    expect(reuse.status).toBe(400);
+  });
+
+  it('drops files taken off a draft, and refuses other people’s uploads', async () => {
+    const keep = (await upload(claire, PNG, 'keep.png')).body;
+    const drop = (await upload(claire, PDF, 'drop.pdf')).body;
+    const draft = await api<{ id: string; attachments: AttachmentDto[] }>(env, 'POST', '/announcements', {
+      token: claire.accessToken,
+      body: {
+        title: 'Draft with files',
+        body: 'Not yet.',
+        audience: [{ kind: 'everyone', id: null }],
+        send: 'draft',
+        attachmentIds: [drop.id, keep.id],
+      },
+    });
+    expect(draft.body.attachments.map((a) => a.fileName)).toEqual(['drop.pdf', 'keep.png']);
+    const [dropRow] = await env.ctx.db.select().from(attachments).where(eq(attachments.id, drop.id));
+
+    const mayas = (await upload(maya, PNG, 'mayas.png')).body;
+    const stolen = await api(env, 'PUT', `/announcements/${draft.body.id}`, {
+      token: claire.accessToken,
+      body: {
+        title: 'Draft with files',
+        body: 'Not yet.',
+        audience: [{ kind: 'everyone', id: null }],
+        send: 'draft',
+        attachmentIds: [keep.id, mayas.id],
+      },
+    });
+    expect(stolen.status).toBe(400);
+
+    const edited = await api<{ attachments: AttachmentDto[] }>(
+      env,
+      'PUT',
+      `/announcements/${draft.body.id}`,
+      {
+        token: claire.accessToken,
+        body: {
+          title: 'Draft with files',
+          body: 'Not yet.',
+          audience: [{ kind: 'everyone', id: null }],
+          send: 'draft',
+          attachmentIds: [keep.id],
+        },
+      },
+    );
+    expect(edited.body.attachments.map((a) => a.fileName)).toEqual(['keep.png']);
+    expect(await env.ctx.files.size(dropRow?.storageKey ?? '')).toBeNull();
+
+    // Owned files are never tidied away as unsent uploads.
+    await env.ctx.db
+      .update(attachments)
+      .set({ createdAt: new Date(Date.now() - 3 * 86_400_000) })
+      .where(eq(attachments.id, keep.id));
+    await removeStaleUploads(env.ctx);
+    expect((await env.ctx.db.select().from(attachments).where(eq(attachments.id, keep.id))).length).toBe(1);
+  });
+
+  it('keeps an article’s documents with it, and removes them with it', async () => {
+    const guide = (await upload(claire, PDF, 'Till guide.pdf')).body;
+    const article = await api<{ id: string; attachments: AttachmentDto[] }>(
+      env,
+      'POST',
+      '/knowledge/articles',
+      {
+        token: claire.accessToken,
+        body: { title: 'Using the till', body: 'See the guide below.', attachmentIds: [guide.id] },
+      },
+    );
+    expect(article.status).toBe(201);
+    expect(article.body.attachments[0]).toMatchObject({ fileName: 'Till guide.pdf', kind: 'pdf' });
+    const read = await api<{ attachments: AttachmentDto[] }>(
+      env,
+      'GET',
+      `/knowledge/articles/${article.body.id}`,
+      {
+        token: maya.accessToken,
+      },
+    );
+    expect(read.body.attachments).toHaveLength(1);
+
+    const [row] = await env.ctx.db.select().from(attachments).where(eq(attachments.id, guide.id));
+    await api(env, 'DELETE', `/knowledge/articles/${article.body.id}`, { token: claire.accessToken });
+    expect(await env.ctx.files.size(row?.storageKey ?? '')).toBeNull();
+  });
+});

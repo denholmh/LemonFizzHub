@@ -4,10 +4,12 @@ import {
   fileSizeLabel,
   isViewableImage,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  UPLOAD_ACCEPT,
 } from '@lemonfizz/shared';
-import { Download, FileText, Film, LoaderCircle, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, FileText, Film, LoaderCircle, Paperclip, TriangleAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { Button } from './ui';
 
 /** Files in a sent message: pictures and videos shown, other files as download cards. */
 export function MessageAttachments({ attachments }: { attachments: AttachmentDto[] }) {
@@ -137,6 +139,7 @@ export function usePendingFiles() {
     const f = filesRef.current.find((x) => x.key === key);
     if (!f) return;
     if (f.preview) URL.revokeObjectURL(f.preview);
+    // Unsent uploads are taken back now; files already saved go when the edit is saved.
     if (f.attachment) void api.files.remove(f.attachment.id).catch(() => undefined);
     setFiles((list) => list.filter((x) => x.key !== key));
   }, []);
@@ -163,12 +166,29 @@ export function usePendingFiles() {
     ]);
   }, []);
 
+  /** Starts over with these files (an announcement or article being edited), or none. */
+  const reset = useCallback((attachments: AttachmentDto[] = []) => {
+    for (const f of filesRef.current) if (f.preview) URL.revokeObjectURL(f.preview);
+    setFiles(
+      attachments.map((a) => ({
+        key: a.id,
+        name: a.fileName,
+        preview: null,
+        status: 'ready' as const,
+        attachment: a,
+      })),
+    );
+  }, []);
+
   return {
     files,
     add,
     remove,
     take,
     restore,
+    reset,
+    /** The uploaded files, in order, for saving. */
+    readyIds: files.flatMap((f) => (f.attachment ? [f.attachment.id] : [])),
     uploading: files.some((f) => f.status === 'uploading'),
     failed: files.some((f) => f.status === 'failed'),
     ready: files.filter((f) => f.status === 'ready').length,
@@ -217,5 +237,54 @@ export function PendingTray({ files, onRemove }: { files: PendingFile[]; onRemov
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Pictures and documents for an announcement or article: pick, see them upload, take them off. */
+export function AttachmentField({
+  tray,
+  limit,
+  hint = 'Photos, videos, PDFs and Office documents.',
+}: {
+  tray: ReturnType<typeof usePendingFiles>;
+  limit: number;
+  hint?: string;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="field">
+      <span id={`${id}-label`} className="label">
+        Pictures and files (optional)
+      </span>
+      <PendingTray files={tray.files} onRemove={tray.remove} />
+      <div className="row wrap" style={{ alignItems: 'center' }}>
+        <Button
+          size="sm"
+          icon={<Paperclip />}
+          aria-describedby={`${id}-hint`}
+          disabled={tray.files.length >= limit}
+          onClick={() => input.current?.click()}
+        >
+          Add pictures or files
+        </Button>
+        <span id={`${id}-hint`} className="hint">
+          {hint} Up to {limit}.
+        </span>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={UPLOAD_ACCEPT}
+        hidden
+        aria-labelledby={`${id}-label`}
+        onChange={(e) => {
+          if (e.target.files)
+            tray.add(Array.from(e.target.files).slice(0, Math.max(0, limit - tray.files.length)));
+          e.target.value = '';
+        }}
+      />
+    </div>
   );
 }

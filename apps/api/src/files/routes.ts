@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
-import type { Db } from '../db/client';
+import type { Db, DbOrTx } from '../db/client';
 import { attachments } from '../db/schema';
 import { badRequest, HttpError, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
@@ -21,6 +21,12 @@ const DAILY_BYTES = 1024 * 1024 * 1024;
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 type AttachmentRow = typeof attachments.$inferSelect;
+
+/** Uploaded but not yet part of a message, announcement or article. */
+export const unowned = () =>
+  and(isNull(attachments.messageId), isNull(attachments.announcementId), isNull(attachments.articleId));
+
+type OwnerColumn = 'announcementId' | 'articleId';
 
 export function toAttachmentDto(row: AttachmentRow, links: FileLinks): AttachmentDto {
   return {
@@ -57,6 +63,82 @@ export async function attachmentsFor(
   return byMessage;
 }
 
+/** Attachments of announcements or articles, in order, keyed by their owner. */
+export async function attachmentsOf(
+  db: DbOrTx,
+  links: FileLinks,
+  column: OwnerColumn,
+  ids: string[],
+): Promise<Map<string, AttachmentDto[]>> {
+  const out = new Map<string, AttachmentDto[]>();
+  if (ids.length === 0) return out;
+  const rows = await db
+    .select()
+    .from(attachments)
+    .where(inArray(attachments[column], [...new Set(ids)]))
+    .orderBy(asc(attachments.position));
+  for (const row of rows) {
+    const owner = row[column];
+    if (!owner) continue;
+    out.set(owner, [...(out.get(owner) ?? []), toAttachmentDto(row, links)]);
+  }
+  return out;
+}
+
+/**
+ * Makes an announcement's or article's files exactly these, in this order: new ones must be the
+ * editor's own unsent uploads; files left out are deleted. Returns the storage keys to remove once
+ * the transaction has committed.
+ */
+export async function setAttachments(
+  tx: DbOrTx,
+  uploaderId: string,
+  owner: { column: OwnerColumn; id: string },
+  ids: string[],
+): Promise<string[]> {
+  const wanted = [...new Set(ids)];
+  const current = await tx.select().from(attachments).where(eq(attachments[owner.column], owner.id));
+  const dropped = current.filter((a) => !wanted.includes(a.id));
+  if (dropped.length) {
+    await tx.delete(attachments).where(
+      inArray(
+        attachments.id,
+        dropped.map((a) => a.id),
+      ),
+    );
+  }
+  const now = new Date();
+  for (const [position, id] of wanted.entries()) {
+    const kept = current.some((a) => a.id === id);
+    const updated = await tx
+      .update(attachments)
+      .set(kept ? { position } : { [owner.column]: owner.id, position, attachedAt: now })
+      .where(
+        kept
+          ? eq(attachments.id, id)
+          : and(eq(attachments.id, id), eq(attachments.uploaderId, uploaderId), unowned()),
+      )
+      .returning({ id: attachments.id });
+    if (updated.length === 0) {
+      throw badRequest('One of the files is no longer available. Remove it and try again.');
+    }
+  }
+  return dropped.map((a) => a.storageKey);
+}
+
+/** Storage keys of everything an announcement or article holds, to clean up after deleting it. */
+export async function storageKeysOf(db: DbOrTx, column: OwnerColumn, id: string): Promise<string[]> {
+  const rows = await db
+    .select({ key: attachments.storageKey })
+    .from(attachments)
+    .where(eq(attachments[column], id));
+  return rows.map((r) => r.key);
+}
+
+export async function removeStored(files: FileStore, keys: string[]) {
+  for (const key of keys) await files.remove(key);
+}
+
 /** Removes uploads that were never sent. Run by the worker. */
 export async function removeStaleUploads(
   ctx: { db: Db; files: FileStore },
@@ -64,9 +146,7 @@ export async function removeStaleUploads(
 ): Promise<number> {
   const stale = await ctx.db
     .delete(attachments)
-    .where(
-      and(isNull(attachments.messageId), lt(attachments.createdAt, new Date(now.getTime() - STALE_AFTER_MS))),
-    )
+    .where(and(unowned(), lt(attachments.createdAt, new Date(now.getTime() - STALE_AFTER_MS))))
     .returning({ storageKey: attachments.storageKey });
   for (const { storageKey } of stale) await ctx.files.remove(storageKey);
   return stale.length;
@@ -114,7 +194,7 @@ export async function fileRoutes(app: FastifyInstance, ctx: AppContext) {
 
     const [usage] = await ctx.db
       .select({
-        pending: sql<number>`count(*) filter (where ${attachments.messageId} is null)::int`,
+        pending: sql<number>`count(*) filter (where ${attachments.messageId} is null and ${attachments.announcementId} is null and ${attachments.articleId} is null)::int`,
         bytes: sql<number>`coalesce(sum(${attachments.sizeBytes}), 0)::bigint`,
       })
       .from(attachments)
@@ -247,7 +327,7 @@ export async function fileRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = parse(idParams, req.params);
     const [removed] = await ctx.db
       .delete(attachments)
-      .where(and(eq(attachments.id, id), eq(attachments.uploaderId, actor.id), isNull(attachments.messageId)))
+      .where(and(eq(attachments.id, id), eq(attachments.uploaderId, actor.id), unowned()))
       .returning({ storageKey: attachments.storageKey });
     if (!removed) throw notFound('File not found');
     await ctx.files.remove(removed.storageKey);

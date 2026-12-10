@@ -10,6 +10,7 @@ import { ArrowLeft, BookOpen, FolderCog, Pencil, Pin, Plus, Search, Trash, X } f
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArticleBody } from '../components/ArticleBody';
+import { AttachmentField, MessageAttachments, usePendingFiles } from '../components/Attachments';
 import {
   Button,
   Dialog,
@@ -212,6 +213,7 @@ export function ArticlePage() {
           ) : null}
         </div>
         <ArticleBody body={a.body} />
+        <MessageAttachments attachments={a.attachments} />
       </article>
       <ArticleEditor
         editing={editing}
@@ -249,6 +251,8 @@ function ArticleEditor({
   const [addKind, setAddKind] = useState<Target['kind']>('shop');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const tray = usePendingFiles();
+  const { reset } = tray;
   const shops = useQuery({ queryKey: ['shops'], queryFn: api.shops, enabled: open });
   const directory = useQuery({ queryKey: ['directory'], queryFn: api.directory, enabled: open });
   const people = useQuery({ queryKey: ['people'], queryFn: api.people, enabled: open });
@@ -269,8 +273,10 @@ function ArticleEditor({
       setPinned(false);
       setPublished(true);
       setAudience([]);
+      reset();
       return;
     }
+    reset(editing.attachments);
     setTitle(editing.title);
     setBody(editing.body);
     setCategoryId(editing.category?.id ?? '');
@@ -281,7 +287,7 @@ function ArticleEditor({
         t.kind !== 'everyone' && t.target ? [{ kind: t.kind, id: t.target.id, name: t.target.name }] : [],
       ),
     );
-  }, [editing]);
+  }, [editing, reset]);
 
   const choices: Record<Target['kind'], { id: string; name: string }[]> = {
     shop: shops.data ?? [],
@@ -292,6 +298,8 @@ function ArticleEditor({
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (tray.uploading) return setError('Wait for the files to finish uploading.');
+    if (tray.failed) return setError('Remove the files that could not be uploaded.');
     setBusy(true);
     setError(null);
     const request: ArticleRequest = {
@@ -301,6 +309,7 @@ function ArticleEditor({
       pinned,
       published,
       audience: audience.map((t) => ({ kind: t.kind, id: t.id })),
+      attachmentIds: tray.readyIds,
     };
     try {
       const saved =
@@ -377,6 +386,11 @@ function ArticleEditor({
             like [Square help](https://squareup.com/help/au).
           </span>
         </div>
+        <AttachmentField
+          tray={tray}
+          limit={20}
+          hint="Shown under the article: photos, videos, PDFs and Office documents."
+        />
 
         <fieldset className="field">
           <legend>Who can read it</legend>

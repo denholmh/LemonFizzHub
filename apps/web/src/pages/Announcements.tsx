@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, Megaphone, Pencil, Pin, Plus, Send, Trash, Users, X } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { AttachmentField, MessageAttachments, usePendingFiles } from '../components/Attachments';
 import {
   Button,
   Dialog,
@@ -163,6 +164,7 @@ function Inbox() {
               {a.readAt ? null : <span className="pill pill-lemon">New</span>}
             </button>
             {expanded ? <p className="announcement-body">{a.body}</p> : null}
+            {expanded ? <MessageAttachments attachments={a.attachments} /> : null}
             {a.requiresAck ? (
               a.acknowledgedAt ? (
                 <span className="pill pill-leaf">
@@ -365,6 +367,8 @@ function Composer({
   const [addKind, setAddKind] = useState<AudienceKind>(everywhere ? 'everyone' : 'shop');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const tray = usePendingFiles();
+  const { reset } = tray;
 
   const open = editing !== null;
   const shops = useQuery({ queryKey: ['shops'], queryFn: api.shops, enabled: open });
@@ -389,8 +393,10 @@ function Composer({
       setSend('now');
       setPublishAt('');
       setExpiresAt('');
+      reset();
       return;
     }
+    reset(editing.attachments);
     setTitle(editing.title);
     setBody(editing.body);
     setAudience(
@@ -405,7 +411,7 @@ function Composer({
     setSend(editing.state === 'scheduled' ? 'scheduled' : 'draft');
     setPublishAt(localInput(editing.state === 'scheduled' ? editing.publishAt : null));
     setExpiresAt(localInput(editing.expiresAt));
-  }, [editing]);
+  }, [editing, reset]);
 
   const choices: Record<Exclude<AudienceKind, 'everyone'>, { id: string; name: string }[]> = {
     shop: (shops.data ?? []).filter(
@@ -433,6 +439,8 @@ function Composer({
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!audience.length) return setError('Choose who it goes to.');
+    if (tray.uploading) return setError('Wait for the files to finish uploading.');
+    if (tray.failed) return setError('Remove the files that could not be uploaded.');
     setBusy(true);
     setError(null);
     const request: AnnouncementRequest = {
@@ -441,6 +449,7 @@ function Composer({
       audience: audience.map((t) => ({ kind: t.kind, id: t.id })),
       requiresAck,
       pinned,
+      attachmentIds: tray.readyIds,
       send,
       publishAt: send === 'scheduled' && publishAt ? new Date(publishAt).toISOString() : null,
       expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
@@ -503,6 +512,7 @@ function Composer({
             onChange={(e) => setBody(e.target.value)}
           />
         </div>
+        <AttachmentField tray={tray} limit={10} />
 
         <fieldset className="field">
           <legend>Who it goes to</legend>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AttachmentDto } from './files';
 import type { NamedRef } from './rostering';
 
 /** Who an announcement goes to. Several targets add up; nobody gets it twice. */
@@ -31,6 +32,7 @@ export interface AnnouncementDto {
   pinned: boolean;
   readAt: string | null;
   acknowledgedAt: string | null;
+  attachments: AttachmentDto[];
 }
 
 /** draft: not sent. scheduled: sends at publishAt. sent: delivered. */
@@ -54,6 +56,7 @@ export interface SentAnnouncementDto {
   /** The viewer may change or delete it: they can publish to all of its audience. */
   canEdit: boolean;
   createdAt: string;
+  attachments: AttachmentDto[];
 }
 
 export interface ReceiptDto {
@@ -80,6 +83,8 @@ export const announcementSchema = z
       .max(50),
     requiresAck: z.boolean().default(false),
     pinned: z.boolean().default(false),
+    /** Pictures and documents, uploaded with POST /files first. The full list, in order. */
+    attachmentIds: z.array(z.uuid()).max(10, 'Up to 10 files').default([]),
     /** draft: save without sending. now: send straight away. scheduled: send at publishAt. */
     send: z.enum(['draft', 'now', 'scheduled']),
     publishAt: z.iso

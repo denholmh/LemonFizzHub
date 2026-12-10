@@ -2,6 +2,7 @@ import { type AnnouncementDto, colors } from '@lemonfizz/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { MessageFiles } from '../../components/attachments';
 import { Button, Card, EmptyState, Loading, Muted, Tag } from '../../components/ui';
 import { api } from '../../lib/api';
 import { notify } from '../../lib/confirm';
@@ -63,6 +64,7 @@ export default function Announcements() {
                 {shortTime(a.publishedAt)}
               </Muted>
               <Text style={{ fontSize: 16, lineHeight: 23, color: colors.ink }}>{a.body}</Text>
+              <MessageFiles attachments={a.attachments} />
               {a.requiresAck ? (
                 a.acknowledgedAt ? (
                   <Tag tone="leaf" label="✓ Acknowledged" />

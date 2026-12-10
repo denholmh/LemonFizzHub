@@ -26,6 +26,7 @@ import {
   shops,
   users,
 } from '../db/schema';
+import { attachmentsOf, removeStored, setAttachments, storageKeysOf } from '../files/routes';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import type { NotifyQueue } from '../notifications/queue';
@@ -240,6 +241,7 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
           rows.map((r) => r.authorId).filter((v): v is string => !!v),
         ),
       );
+    const files = await attachmentsOf(db, ctx.fileLinks, 'announcementId', ids);
     const out: SentAnnouncementDto[] = [];
     for (const a of rows) {
       const audience = audiences.get(a.id) ?? [];
@@ -266,6 +268,7 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
         acknowledged: c?.acknowledged ?? 0,
         canEdit: a.authorId === actor.id || (await mayTarget(db, actor, audience)),
         createdAt: a.createdAt.toISOString(),
+        attachments: files.get(a.id) ?? [],
       });
     }
     return out;
@@ -298,6 +301,12 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
       )
       .orderBy(desc(announcements.pinned), desc(announcements.sentAt))
       .limit(100);
+    const files = await attachmentsOf(
+      db,
+      ctx.fileLinks,
+      'announcementId',
+      rows.map(({ a }) => a.id),
+    );
     return rows.map(({ a, r, authorName }) => ({
       id: a.id,
       title: a.title,
@@ -309,6 +318,7 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
       pinned: a.pinned,
       readAt: r.readAt?.toISOString() ?? null,
       acknowledgedAt: r.acknowledgedAt?.toISOString() ?? null,
+      attachments: files.get(a.id) ?? [],
     }));
   });
 
@@ -364,7 +374,7 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
       );
     }
     const id = newId();
-    await db.transaction(async (tx) => {
+    const dropped = await db.transaction(async (tx) => {
       await tx.insert(announcements).values({
         id,
         title: input.title,
@@ -381,7 +391,9 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
         .values(
           input.audience.map((t) => ({ id: newId(), announcementId: id, kind: t.kind, targetId: t.id })),
         );
+      return setAttachments(tx, actor.id, { column: 'announcementId', id }, input.attachmentIds);
     });
+    await removeStored(ctx.files, dropped);
     if (input.send === 'now') await sendDueAnnouncements(ctx);
     const [row] = await db.select().from(announcements).where(eq(announcements.id, id));
     const [dto] = await sentDtos(actor, row ? [row] : []);
@@ -396,7 +408,7 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
     const { row } = await loadOwn(actor, id);
     if (row.sentAt) throw conflict("It's already been sent. Delete it and send a new one instead.");
     if (!(await mayTarget(db, actor, input.audience))) throw forbidden();
-    await db.transaction(async (tx) => {
+    const dropped = await db.transaction(async (tx) => {
       await tx
         .update(announcements)
         .set({
@@ -420,7 +432,9 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
         .values(
           input.audience.map((t) => ({ id: newId(), announcementId: id, kind: t.kind, targetId: t.id })),
         );
+      return setAttachments(tx, actor.id, { column: 'announcementId', id }, input.attachmentIds);
     });
+    await removeStored(ctx.files, dropped);
     if (input.send === 'now') await sendDueAnnouncements(ctx);
     const [fresh] = await db.select().from(announcements).where(eq(announcements.id, id));
     const [dto] = await sentDtos(actor, fresh ? [fresh] : []);
@@ -433,7 +447,9 @@ export function announcementRoutes(app: FastifyInstance, ctx: AppContext) {
     const actor = requireActor(req);
     const { id } = parse(idParams, req.params);
     await loadOwn(actor, id);
+    const keys = await storageKeysOf(db, 'announcementId', id);
     await db.delete(announcements).where(eq(announcements.id, id));
+    await removeStored(ctx.files, keys);
     return reply.code(204).send();
   });
 
