@@ -36,7 +36,7 @@ jobs:
           - { app: web, context: ., file: apps/web/Dockerfile }
           - { app: engine, context: services/roster-engine, file: services/roster-engine/Dockerfile }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Image name (GHCR needs lowercase)
         id: image
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.app }}" >> "$GITHUB_OUTPUT"
