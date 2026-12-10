@@ -90,6 +90,7 @@ function routeFor(data: Record<string, unknown> | undefined): string | null {
   if (typeof data.type === 'string' && /^(shift|cover)\./.test(data.type)) return '/shifts';
   if (typeof data.announcementId === 'string') return '/announcements';
   if (typeof data.formAssignmentId === 'string') return '/forms';
+  if (typeof data.taskId === 'string') return '/tasks';
   return '/';
 }
 

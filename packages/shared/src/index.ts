@@ -10,5 +10,6 @@ export * from './permissions';
 export * from './realtime';
 export * from './rostering';
 export * from './schemas';
+export * from './tasks';
 export * from './theme';
 export * from './time';

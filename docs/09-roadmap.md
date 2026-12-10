@@ -135,8 +135,14 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   before. Senders see who has answered, the answers in a table, and export them as CSV for Excel.
   Editing a form later never changes one already sent.
 
-Next in M3: tasks and checklists, then pictures and PDFs in announcements and articles (the same
-attachments).
+- **Tasks and checklists:** the same admins send a task, optionally with a checklist of steps and a
+  due date, to anyone, each person or once per business. People tick steps off on the web (with a count
+  in the menu) or the phone (a Home card); a task is done when every step is. Reminders go out the day
+  before it's due. Senders see who has finished, and can change the words, steps or due date
+  afterwards.
+
+M3 is complete apart from pictures and PDFs in announcements and articles (the same attachments) and
+onboarding checklists, which wait for agreements (M4).
 
 ### Effect of Claire's clarifications
 

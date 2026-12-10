@@ -30,3 +30,8 @@ export const formsKey = ['forms', 'mine'] as const;
 
 /** Forms the person is asked to fill in, to do first. */
 export const useMyForms = () => useQuery({ queryKey: formsKey, queryFn: api.forms.mine });
+
+export const tasksKey = ['tasks', 'mine'] as const;
+
+/** Tasks the person has to do, unfinished first. */
+export const useMyTasks = () => useQuery({ queryKey: tasksKey, queryFn: api.tasks.mine });

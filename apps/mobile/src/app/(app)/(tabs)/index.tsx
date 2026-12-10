@@ -9,6 +9,7 @@ import {
   useAnnouncements,
   useConversations,
   useMyForms,
+  useMyTasks,
   useNotifications,
   useUnreadMessages,
 } from '../../../lib/queries';
@@ -55,6 +56,8 @@ export default function Home() {
       <AnnouncementsCard />
 
       <FormsCard />
+
+      <TasksCard />
 
       <ShiftsCard />
 
@@ -115,6 +118,31 @@ function AnnouncementsCard() {
     >
       <Card style={{ borderLeftWidth: 5, borderLeftColor: colors.zest }}>
         <Text style={cardTitle}>Announcements</Text>
+        <Muted>{summary}</Muted>
+        {first ? (
+          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{first.title}</Text>
+        ) : null}
+      </Card>
+    </Pressable>
+  );
+}
+
+/** Tasks not yet done. Hidden when there are none. */
+function TasksCard() {
+  const list = useMyTasks();
+  const toDo = (list.data ?? []).filter((t) => !t.completedAt);
+  if (toDo.length === 0) return null;
+  const first = toDo[0];
+  const summary = `${toDo.length} to do`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Tasks, ${summary}${first ? `: ${first.title}` : ''}`}
+      accessibilityHint="Opens your tasks"
+      onPress={() => router.push('/tasks')}
+    >
+      <Card style={{ borderLeftWidth: 5, borderLeftColor: colors.fizz }}>
+        <Text style={cardTitle}>Tasks</Text>
         <Muted>{summary}</Muted>
         {first ? (
           <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{first.title}</Text>

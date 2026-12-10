@@ -57,6 +57,7 @@ import type {
   MessagePage,
   MyFormDto,
   MyHoursDto,
+  MyTaskDto,
   NotificationDto,
   OpeningHoursDto,
   OpeningHoursRequest,
@@ -78,10 +79,14 @@ import type {
   SentAnnouncementDto,
   ShiftDto,
   ShopSummary,
+  TaskDto,
+  TaskProgressDto,
+  TaskRequest,
   UpdateBusinessRequest,
   UpdateMeRequest,
   UpdateShiftRequest,
   UpdateShopRequest,
+  UpdateTaskRequest,
   UpdateVendorLoginRequest,
 } from '@lemonfizz/shared';
 
@@ -496,6 +501,18 @@ export function createApiClient(options: ApiClientOptions) {
       get: (responseId: string) => request<MyFormDto>('GET', `/forms/responses/${responseId}`),
       answer: (responseId: string, answers: Record<string, unknown>) =>
         request<MyFormDto>('PUT', `/forms/responses/${responseId}`, { answers }),
+    },
+
+    tasks: {
+      list: () => request<TaskDto[]>('GET', '/tasks'),
+      create: (task: TaskRequest) => request<TaskDto>('POST', '/tasks', task),
+      update: (id: string, task: UpdateTaskRequest) => request<TaskDto>('PUT', `/tasks/${id}`, task),
+      remove: (id: string) => request<void>('DELETE', `/tasks/${id}`),
+      progress: (id: string) => request<TaskProgressDto>('GET', `/tasks/${id}/progress`),
+      mine: () => request<MyTaskDto[]>('GET', '/tasks/mine'),
+      /** Tick or untick a step, or the whole task with itemId null. */
+      check: (assignmentId: string, itemId: string | null, done: boolean) =>
+        request<MyTaskDto>('POST', `/tasks/assigned/${assignmentId}/check`, { itemId, done }),
     },
 
     files: {

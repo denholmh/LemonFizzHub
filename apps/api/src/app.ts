@@ -21,6 +21,7 @@ import { businessRoutes } from './people/businesses';
 import { peopleRoutes } from './people/routes';
 import { attachRealtime } from './realtime/server';
 import { rosteringRoutes } from './rostering/routes';
+import { taskRoutes } from './tasks/routes';
 
 export interface BuildOptions {
   push: Pick<PushProvider, 'isValidToken'>;
@@ -94,6 +95,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   announcementRoutes(app, ctx);
   knowledgeRoutes(app, ctx);
   formRoutes(app, ctx);
+  taskRoutes(app, ctx);
 
   return { app, realtime, chat };
 }

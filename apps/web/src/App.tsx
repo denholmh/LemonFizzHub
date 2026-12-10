@@ -20,6 +20,7 @@ import { ProfilePage } from './pages/Profile';
 import { RostersPage } from './pages/rosters/RostersPage';
 import { SearchPage } from './pages/Search';
 import { SignInPage } from './pages/SignIn';
+import { TasksPage } from './pages/Tasks';
 import { VerifyPage } from './pages/Verify';
 
 function RequireSignedIn() {
@@ -68,6 +69,7 @@ const router = createBrowserRouter([
       { path: '/forms', element: <FormsPage /> },
       { path: '/forms/sent/:id', element: <FormResponsesPage /> },
       { path: '/forms/:id', element: <FormFillPage /> },
+      { path: '/tasks', element: <TasksPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

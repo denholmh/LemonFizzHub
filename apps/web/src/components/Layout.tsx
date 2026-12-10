@@ -10,6 +10,7 @@ import {
   ClipboardList,
   House,
   LifeBuoy,
+  ListChecks,
   LogOut,
   Megaphone,
   Menu,
@@ -31,6 +32,7 @@ import { useNotifications, useUnreadMessages, useUnreadNotifications } from '../
 import { useMe, useSession } from '../lib/session';
 import { type ThemePref, useTheme } from '../lib/theme';
 import { useAnnouncements } from '../pages/Announcements';
+import { tasksToDo, useMyTasks } from '../pages/Tasks';
 import { Avatar, Badge, IconButton } from './ui';
 
 type NavItem = {
@@ -57,6 +59,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const announcementList = useAnnouncements();
   const unreadAnnouncements = (announcementList.data ?? []).filter((a) => !a.readAt).length;
   const formsWaiting = formsToDo(useMyForms().data).length;
+  const tasksWaiting = tasksToDo(useMyTasks().data).length;
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
 
@@ -78,6 +81,7 @@ export function Layout({ children }: { children: ReactNode }) {
     { to: '/directory', label: 'Directory', icon: <Users /> },
     { to: '/knowledge', label: 'Knowledge Hub', icon: <BookOpen /> },
     { to: '/forms', label: 'Forms', icon: <ClipboardList />, badge: formsWaiting, badgeLabel: 'to fill in' },
+    { to: '/tasks', label: 'Tasks', icon: <ListChecks />, badge: tasksWaiting, badgeLabel: 'to do' },
   ];
   const manage: NavItem[] = me.isAdmin
     ? [

@@ -12,6 +12,7 @@ import { createPushProvider } from './notifications/push';
 import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
 import { createRedisEmitter } from './realtime/emitter';
 import { escalateOverdueCover } from './rostering/cover';
+import { remindDueTasks } from './tasks/routes';
 
 /**
  * Background worker: push notifications, inbox fan-out, scheduled announcements, cover
@@ -41,8 +42,8 @@ worker.on('ready', () => log.info('worker ready'));
 
 /**
  * Every minute: send scheduled announcements and forms that are due. Every five: cover requests
- * past their deadline go to the admins, and forms closing within a day remind whoever hasn't
- * answered. Every hour: remove uploads nobody sent.
+ * past their deadline go to the admins, and forms closing (or tasks due) within a day remind
+ * whoever hasn't finished. Every hour: remove uploads nobody sent.
  */
 let checking = false;
 let tick = 0;
@@ -59,6 +60,8 @@ const scheduled = async () => {
       if (escalated) log.info({ escalated }, 'cover requests escalated');
       const reminded = await remindDueForms({ db, notifyQueue: queue });
       if (reminded) log.info({ reminded }, 'form reminders sent');
+      const taskReminders = await remindDueTasks({ db, notifyQueue: queue });
+      if (taskReminders) log.info({ taskReminders }, 'task reminders sent');
     }
     if (tick % 60 === 0) {
       const removed = await removeStaleUploads({ db, files });

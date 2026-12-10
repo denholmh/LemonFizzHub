@@ -29,6 +29,7 @@ import {
   ROSTER_KINDS,
   RULE_KINDS,
   SHIFT_STATUSES,
+  type TaskItem,
   USER_STATUSES,
 } from '@lemonfizz/shared';
 import { type SQL, sql } from 'drizzle-orm';
@@ -867,6 +868,60 @@ export const formResponses = pgTable(
     index('form_responses_user_idx').on(t.userId),
     index('form_responses_business_idx').on(t.businessId),
     check('form_responses_one_responder', sql`(${t.userId} is null) <> (${t.businessId} is null)`),
+  ],
+);
+
+// ─── Tasks and checklists ────────────────────────────────────────────────────
+
+/** A task, with an optional checklist of steps ({id, label}), sent when it's made. */
+export const tasks = pgTable('tasks', {
+  id: uuid().primaryKey(),
+  title: text().notNull(),
+  description: text(),
+  items: jsonb().$type<TaskItem[]>().notNull(),
+  dueAt: timestamp({ withTimezone: true }),
+  responder: responderKind().notNull(),
+  createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  /** Set when the day-before reminder went out. Cleared if the due date moves. */
+  remindedAt: timestamp({ withTimezone: true }),
+});
+
+export const taskTargets = pgTable(
+  'task_targets',
+  {
+    id: uuid().primaryKey(),
+    taskId: uuid()
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    kind: audienceKind().notNull(),
+    targetId: uuid(),
+  },
+  (t) => [index('task_targets_task_idx').on(t.taskId)],
+);
+
+/** One per person (or business) the task went to: which steps are ticked, and when it was finished. */
+export const taskAssignments = pgTable(
+  'task_assignments',
+  {
+    id: uuid().primaryKey(),
+    taskId: uuid()
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    userId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    businessId: uuid().references(() => businesses.id, { onDelete: 'cascade' }),
+    done: jsonb().$type<string[]>().notNull().default([]),
+    completedAt: timestamp({ withTimezone: true }),
+    completedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('task_assignments_person_key').on(t.taskId, t.userId),
+    unique('task_assignments_business_key').on(t.taskId, t.businessId),
+    index('task_assignments_user_idx').on(t.userId),
+    index('task_assignments_business_idx').on(t.businessId),
+    check('task_assignments_one_assignee', sql`(${t.userId} is null) <> (${t.businessId} is null)`),
   ],
 );
 

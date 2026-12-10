@@ -2378,3 +2378,37 @@ a.link-card:hover {
   font-weight: 650;
   color: var(--text);
 }
+
+/* Tasks */
+.section-title {
+  font-size: 1rem;
+  font-weight: 750;
+  margin: 0.5rem 0 0;
+}
+.task-title {
+  font-size: 1.05rem;
+  font-weight: 750;
+  margin: 0;
+}
+.task-card.done {
+  opacity: 0.8;
+}
+.checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.checklist .check {
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+.checklist .check:hover {
+  background: var(--surface-hover);
+}
+.checklist input:checked + span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
