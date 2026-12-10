@@ -33,6 +33,7 @@ export function CoverSheet({ shift, onClose }: { shift: ShiftDto | null; onClose
   const [personId, setPersonId] = useState('');
   const [swapId, setSwapId] = useState('');
   const [note, setNote] = useState('');
+  const [dollars, setDollars] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +54,7 @@ export function CoverSheet({ shift, onClose }: { shift: ShiftDto | null; onClose
     setPersonId('');
     setSwapId('');
     setNote('');
+    setDollars('');
     setError(null);
   }, [shift]);
 
@@ -61,6 +63,8 @@ export function CoverSheet({ shift, onClose }: { shift: ShiftDto | null; onClose
     const swapWith = swaps.data?.find((s) => s.id === swapId);
     if (option === 'replacement' && !personId) return setError('Choose who is taking the shift.');
     if (option === 'swap' && !swapWith) return setError('Choose the shift to swap with.');
+    const offerCents = Math.round(Number(dollars.replace(/[^0-9.]/g, '')) * 100);
+    if (option === 'paid' && !(offerCents >= 100)) return setError("Say what you'll pay, at least $1.");
     setBusy(true);
     setError(null);
     try {
@@ -69,6 +73,7 @@ export function CoverSheet({ shift, onClose }: { shift: ShiftDto | null; onClose
         targetUserId:
           option === 'swap' ? swapWith?.assignee?.user.id : option === 'replacement' ? personId : null,
         targetShiftId: option === 'swap' ? swapId : null,
+        offerCents: option === 'paid' ? offerCents : null,
         note: note || null,
       });
       await queryClient.invalidateQueries({ queryKey: coverKey });
@@ -77,7 +82,9 @@ export function CoverSheet({ shift, onClose }: { shift: ShiftDto | null; onClose
           ? swapWith?.assignee?.user.name
           : option === 'replacement'
             ? candidates.data?.find((c) => c.user.id === personId)?.user.name
-            : 'the Lemon Fizz admins';
+            : option === 'paid'
+              ? 'everyone who could take it'
+              : 'the Lemon Fizz admins';
       AccessibilityInfo.announceForAccessibility(`Request sent to ${who}`);
       notify('Request sent', `Sent to ${who}. The shift stays yours until it's taken.`);
       onClose();
@@ -150,13 +157,17 @@ export function CoverSheet({ shift, onClose }: { shift: ShiftDto | null; onClose
                     hint: 'Trade for one of their shifts; each of you is credited for the shift you work.',
                   },
                   {
+                    value: 'paid',
+                    label: 'Advertise paid cover',
+                    hint: 'Anyone who can work it can offer; you choose who. You pay them, between you.',
+                  },
+                  {
                     value: 'lfc',
                     label: 'Ask Lemon Fizz to cover',
                     hint: 'The admins find someone. Charges, if any, are settled separately.',
                   },
                 ]}
               />
-              <Muted>Advertising paid cover is coming soon.</Muted>
 
               {option === 'replacement' ? (
                 <View style={{ gap: 8 }}>
@@ -180,6 +191,19 @@ export function CoverSheet({ shift, onClose }: { shift: ShiftDto | null; onClose
                   ) : (
                     <Muted>Nobody else who can work on this roster is free then.</Muted>
                   )}
+                </View>
+              ) : option === 'paid' ? (
+                <View style={{ gap: 6 }}>
+                  <Field
+                    label="What you'll pay, in dollars"
+                    value={dollars}
+                    onChangeText={setDollars}
+                    keyboardType="decimal-pad"
+                    placeholder="45"
+                  />
+                  <Muted>
+                    The payment is between you and whoever takes it. The hours still count for your business.
+                  </Muted>
                 </View>
               ) : option === 'swap' ? (
                 <View style={{ gap: 8 }}>
@@ -231,6 +255,40 @@ export function CoverRequests() {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
 
+  async function offer(r: CoverRequestDto, take: boolean) {
+    setBusy(`${r.id}:offer`);
+    try {
+      if (take) await api.cover.offer(r.id);
+      else await api.cover.withdrawOffer(r.id);
+      await queryClient.invalidateQueries({ queryKey: coverKey });
+      AccessibilityInfo.announceForAccessibility(take ? 'Offer sent' : 'Offer taken back');
+    } catch (err) {
+      notify('Could not do that', errorMessage(err, 'Please try again.'));
+      await queryClient.invalidateQueries({ queryKey: coverKey });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function choose(r: CoverRequestDto, offerId: string, name: string) {
+    const ok = await confirm(`Give the shift to ${name}?`, 'It moves to them now.', 'Give it');
+    if (!ok) return;
+    setBusy(`${r.id}:${offerId}`);
+    try {
+      await api.cover.choose(r.id, offerId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: coverKey }),
+        queryClient.invalidateQueries({ queryKey: myShiftKeys.all }),
+      ]);
+      AccessibilityInfo.announceForAccessibility(`${name} has the shift`);
+    } catch (err) {
+      notify('Could not do that', errorMessage(err, 'Please try again.'));
+      await queryClient.invalidateQueries({ queryKey: coverKey });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function act(r: CoverRequestDto, action: 'accept' | 'decline' | 'withdraw') {
     if (action === 'withdraw') {
       const ok = await confirm('Withdraw this request?', 'The shift stays yours.', 'Withdraw');
@@ -263,6 +321,7 @@ export function CoverRequests() {
   if (cover.isPending) return <Loading />;
   const forMe = cover.data?.forMe ?? [];
   const mine = cover.data?.mine ?? [];
+  const advertised = cover.data?.advertised ?? [];
   return (
     <View style={{ gap: 12 }}>
       <SectionTitle>Asked of you</SectionTitle>
@@ -299,6 +358,31 @@ export function CoverRequests() {
         <EmptyState title="Nobody's asking you" body="Requests to cover or swap a shift show up here." />
       )}
 
+      {advertised.length ? <SectionTitle>Cover you could pick up</SectionTitle> : null}
+      {advertised.map((r) => {
+        const offered = r.offers.some((o) => o.status === 'offered');
+        return (
+          <Card key={r.id} style={{ gap: 8 }}>
+            <Text style={{ fontSize: 17, fontWeight: '600', color: colors.ink }}>
+              {describeCover(r, 'admin')}
+            </Text>
+            {r.note ? <Text style={{ fontSize: 15, color: colors.ink }}>"{r.note}"</Text> : null}
+            <Muted>
+              {offered
+                ? `You've offered. ${r.requester.name} chooses who takes it.`
+                : `Open until ${coverDeadlineWords(r)}. The payment is between you.`}
+            </Muted>
+            <Button
+              label={offered ? 'Take back my offer' : 'Offer to take it'}
+              variant={offered ? 'secondary' : 'primary'}
+              busy={busy === `${r.id}:offer`}
+              disabled={!!busy}
+              onPress={() => void offer(r, !offered)}
+            />
+          </Card>
+        );
+      })}
+
       <SectionTitle>Your requests</SectionTitle>
       {mine.length ? (
         mine.map((r) => (
@@ -310,6 +394,23 @@ export function CoverRequests() {
             <Muted>
               {isOpen(r) ? coverProgressWords(r) : (r.resolution ?? COVER_STATUS_LABELS[r.status])}
             </Muted>
+            {isOpen(r) && r.option === 'paid'
+              ? r.offers
+                  .filter((o) => o.status === 'offered')
+                  .map((o) => (
+                    <View key={o.id} style={{ gap: 6 }}>
+                      <Text style={{ fontSize: 15, color: colors.ink }}>
+                        {o.user.name} can take it{o.note ? `: "${o.note}"` : ''}
+                      </Text>
+                      <Button
+                        label={`Choose ${o.user.name}`}
+                        busy={busy === `${r.id}:${o.id}`}
+                        disabled={!!busy}
+                        onPress={() => void choose(r, o.id, o.user.name)}
+                      />
+                    </View>
+                  ))
+              : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Tag tone={isOpen(r) ? 'lemon' : undefined} label={COVER_STATUS_LABELS[r.status]} />
               <View style={{ flex: 1 }} />

@@ -37,6 +37,7 @@ export const NOTIFICATION_TYPES = [
   'cover.deadline',
   'cover.withdrawn',
   'cover.resolved',
+  'cover.offered',
   'announcement.published',
   'announcement.acknowledge_required',
   'task.assigned',
@@ -79,7 +80,7 @@ export const ASSIGNMENT_SOURCE_LABELS: Record<AssignmentSource, string> = {
 
 /**
  * Unable to work this shift. swap: trade shifts with someone. replacement: someone the vendor
- * has arranged takes it. paid: advertised to eligible people for a fee (later). lfc: Lemon
+ * has arranged takes it. paid: advertised to eligible people for a fee. lfc: Lemon
  * Fizz arranges cover.
  */
 export const COVER_OPTIONS = ['swap', 'replacement', 'paid', 'lfc'] as const;
@@ -107,6 +108,10 @@ export const COVER_STATUSES = [
 ] as const;
 export type CoverStatus = (typeof COVER_STATUSES)[number];
 export const OPEN_COVER_STATUSES: CoverStatus[] = ['pending', 'escalated'];
+
+/** An offer to take an advertised paid-cover shift. */
+export const COVER_OFFER_STATUSES = ['offered', 'chosen', 'not_chosen', 'withdrawn'] as const;
+export type CoverOfferStatus = (typeof COVER_OFFER_STATUSES)[number];
 
 export const ASSIGNMENT_STATUSES = ['active', 'ended'] as const;
 export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];

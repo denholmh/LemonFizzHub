@@ -343,6 +343,12 @@ export function createApiClient(options: ApiClientOptions) {
       accept: (id: string) => request<CoverRequestDto>('POST', `/cover/${id}/accept`),
       decline: (id: string) => request<CoverRequestDto>('POST', `/cover/${id}/decline`),
       withdraw: (id: string) => request<CoverRequestDto>('POST', `/cover/${id}/withdraw`),
+      /** Paid cover: offer to take it, take the offer back, or (the vendor) choose an offer. */
+      offer: (id: string, note?: string | null) =>
+        request<CoverRequestDto>('POST', `/cover/${id}/offer`, { note: note ?? null }),
+      withdrawOffer: (id: string) => request<void>('DELETE', `/cover/${id}/offer`),
+      choose: (id: string, offerId: string) =>
+        request<CoverRequestDto>('POST', `/cover/${id}/choose`, { offerId }),
       /** Admins: put someone on the shift (userId) or close the request (null). */
       resolve: (id: string, body: ResolveCoverRequest) =>
         request<CoverRequestDto>('POST', `/cover/${id}/resolve`, body),

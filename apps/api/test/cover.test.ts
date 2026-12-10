@@ -224,6 +224,47 @@ describe('unable to work this shift', () => {
     expect((await notified(maya, 'cover.resolved')).title).toMatch(/covering a shift/);
   });
 
+  it('advertises paid cover; the vendor picks an offer and the shift moves', async () => {
+    const u = await shiftFor(jo, addDays(WEEK, 9));
+    expect((await ask(jo, u.id, { option: 'paid' })).status).toBe(400);
+    const asked = await ask(jo, u.id, { option: 'paid', offerCents: 4500, note: 'School concert' });
+    expect(asked.status).toBe(201);
+    expect(asked.body.offerCents).toBe(4500);
+    // Eligible people hear about it and see it.
+    expect((await notified(tom, 'cover.advertised')).title).toMatch(/will pay \$45 for cover/);
+    expect((await lists(tom)).advertised.map((r) => r.id)).toContain(asked.body.id);
+    expect((await lists(jo)).advertised.map((r) => r.id)).not.toContain(asked.body.id);
+
+    expect((await act(jo, asked.body.id, 'offer')).status).toBe(400);
+    const fromTom = await act(tom, asked.body.id, 'offer', { note: 'Happy to' });
+    expect(fromTom.status).toBe(200);
+    expect((await act(tom, asked.body.id, 'offer')).status).toBe(409);
+    const fromPriya = await act(priya, asked.body.id, 'offer');
+    expect(fromPriya.status).toBe(200);
+    // Each sees only their own offer; Jo sees both.
+    expect(fromPriya.body.offers.map((o) => o.user.id)).toEqual([priya.user.id]);
+    const theirs = (await lists(jo)).mine.find((r) => r.id === asked.body.id);
+    expect(theirs?.offers.map((o) => o.user.name).sort()).toEqual(['Priya Nair', 'Tom Riedel']);
+    expect((await notified(jo, 'cover.offered')).title).toMatch(/can take your shift/);
+
+    // Priya changes her mind.
+    expect((await api(env, 'DELETE', `/cover/${asked.body.id}/offer`, as(priya))).status).toBe(204);
+    const tomsOffer = theirs?.offers.find((o) => o.user.id === tom.user.id);
+    const priyasOffer = theirs?.offers.find((o) => o.user.id === priya.user.id);
+    expect((await act(jo, asked.body.id, 'choose', { offerId: priyasOffer?.id })).status).toBe(409);
+    expect((await act(tom, asked.body.id, 'choose', { offerId: tomsOffer?.id })).status).toBe(403);
+
+    const chosen = await act(jo, asked.body.id, 'choose', { offerId: tomsOffer?.id });
+    expect(chosen.status).toBe(200);
+    expect(chosen.body.status).toBe('accepted');
+    expect(chosen.body.resolution).toBe('Tom Riedel is covering for $45');
+    const now = await shift(u.id);
+    expect(now?.assignee?.user.id).toBe(tom.user.id);
+    expect(now?.assignee?.source).toBe('paid_cover');
+    expect(now?.assignee?.business?.id).toBe(u.assignee?.business?.id);
+    expect((await notified(tom, 'cover.accepted')).body).toMatch(/pay you \$45/);
+  });
+
   it('goes to the admins when nobody answers in time, and admins can close it', async () => {
     const v = await shiftFor(jo, addDays(WEEK, 8));
     const asked = await ask(jo, v.id, { option: 'replacement', targetUserId: tom.user.id });

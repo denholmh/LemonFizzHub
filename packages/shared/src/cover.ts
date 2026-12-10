@@ -40,6 +40,12 @@ export function describeCover(r: CoverRequestDto, viewer: 'requester' | 'target'
         ? `Asked ${target} to cover it.`
         : `${r.requester.name} asked ${target} to cover ${coverShiftWords(r.shift)}.`;
   }
+  if (r.option === 'paid') {
+    const amount = r.offerCents ? moneyLabel(r.offerCents) : 'a fee';
+    return viewer === 'requester'
+      ? `Advertised for ${amount}.`
+      : `${r.requester.name} will pay ${amount} for someone to take ${coverShiftWords(r.shift)}.`;
+  }
   return viewer === 'requester'
     ? 'Asked Lemon Fizz to arrange cover.'
     : `${r.requester.name} needs cover for ${coverShiftWords(r.shift)}.`;
@@ -52,5 +58,14 @@ export function coverProgressWords(r: CoverRequestDto): string {
   }
   if (r.option === 'lfc')
     return "The Lemon Fizz admins have it. The shift is still yours until it's covered.";
+  if (r.option === 'paid') {
+    const offers = r.offers.filter((o) => o.status === 'offered').length;
+    return offers
+      ? `${offers} offer${offers === 1 ? '' : 's'} to take it: choose one. Open until ${coverDeadlineWords(r)}.`
+      : `No offers yet. Open until ${coverDeadlineWords(r)}.`;
+  }
   return `Waiting for an answer, until ${coverDeadlineWords(r)}.`;
 }
+
+/** "$45" or "$45.50" */
+export const moneyLabel = (cents: number) => `$${cents % 100 === 0 ? cents / 100 : (cents / 100).toFixed(2)}`;

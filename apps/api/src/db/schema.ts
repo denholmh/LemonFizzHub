@@ -17,6 +17,7 @@ import {
   BUSINESS_MEMBER_ROLES,
   BUSINESS_STATUSES,
   CONVERSATION_KINDS,
+  COVER_OFFER_STATUSES,
   COVER_OPTIONS,
   COVER_STATUSES,
   DEFAULT_TIMEZONE,
@@ -77,6 +78,7 @@ export const availabilityMode = pgEnum('availability_mode', AVAILABILITY_MODES);
 export const ruleKind = pgEnum('rule_kind', RULE_KINDS);
 export const coverOption = pgEnum('cover_option', COVER_OPTIONS);
 export const coverStatus = pgEnum('cover_status', COVER_STATUSES);
+export const coverOfferStatus = pgEnum('cover_offer_status', COVER_OFFER_STATUSES);
 
 // ─── Identity ────────────────────────────────────────────────────────────────
 
@@ -575,6 +577,8 @@ export const coverRequests = pgTable(
     /** For a swap: the shift offered in exchange. */
     targetShiftId: uuid().references(() => shifts.id, { onDelete: 'set null' }),
     note: text(),
+    /** Paid cover: what the vendor will pay, in cents. Settled between vendors. */
+    offerCents: integer(),
     deadline: timestamp({ withTimezone: true }).notNull(),
     status: coverStatus().notNull().default('pending'),
     resolvedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
@@ -589,6 +593,24 @@ export const coverRequests = pgTable(
     index('cover_requests_target_idx').on(t.targetUserId),
     index('cover_requests_open_idx').on(t.status, t.deadline),
   ],
+);
+
+/** An offer to take an advertised paid-cover shift. Offering is agreeing: if chosen, it's theirs. */
+export const coverOffers = pgTable(
+  'cover_offers',
+  {
+    id: uuid().primaryKey(),
+    requestId: uuid()
+      .notNull()
+      .references(() => coverRequests.id, { onDelete: 'cascade' }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    note: text(),
+    status: coverOfferStatus().notNull().default('offered'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('cover_offers_request_user_key').on(t.requestId, t.userId)],
 );
 
 // ─── Availability ────────────────────────────────────────────────────────────

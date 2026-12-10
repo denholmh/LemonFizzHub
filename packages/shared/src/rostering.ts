@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type {
   AssignmentSource,
   AvailabilityMode,
+  CoverOfferStatus,
   CoverOption,
   CoverStatus,
   RosterKind,
@@ -476,6 +477,10 @@ export interface CoverRequestDto {
   /** For a swap: the shift offered in exchange. */
   targetShift: ShiftDto | null;
   note: string | null;
+  /** Paid cover: what the vendor will pay, in cents. Settled between vendors. */
+  offerCents: number | null;
+  /** Paid cover: offers to take it. The vendor and admins see all; others see only their own. */
+  offers: CoverOfferDto[];
   /** Unanswered by then, it goes to the admins. */
   deadline: string;
   createdAt: string;
@@ -485,6 +490,14 @@ export interface CoverRequestDto {
   resolution: string | null;
 }
 
+export interface CoverOfferDto {
+  id: string;
+  user: UserRef;
+  note: string | null;
+  status: CoverOfferStatus;
+  createdAt: string;
+}
+
 export interface CoverListDto {
   /** Requests the viewer made. Open ones, and closed ones from the last month. */
   mine: CoverRequestDto[];
@@ -492,6 +505,8 @@ export interface CoverListDto {
   forMe: CoverRequestDto[];
   /** Open requests at shops where the viewer manages rosters. */
   toManage: CoverRequestDto[];
+  /** Paid cover the viewer could take: they can work on the roster and are free then. */
+  advertised: CoverRequestDto[];
 }
 
 // ─── Request schemas ─────────────────────────────────────────────────────────
@@ -724,8 +739,19 @@ export const coverRequestSchema = z
       .nullish()
       .transform((v) => v ?? null),
     note: optionalText(500),
+    /** Paid cover: what the vendor will pay, in cents. */
+    offerCents: z
+      .number()
+      .int()
+      .min(100)
+      .max(100_000)
+      .nullish()
+      .transform((v) => v ?? null),
   })
-  .refine((r) => r.option !== 'paid', { message: 'Paid cover is coming soon', path: ['option'] })
+  .refine((r) => r.option !== 'paid' || r.offerCents, {
+    message: "Say what you'll pay for the shift",
+    path: ['offerCents'],
+  })
   .refine((r) => r.option !== 'swap' || (r.targetUserId && r.targetShiftId), {
     message: 'Choose the shift to swap with',
     path: ['targetShiftId'],
@@ -735,6 +761,9 @@ export const coverRequestSchema = z
     path: ['targetUserId'],
   });
 export type CoverRequestBody = z.input<typeof coverRequestSchema>;
+
+export const coverOfferSchema = z.object({ note: optionalText(300) });
+export const chooseOfferSchema = z.object({ offerId: z.uuid() });
 
 export const resolveCoverSchema = z.object({
   /** Who works the shift now; null to close the request and leave the shift as it is. */

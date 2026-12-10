@@ -105,9 +105,11 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   unanswered by a day before the shift go to the admins automatically. Hours follow the proposed
   crediting rules (swap: each business the shift it works; replacement and Lemon Fizz cover: the
   original business, marked). Every step notifies the people involved.
+- **Paid cover:** a vendor advertises a shift with what they'll pay; people who can work on the roster
+  and are free then are told and can offer; the vendor chooses an offer and the shift moves at once,
+  credited to their business and marked paid cover. Payment is between the vendors.
 
-Next in M3: paid cover (option C), then announcements, chat attachments, the Knowledge Hub, forms and
-tasks.
+Next in M3: announcements, chat attachments, the Knowledge Hub, forms and tasks.
 
 ### Effect of Claire's clarifications
 

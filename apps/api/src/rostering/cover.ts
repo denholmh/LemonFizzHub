@@ -3,8 +3,11 @@ import {
   type CoverCandidateDto,
   type CoverListDto,
   type CoverRequestDto,
+  chooseOfferSchema,
+  coverOfferSchema,
   coverRequestSchema,
   dayLabel,
+  moneyLabel,
   OPEN_COVER_STATUSES,
   resolveCoverSchema,
   type ShiftDto,
@@ -18,7 +21,15 @@ import type { Actor } from '../access/actor';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
 import type { DbOrTx } from '../db/client';
-import { businesses, businessMembers, coverRequests, shiftAssignments, shifts, users } from '../db/schema';
+import {
+  businesses,
+  businessMembers,
+  coverOffers,
+  coverRequests,
+  shiftAssignments,
+  shifts,
+  users,
+} from '../db/schema';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import type { NotifyQueue } from '../notifications/queue';
@@ -79,8 +90,23 @@ async function loadRequest(db: DbOrTx, id: string): Promise<CoverRow> {
 }
 
 /** Full DTOs for some requests, with the shifts as they stand now. */
-async function toDtos(db: DbOrTx, rows: CoverRow[]): Promise<CoverRequestDto[]> {
+/**
+ * Full DTOs for some requests, with the shifts as they stand now. Offers on paid cover are
+ * shown in full to the vendor and to admins; anyone else sees only their own.
+ */
+async function toDtos(db: DbOrTx, rows: CoverRow[], viewer?: Actor): Promise<CoverRequestDto[]> {
   if (rows.length === 0) return [];
+  const offerRows = await db
+    .select({ offer: coverOffers, name: users.name })
+    .from(coverOffers)
+    .innerJoin(users, eq(users.id, coverOffers.userId))
+    .where(
+      inArray(
+        coverOffers.requestId,
+        rows.map((r) => r.id),
+      ),
+    )
+    .orderBy(asc(coverOffers.createdAt));
   const shiftIds = [
     ...new Set(rows.flatMap((r) => [r.shiftId, r.targetShiftId].filter((v): v is string => !!v))),
   ];
@@ -99,6 +125,17 @@ async function toDtos(db: DbOrTx, rows: CoverRow[]): Promise<CoverRequestDto[]> 
   return rows.flatMap((r) => {
     const shift = byShift.get(r.shiftId);
     if (!shift) return [];
+    const seeAll =
+      !viewer || viewer.id === r.requesterId || viewer.can('roster.manage', shift.shop?.id ?? null);
+    const offers = offerRows
+      .filter(({ offer }) => offer.requestId === r.id && (seeAll || offer.userId === viewer?.id))
+      .map(({ offer, name }) => ({
+        id: offer.id,
+        user: { id: offer.userId, name },
+        note: offer.note,
+        status: offer.status,
+        createdAt: offer.createdAt.toISOString(),
+      }));
     return [
       {
         id: r.id,
@@ -109,6 +146,8 @@ async function toDtos(db: DbOrTx, rows: CoverRow[]): Promise<CoverRequestDto[]> 
         target: person(r.targetUserId),
         targetShift: r.targetShiftId ? (byShift.get(r.targetShiftId) ?? null) : null,
         note: r.note,
+        offerCents: r.offerCents,
+        offers,
         deadline: r.deadline.toISOString(),
         createdAt: r.createdAt.toISOString(),
         resolvedAt: r.resolvedAt?.toISOString() ?? null,
@@ -131,7 +170,7 @@ async function handOver(
     fromAssignmentId: string;
     toUserId: string;
     businessId: string | null;
-    source: 'swap' | 'own_replacement' | 'lfc_cover';
+    source: 'swap' | 'own_replacement' | 'paid_cover' | 'lfc_cover';
     creditNote: string | null;
     actorId: string;
   },
@@ -156,6 +195,14 @@ async function handOver(
     acknowledgedAt: new Date(),
     createdBy: input.actorId,
   });
+}
+
+/** Of `userIds`, those who can work on the shift's roster and aren't on elsewhere then. */
+async function eligibleFor(db: DbOrTx, shift: LoadedShift, userIds: string[]): Promise<Set<string>> {
+  const reach = await rosterReach(db, shift.roster, userIds);
+  const ids = userIds.filter((id) => reach.has(id));
+  const clashes = await findClashes(db, ids, shift.row.shift.startsAt, shift.row.shift.endsAt, shift.dto.id);
+  return new Set(ids.filter((id) => !clashes.has(id)));
 }
 
 /** Admins who manage rosters where the shift is worked. */
@@ -367,6 +414,7 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
           targetUserId: target?.id ?? null,
           targetShiftId: swapWith?.dto.id ?? null,
           note: input.note,
+          offerCents: input.option === 'paid' ? input.offerCents : null,
           deadline,
         });
         await logChange(tx, {
@@ -406,6 +454,22 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
         body: `${shiftLabel(shift.dto)}. Please accept or decline by ${by}.`,
         data,
       });
+    } else if (input.option === 'paid') {
+      const everyone = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(ne(users.status, 'disabled'), ne(users.id, actor.id)));
+      const eligible = await eligibleFor(
+        db,
+        shift,
+        everyone.map((u) => u.id),
+      );
+      await notifyUsers(ctx, [...eligible], {
+        type: 'cover.advertised',
+        title: `${actor.name} will pay ${moneyLabel(input.offerCents ?? 0)} for cover`,
+        body: `${shiftLabel(shift.dto)}. Offer to take it, under Cover in My shifts, by ${by}.`,
+        data,
+      });
     } else {
       const managers = (await managersOf(db, shift)).filter((uid) => uid !== actor.id);
       await notifyUsers(ctx, managers, {
@@ -415,7 +479,7 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
         data,
       });
     }
-    const [dto] = await toDtos(db, [await loadRequest(db, requestId)]);
+    const [dto] = await toDtos(db, [await loadRequest(db, requestId)], actor);
     return reply.code(201).send(dto);
   });
 
@@ -442,9 +506,28 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
         .from(coverRequests)
         .where(openStatus)
         .orderBy(asc(coverRequests.deadline));
-      toManage = (await toDtos(db, open)).filter((r) => actor.can('roster.manage', r.shift.shop?.id ?? null));
+      toManage = (await toDtos(db, open, actor)).filter((r) =>
+        actor.can('roster.manage', r.shift.shop?.id ?? null),
+      );
     }
-    return { mine: await toDtos(db, mine), forMe: await toDtos(db, forMe), toManage };
+    const paid = await db
+      .select()
+      .from(coverRequests)
+      .where(and(openStatus, eq(coverRequests.option, 'paid'), ne(coverRequests.requesterId, actor.id)))
+      .orderBy(asc(coverRequests.deadline));
+    const now = new Date();
+    const couldTake: CoverRow[] = [];
+    for (const r of paid) {
+      const shift = await loadShift(db, r.shiftId);
+      if (shift.row.shift.startsAt <= now) continue;
+      if ((await eligibleFor(db, shift, [actor.id])).has(actor.id)) couldTake.push(r);
+    }
+    return {
+      mine: await toDtos(db, mine, actor),
+      forMe: await toDtos(db, forMe, actor),
+      toManage,
+      advertised: await toDtos(db, couldTake, actor),
+    };
   });
 
   /** The person asked says yes: the shift (or both, for a swap) moves over now. */
@@ -532,7 +615,7 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
       body: resolution,
       data: { coverRequestId: r.id, shiftId: r.shiftId },
     });
-    const [dto] = await toDtos(db, [await loadRequest(db, id)]);
+    const [dto] = await toDtos(db, [await loadRequest(db, id)], actor);
     if (!dto) throw notFound();
     return dto;
   });
@@ -551,7 +634,7 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
       body: `${shiftLabel(shift.dto)} is still yours. You can ask someone else or request Lemon Fizz cover.`,
       data: { coverRequestId: r.id, shiftId: r.shiftId },
     });
-    const [dto] = await toDtos(db, [await loadRequest(db, id)]);
+    const [dto] = await toDtos(db, [await loadRequest(db, id)], actor);
     if (!dto) throw notFound();
     return dto;
   });
@@ -563,6 +646,23 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
     if (r.requesterId !== actor.id) throw forbidden();
     if (!isOpen(r)) throw conflict('This request has already been settled');
     await settle(db, r, 'withdrawn', actor.id, 'Withdrawn');
+    const offered = await db
+      .update(coverOffers)
+      .set({ status: 'not_chosen' })
+      .where(and(eq(coverOffers.requestId, r.id), eq(coverOffers.status, 'offered')))
+      .returning({ userId: coverOffers.userId });
+    if (offered.length) {
+      await notifyUsers(
+        ctx,
+        offered.map((o) => o.userId),
+        {
+          type: 'cover.withdrawn',
+          title: `${actor.name} no longer needs cover`,
+          body: 'Thanks for offering. Nothing has changed on your shifts.',
+          data: { coverRequestId: r.id, shiftId: r.shiftId },
+        },
+      );
+    }
     if (r.targetUserId) {
       await notifyUsers(ctx, [r.targetUserId], {
         type: 'cover.withdrawn',
@@ -571,7 +671,137 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
         data: { coverRequestId: r.id, shiftId: r.shiftId },
       });
     }
-    const [dto] = await toDtos(db, [await loadRequest(db, id)]);
+    const [dto] = await toDtos(db, [await loadRequest(db, id)], actor);
+    if (!dto) throw notFound();
+    return dto;
+  });
+
+  /** Offer to take an advertised paid-cover shift. If the vendor chooses you, it's yours. */
+  app.post('/cover/:id/offer', async (req): Promise<CoverRequestDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const input = parse(coverOfferSchema, req.body ?? {});
+    const r = await loadRequest(db, id);
+    if (r.option !== 'paid') throw badRequest('Only paid cover takes offers');
+    if (!isOpen(r)) throw conflict('This shift has already been covered');
+    if (r.requesterId === actor.id) throw badRequest("You can't offer to take your own shift");
+    const shift = await loadShift(db, r.shiftId);
+    if (shift.row.shift.startsAt <= new Date()) throw badRequest('This shift has already started');
+    if (!(await eligibleFor(db, shift, [actor.id])).has(actor.id)) {
+      throw badRequest(
+        "You can't take this shift: it's on a roster you can't work, or you're on elsewhere then",
+      );
+    }
+    const [existing] = await db
+      .select()
+      .from(coverOffers)
+      .where(and(eq(coverOffers.requestId, id), eq(coverOffers.userId, actor.id)));
+    if (existing && existing.status !== 'withdrawn')
+      throw conflict("You've already offered to take this shift");
+    if (existing) {
+      await db
+        .update(coverOffers)
+        .set({ status: 'offered', note: input.note, createdAt: new Date() })
+        .where(eq(coverOffers.id, existing.id));
+    } else {
+      await db.insert(coverOffers).values({ id: newId(), requestId: id, userId: actor.id, note: input.note });
+    }
+    await notifyUsers(ctx, [r.requesterId], {
+      type: 'cover.offered',
+      title: `${actor.name} can take your shift`,
+      body: `${shiftLabel(shift.dto)}. Choose who takes it under Cover in My shifts.`,
+      data: { coverRequestId: r.id, shiftId: r.shiftId },
+    });
+    const [dto] = await toDtos(db, [await loadRequest(db, id)], actor);
+    if (!dto) throw notFound();
+    return dto;
+  });
+
+  app.delete('/cover/:id/offer', async (req, reply) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const done = await db
+      .update(coverOffers)
+      .set({ status: 'withdrawn' })
+      .where(
+        and(
+          eq(coverOffers.requestId, id),
+          eq(coverOffers.userId, actor.id),
+          eq(coverOffers.status, 'offered'),
+        ),
+      )
+      .returning({ id: coverOffers.id });
+    if (done.length === 0) throw notFound("You haven't offered to take this shift");
+    return reply.code(204).send();
+  });
+
+  /** The vendor picks an offer: the shift moves to that person now, credited to the vendor's business. */
+  app.post('/cover/:id/choose', async (req): Promise<CoverRequestDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const { offerId } = parse(chooseOfferSchema, req.body);
+    const r = await loadRequest(db, id);
+    if (r.requesterId !== actor.id) throw forbidden();
+    if (r.option !== 'paid') throw badRequest('Only paid cover takes offers');
+    if (!isOpen(r)) throw conflict('This request has already been settled');
+    const [offer] = await db
+      .select()
+      .from(coverOffers)
+      .where(and(eq(coverOffers.id, offerId), eq(coverOffers.requestId, id)));
+    if (offer?.status !== 'offered') throw conflict('That offer is no longer open');
+    const shift = await loadShift(db, r.shiftId);
+    if (shift.row.shift.startsAt <= new Date()) throw badRequest('This shift has already started');
+    const coverName = await userName(db, offer.userId);
+    const amount = moneyLabel(r.offerCents ?? 0);
+    let others: string[] = [];
+    try {
+      await db.transaction(async (tx) => {
+        await handOver(tx, {
+          shift,
+          fromAssignmentId: r.assignmentId,
+          toUserId: offer.userId,
+          businessId: shift.row.assignment?.businessId ?? null,
+          source: 'paid_cover',
+          creditNote: `Paid cover for ${actor.name} (${amount})`,
+          actorId: actor.id,
+        });
+        await tx.update(coverOffers).set({ status: 'chosen' }).where(eq(coverOffers.id, offer.id));
+        others = (
+          await tx
+            .update(coverOffers)
+            .set({ status: 'not_chosen' })
+            .where(and(eq(coverOffers.requestId, id), eq(coverOffers.status, 'offered')))
+            .returning({ userId: coverOffers.userId })
+        ).map((o) => o.userId);
+        await settle(tx, r, 'accepted', actor.id, `${coverName} is covering for ${amount}`);
+        await logChange(tx, {
+          rosterId: shift.roster.id,
+          shiftId: shift.dto.id,
+          actorId: actor.id,
+          action: 'cover_paid',
+          detail: { coverRequestId: r.id, userId: offer.userId, offerCents: r.offerCents },
+        });
+      });
+    } catch (err) {
+      if (pgCode(err) === EXCLUSION_VIOLATION)
+        throw clashError(`${coverName} is now on elsewhere at that time`);
+      throw err;
+    }
+    await notifyUsers(ctx, [offer.userId], {
+      type: 'cover.accepted',
+      title: `You're covering ${actor.name}'s shift`,
+      body: `${shiftLabel(shift.dto)}. They'll pay you ${amount}; settle it between you.`,
+      data: { coverRequestId: r.id, shiftId: r.shiftId },
+    });
+    if (others.length) {
+      await notifyUsers(ctx, others, {
+        type: 'cover.declined',
+        title: `${actor.name} chose someone else`,
+        body: `Thanks for offering to take ${shiftLabel(shift.dto)}.`,
+        data: { coverRequestId: r.id, shiftId: r.shiftId },
+      });
+    }
+    const [dto] = await toDtos(db, [await loadRequest(db, id)], actor);
     if (!dto) throw notFound();
     return dto;
   });
@@ -643,7 +873,7 @@ export function coverRoutes(app: FastifyInstance, ctx: AppContext) {
         data: { coverRequestId: r.id, shiftId: r.shiftId },
       });
     }
-    const [dto] = await toDtos(db, [await loadRequest(db, id)]);
+    const [dto] = await toDtos(db, [await loadRequest(db, id)], actor);
     if (!dto) throw notFound();
     return dto;
   });

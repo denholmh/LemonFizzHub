@@ -37,6 +37,7 @@ export function CoverDialog({ shift, onClose }: { shift: ShiftDto | null; onClos
   const [personId, setPersonId] = useState('');
   const [swapShiftId, setSwapShiftId] = useState('');
   const [note, setNote] = useState('');
+  const [dollars, setDollars] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +58,7 @@ export function CoverDialog({ shift, onClose }: { shift: ShiftDto | null; onClos
     setPersonId('');
     setSwapShiftId('');
     setNote('');
+    setDollars('');
     setError(null);
   }, [shift]);
 
@@ -66,6 +68,8 @@ export function CoverDialog({ shift, onClose }: { shift: ShiftDto | null; onClos
     const swapWith = swaps.data?.find((s) => s.id === swapShiftId);
     if (option === 'replacement' && !personId) return setError('Choose who is taking the shift.');
     if (option === 'swap' && !swapWith) return setError('Choose the shift to swap with.');
+    const offerCents = Math.round(Number(dollars) * 100);
+    if (option === 'paid' && !(offerCents >= 100)) return setError("Say what you'll pay, at least $1.");
     setBusy(true);
     setError(null);
     try {
@@ -74,6 +78,7 @@ export function CoverDialog({ shift, onClose }: { shift: ShiftDto | null; onClos
         targetUserId:
           option === 'swap' ? swapWith?.assignee?.user.id : option === 'replacement' ? personId : null,
         targetShiftId: option === 'swap' ? swapShiftId : null,
+        offerCents: option === 'paid' ? offerCents : null,
         note: note || null,
       });
       await queryClient.invalidateQueries({ queryKey: coverKey });
@@ -82,8 +87,10 @@ export function CoverDialog({ shift, onClose }: { shift: ShiftDto | null; onClos
           ? swapWith?.assignee?.user.name
           : option === 'replacement'
             ? candidates.data?.find((c) => c.user.id === personId)?.user.name
-            : 'the Lemon Fizz admins';
-      toast(`Request sent to ${who}. The shift stays yours until it's taken.`);
+            : option === 'paid'
+              ? 'everyone who could take it'
+              : 'the Lemon Fizz admins';
+      toast(`Sent to ${who}. The shift stays yours until it's taken.`);
       onClose();
     } catch (err) {
       setError(errorMessage(err, 'Could not send the request.'));
@@ -115,9 +122,8 @@ export function CoverDialog({ shift, onClose }: { shift: ShiftDto | null; onClos
       {
         key: 'paid',
         label: 'Advertise paid cover',
-        hint: 'Coming soon.',
+        hint: 'Anyone who can work it can offer; you choose who. You pay them, between you.',
         icon: <Hand />,
-        soon: true,
       },
     ];
 
@@ -190,6 +196,28 @@ export function CoverDialog({ shift, onClose }: { shift: ShiftDto | null; onClos
               )}
               <span className="small muted">Only people who can work on this roster and are free then.</span>
             </div>
+          ) : option === 'paid' ? (
+            <div className="field">
+              <label htmlFor={`${id}-amount`}>What you'll pay</label>
+              <span className="row" style={{ '--gap': '0.35rem' } as React.CSSProperties}>
+                <span aria-hidden>$</span>
+                <input
+                  id={`${id}-amount`}
+                  className="input"
+                  inputMode="decimal"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={0.5}
+                  value={dollars}
+                  onChange={(e) => setDollars(e.target.value)}
+                  style={{ width: '8rem' }}
+                />
+              </span>
+              <span className="small muted">
+                The payment is between you and whoever takes it. The hours still count for your business.
+              </span>
+            </div>
           ) : option === 'swap' ? (
             <div className="field">
               <label htmlFor={`${id}-swap`}>Swap for</label>
@@ -244,6 +272,39 @@ export function CoverRequestsTab() {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 
+  async function offer(r: CoverRequestDto, take: boolean) {
+    setBusy(`${r.id}:offer`);
+    try {
+      if (take) await api.cover.offer(r.id);
+      else await api.cover.withdrawOffer(r.id);
+      await queryClient.invalidateQueries({ queryKey: coverKey });
+      toast(take ? `Offer sent. ${r.requester.name} chooses who takes it.` : 'Offer taken back');
+    } catch (err) {
+      toast(errorMessage(err, 'Could not do that.'), 'error');
+      await queryClient.invalidateQueries({ queryKey: coverKey });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function choose(r: CoverRequestDto, offerId: string, name: string) {
+    if (!window.confirm(`Give the shift to ${name}? It moves to them now.`)) return;
+    setBusy(`${r.id}:${offerId}`);
+    try {
+      await api.cover.choose(r.id, offerId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: coverKey }),
+        queryClient.invalidateQueries({ queryKey: myShiftKeys.all }),
+      ]);
+      toast(`${name} has the shift. Settle the payment between you.`);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not do that.'), 'error');
+      await queryClient.invalidateQueries({ queryKey: coverKey });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function act(r: CoverRequestDto, action: 'accept' | 'decline' | 'withdraw') {
     if (action === 'withdraw' && !window.confirm('Withdraw this request? The shift stays yours.')) return;
     setBusy(`${r.id}:${action}`);
@@ -273,7 +334,7 @@ export function CoverRequestsTab() {
   if (cover.isPending) return <Spinner />;
   if (cover.isError)
     return <FormError message={errorMessage(cover.error, 'Could not load cover requests.')} />;
-  const { forMe, mine } = cover.data;
+  const { forMe, mine, advertised } = cover.data;
   return (
     <section className="stack" aria-label="Cover">
       <h2 style={{ fontSize: '1.1rem' }}>Asked of you</h2>
@@ -308,6 +369,37 @@ export function CoverRequestsTab() {
         <p className="muted">Nobody's asking you to cover or swap right now.</p>
       )}
 
+      {advertised.length ? (
+        <>
+          <h2 style={{ fontSize: '1.1rem' }}>Cover you could pick up</h2>
+          {advertised.map((r) => {
+            const mineOffer = r.offers.find((o) => o.status === 'offered');
+            return (
+              <article key={r.id} className="card cover-card">
+                <div className="grow stack" style={{ '--gap': '0.25rem' } as React.CSSProperties}>
+                  <strong>{describeCover(r, 'admin')}</strong>
+                  {r.note ? <span className="small">"{r.note}"</span> : null}
+                  <span className="small muted">
+                    {mineOffer
+                      ? `You've offered. ${r.requester.name} chooses who takes it.`
+                      : `Open until ${deadlineWords(r)}. The payment is between you.`}
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  variant={mineOffer ? 'secondary' : 'primary'}
+                  busy={busy === `${r.id}:offer`}
+                  disabled={!!busy}
+                  onClick={() => void offer(r, !mineOffer)}
+                >
+                  {mineOffer ? 'Take back my offer' : 'Offer to take it'}
+                </Button>
+              </article>
+            );
+          })}
+        </>
+      ) : null}
+
       <h2 style={{ fontSize: '1.1rem' }}>Your requests</h2>
       {mine.length ? (
         mine.map((r) => {
@@ -322,6 +414,30 @@ export function CoverRequestsTab() {
                     ? coverProgressWords(r)
                     : `${r.resolution ?? COVER_STATUS_LABELS[r.status]}, ${relative(r.resolvedAt ?? r.createdAt)}.`}
                 </span>
+                {open && r.option === 'paid'
+                  ? r.offers
+                      .filter((o) => o.status === 'offered')
+                      .map((o) => (
+                        <span
+                          key={o.id}
+                          className="row wrap"
+                          style={{ '--gap': '0.5rem' } as React.CSSProperties}
+                        >
+                          <span className="small">
+                            <strong>{o.user.name}</strong> can take it{o.note ? `: "${o.note}"` : ''}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            busy={busy === `${r.id}:${o.id}`}
+                            disabled={!!busy}
+                            onClick={() => void choose(r, o.id, o.user.name)}
+                          >
+                            Choose {o.user.name.split(' ')[0]}
+                          </Button>
+                        </span>
+                      ))
+                  : null}
               </div>
               <span className={open ? 'pill pill-lemon' : 'pill'}>{COVER_STATUS_LABELS[r.status]}</span>
               {open ? (
