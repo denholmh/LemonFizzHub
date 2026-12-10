@@ -37,7 +37,16 @@ import { hoursLookup, hoursRoutes } from './hours';
 import { locationRoutes } from './locations';
 import { ruleRoutes } from './rules';
 import { loadRoster, settingsRoutes } from './settings';
-import { findClashes, listShifts, loadShift, ShiftService, shiftLabel, withWarnings } from './shifts';
+import {
+  breachesFor,
+  chooseBusiness,
+  findClashes,
+  listShifts,
+  loadShift,
+  ShiftService,
+  shiftLabel,
+  withWarnings,
+} from './shifts';
 
 const idParams = z.object({ id: z.uuid() });
 const runParams = z.object({ id: z.uuid(), runId: z.uuid() });
@@ -483,11 +492,24 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       [actor.id],
       list.map((s) => s.date),
     );
+    // The business each would count for, as claiming would choose it.
+    const businessAt = new Map<string | null, string | null>();
+    for (const shopId of new Set(list.map((s) => s.shop?.id ?? null))) {
+      businessAt.set(shopId, await chooseBusiness(ctx.db, actor.id, null, shopId));
+    }
+    const broken = await breachesFor(
+      ctx.db,
+      list.map((s) => ({
+        shift: s,
+        userId: actor.id,
+        businessId: businessAt.get(s.shop?.id ?? null) ?? null,
+      })),
+    );
     const out: OpenShiftDto[] = [];
-    for (const s of list) {
+    for (const [i, s] of list.entries()) {
       const { fit, note } = fitFor(lookup.on(actor.id, s.date), s.date, s.start, s.end);
       const clash = await findClashes(ctx.db, [actor.id], new Date(s.startsAt), new Date(s.endsAt), s.id);
-      out.push({ ...s, fit, fitNote: note, clash: clash.size > 0 });
+      out.push({ ...s, fit, fitNote: note, clash: clash.size > 0, rules: broken[i]?.rules ?? [] });
     }
     return out;
   });

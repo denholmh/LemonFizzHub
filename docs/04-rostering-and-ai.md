@@ -50,9 +50,12 @@ the web roster builder):
   between people costs no fairness). The draft summary lists any shift that goes against a preference
   because nobody else could do it, and a shift placed by hand on such a day shows a gentle note rather
   than a rule warning.
-- **Warnings for hand-made changes:** a shift added or changed by hand that breaks someone's rules
-  shows _Against a rule_ in the roster builder, with which rules, counting their other shifts that
-  week and nearby at any shop. Like availability warnings, it doesn't block the change.
+- **Rules by hand:** when choosing who to put on a shift, the builder marks anyone it would break a
+  rule for (_Breaks their rule: shifts of 2h at most_), counting their other shifts that week and
+  nearby at any shop, and lists them after people who need no override. Putting them on anyway needs
+  _Override allocations_ and a confirmation, as for working outside availability, and is logged.
+  Vendors can't claim an open shift that would break their rules; their open shifts say why. A shift
+  moved or resized by hand afterwards shows _Against a rule_ rather than being refused.
 - **Gaps** nobody can cover are left as empty draft shifts, so they show on the roster to fill by
   hand or open for claiming.
 - **Review:** a summary of each draft (coverage, gaps, each business's share, hours drafted, block
@@ -79,8 +82,7 @@ The first two AI features are built too, and stay off until a Claude API key is 
   again. Without a key, the same section offers _Draft these dates again_ after adding rules by hand or
   locking shifts.
 
-Not built yet: preferred shops, requiring _Override allocations_ to break a rule by hand, background
-runs with live progress, and stability between runs.
+Not built yet: preferred shops and stability between runs.
 
 ## Answers to the meeting-notes questions
 

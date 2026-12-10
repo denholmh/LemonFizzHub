@@ -24,25 +24,25 @@ the web app under **Team & access**.
 Defined once in `packages/shared/src/permissions.ts` and enforced by the API. "Per shop" permissions
 honour the shop limits on an assignment; the others apply across the whole organisation.
 
-| Group          | Permission              | What it allows                                                       | Per shop |
-| -------------- | ----------------------- | -------------------------------------------------------------------- | -------- |
-| People         | Manage vendors          | Add and edit businesses and vendor logins                            | ✅       |
-| People         | Confidential records 🔒 | See agreements, private admin notes, documents                       | ✅       |
-| People         | Financials 🔒           | See rent, charges, payments                                          | ✅       |
-| People         | Agreements 🔒           | Create and change space agreements                                   | ✅       |
-| Rostering      | View rosters            | See full rosters and vendor availability                             | ✅       |
-| Rostering      | Build rosters           | Build, edit and publish rosters                                      | ✅       |
-| Rostering      | Override allocations    | Override conflicts and remove vendors from allocated shifts          | ✅       |
-| Rostering      | Approve swaps & cover   | Approve shift swaps and cover arrangements                           | ✅       |
-| Rostering      | Adjust hours            | Adjust required hours and which shop a shift counts towards          | ✅       |
-| Communication  | Announcements           | Publish announcements                                                | ✅       |
-| Communication  | Shop & business chats   | Be included in location chats and business/admin chats               | ✅       |
-| Communication  | Manage group chats      | Create group chats and manage chat members                           | ✅       |
-| Communication  | Knowledge Hub           | Edit the Knowledge Hub                                               | —        |
-| Communication  | Forms & tasks           | Create forms, tasks and checklists                                   | —        |
-| Administration | Shops & settings        | Manage shops, rosters, blocks, agreement types and groups            | —        |
-| Administration | Manage admins 🔒        | Add and remove admins and set their permissions (owner-granted only) | —        |
-| Administration | Export data             | Export data                                                          | —        |
+| Group          | Permission              | What it allows                                                                     | Per shop |
+| -------------- | ----------------------- | ---------------------------------------------------------------------------------- | -------- |
+| People         | Manage vendors          | Add and edit businesses and vendor logins                                          | ✅       |
+| People         | Confidential records 🔒 | See agreements, private admin notes, documents                                     | ✅       |
+| People         | Financials 🔒           | See rent, charges, payments                                                        | ✅       |
+| People         | Agreements 🔒           | Create and change space agreements                                                 | ✅       |
+| Rostering      | View rosters            | See full rosters and vendor availability                                           | ✅       |
+| Rostering      | Build rosters           | Build, edit and publish rosters                                                    | ✅       |
+| Rostering      | Override allocations    | Override availability and personal rules, and remove vendors from allocated shifts | ✅       |
+| Rostering      | Approve swaps & cover   | Approve shift swaps and cover arrangements                                         | ✅       |
+| Rostering      | Adjust hours            | Adjust required hours and which shop a shift counts towards                        | ✅       |
+| Communication  | Announcements           | Publish announcements                                                              | ✅       |
+| Communication  | Shop & business chats   | Be included in location chats and business/admin chats                             | ✅       |
+| Communication  | Manage group chats      | Create group chats and manage chat members                                         | ✅       |
+| Communication  | Knowledge Hub           | Edit the Knowledge Hub                                                             | —        |
+| Communication  | Forms & tasks           | Create forms, tasks and checklists                                                 | —        |
+| Administration | Shops & settings        | Manage shops, rosters, blocks, agreement types and groups                          | —        |
+| Administration | Manage admins 🔒        | Add and remove admins and set their permissions (owner-granted only)               | —        |
+| Administration | Export data             | Export data                                                                        | —        |
 
 🔒 marks permissions the admin console flags as sensitive.
 

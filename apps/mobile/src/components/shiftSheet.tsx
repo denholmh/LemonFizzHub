@@ -592,6 +592,9 @@ function CandidateRow({
     ? `${hoursLabel(c.hours.allocatedMinutes)} of ${hoursLabel(c.hours.requiredMinutes)} this block`
     : null;
   const business = c.businesses.map((b) => b.name).join(', ') || 'No business';
+  const rules = c.rules.length
+    ? `Breaks their rule${c.rules.length === 1 ? '' : 's'}: ${c.rules.join('; ')}`
+    : null;
   return (
     <View
       style={{
@@ -605,7 +608,14 @@ function CandidateRow({
     >
       <View
         accessible
-        accessibilityLabel={[c.user.name, business, hours, fit, c.hasAccess ? null : "Doesn't trade here"]
+        accessibilityLabel={[
+          c.user.name,
+          business,
+          hours,
+          fit,
+          rules,
+          c.hasAccess ? null : "Doesn't trade here",
+        ]
           .filter(Boolean)
           .join('. ')}
         style={{ flex: 1, gap: 4 }}
@@ -623,6 +633,7 @@ function CandidateRow({
             }
             label={fit}
           />
+          {rules ? <Tag tone="alert" label={rules} /> : null}
           {c.hasAccess ? null : <Tag label="Doesn't trade here" />}
         </View>
       </View>

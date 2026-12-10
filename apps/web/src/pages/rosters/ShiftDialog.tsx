@@ -566,6 +566,11 @@ function CandidateRow({
               {c.fit !== 'available' && c.fitNote ? `: ${c.fitNote}` : ''}
             </span>
           )}
+          {c.rules.length ? (
+            <span className="tag danger">
+              Breaks their rule{c.rules.length === 1 ? '' : 's'}: {c.rules.join('; ')}
+            </span>
+          ) : null}
           {!c.hasAccess ? <span className="tag">Doesn't trade here</span> : null}
         </span>
       </div>

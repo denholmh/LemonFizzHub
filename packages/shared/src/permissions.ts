@@ -52,7 +52,7 @@ export const PERMISSIONS = {
   'roster.assign_override': {
     group: 'Rostering',
     scoped: true,
-    label: 'Override conflicts and remove vendors from allocated shifts',
+    label: 'Override availability and personal rules, and remove vendors from allocated shifts',
     short: 'Override allocations',
   },
   'swaps.approve': {

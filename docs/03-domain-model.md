@@ -78,9 +78,9 @@ Availability belongs to the **person**, not to a roster. Every roster and the ro
 same rows, so a vendor enters it once (Claire's point 3). Vendors enter it on the web as a list, or on
 the phone through a guided flow that asks one question per weekday, then particular dates and a note.
 
-The builder shows how each candidate fits. Putting someone on outside their availability is refused
-unless an admin with _Override allocations_ confirms it; open shifts show vendors whether they fit before
-they claim. Shop-specific preferences are not built yet; they can be added as an optional `shop_id`.
+The builder shows how each candidate fits. Putting someone on outside their availability, or against
+their personal rules, is refused unless an admin with _Override allocations_ confirms it; open shifts
+show vendors whether they fit before they claim, and they can't claim one that breaks their rules. Shop-specific preferences are not built yet; they can be added as an optional `shop_id`.
 
 ### Double-booking protection across all rosters
 

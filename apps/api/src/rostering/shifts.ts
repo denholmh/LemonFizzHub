@@ -151,27 +151,52 @@ export async function withWarnings(db: DbOrTx, dtos: ShiftDto[]): Promise<ShiftD
   });
 }
 
-/**
- * Which roster rules each assigned shift breaks, counting the person's other shifts that week
- * and nearby, at any shop. The engine never breaks them; hand-made changes can.
- */
-async function ruleBreaches(
-  db: DbOrTx,
-  assigned: ShiftDto[],
-): Promise<Map<string, { rules: string[]; preferences: string[] }>> {
-  const out = new Map<string, { rules: string[]; preferences: string[] }>();
-  if (assigned.length === 0) return out;
-  const rows = await db.select().from(rosterRules);
-  if (rows.length === 0) return out;
+/** Rules a placement breaks (in words), and preferences it goes against. */
+export interface Breaches {
+  rules: string[];
+  preferences: string[];
+}
 
-  const dates = assigned.map((d) => d.date).sort();
+/** Someone on a shift: as rostered, or as proposed. */
+export interface Placement {
+  shift: ShiftDto;
+  userId: string;
+  businessId: string | null;
+}
+
+/** Which roster rules each assigned shift breaks, by shift id (only those that break any). */
+async function ruleBreaches(db: DbOrTx, assigned: ShiftDto[]): Promise<Map<string, Breaches>> {
+  const placements = assigned.flatMap((d) =>
+    d.assignee ? [{ shift: d, userId: d.assignee.user.id, businessId: d.assignee.business?.id ?? null }] : [],
+  );
+  const found = await breachesFor(db, placements);
+  const out = new Map<string, Breaches>();
+  placements.forEach((p, i) => {
+    const b = found[i];
+    if (b && (b.rules.length || b.preferences.length)) out.set(p.shift.id, b);
+  });
+  return out;
+}
+
+/**
+ * Which roster rules each placement breaks, counting the person's other shifts that week and
+ * nearby, at any shop (in the same order as given). The engine never breaks them; by hand it
+ * takes Override allocations, and vendors can't claim a shift that would.
+ */
+export async function breachesFor(db: DbOrTx, placements: Placement[]): Promise<Breaches[]> {
+  const none = (): Breaches => ({ rules: [], preferences: [] });
+  if (placements.length === 0) return [];
+  const rows = await db.select().from(rosterRules);
+  if (rows.length === 0) return placements.map(none);
+
+  const dates = placements.map((p) => p.shift.date).sort();
   const first = dates[0] ?? '';
   const last = dates.at(-1) ?? first;
   const rest = RULE_LIMITS.rest_days[1];
   const from = [startOfWeek(first), addDays(first, -rest)].sort()[0] ?? first;
   const to = [addDays(startOfWeek(last), 6), addDays(last, rest)].sort().at(-1) ?? last;
   const bounds = rangeBounds(from, to, tzOr(null));
-  const userIds = [...new Set(assigned.map((d) => d.assignee?.user.id ?? ''))];
+  const userIds = [...new Set(placements.map((p) => p.userId))];
   const theirs = await listShifts(
     db,
     and(
@@ -182,12 +207,10 @@ async function ruleBreaches(
     ),
   );
 
-  for (const d of assigned) {
-    const a = d.assignee;
-    if (!a) continue;
-    const r = combineRules(rows, { id: a.user.id, businessId: a.business?.id ?? null }, d.shop?.id ?? null);
-    if (Object.keys(r).length === 0) continue;
-    const mine = [...theirs.filter((o) => o.assignee?.user.id === a.user.id && o.id !== d.id), d];
+  return placements.map(({ shift: d, userId, businessId }) => {
+    const r = combineRules(rows, { id: userId, businessId }, d.shop?.id ?? null);
+    if (Object.keys(r).length === 0) return none();
+    const mine = [...theirs.filter((o) => o.assignee?.user.id === userId && o.id !== d.id), d];
     const week = mine.filter((o) => startOfWeek(o.date) === startOfWeek(d.date));
     const start = minutesOf(d.start);
     const end = minutesOf(d.end) > start ? minutesOf(d.end) : 24 * 60;
@@ -219,17 +242,15 @@ async function ruleBreaches(
     if (r.avoidDays?.includes(day)) soft.push(['avoid_day', day]);
     if (r.softStart !== undefined && start < r.softStart) soft.push(['avoid_start_before', r.softStart]);
     if (r.softFinish !== undefined && end > r.softFinish) soft.push(['avoid_finish_after', r.softFinish]);
-    if (breaks.length || soft.length)
-      out.set(d.id, {
-        rules: breaks.map(([kind, value]) => describeRule(kind, value).toLowerCase()),
-        // "would rather not work on Saturdays": lower-case the first letter only.
-        preferences: soft.map(([kind, value]) => {
-          const words = describeRule(kind, value);
-          return words.charAt(0).toLowerCase() + words.slice(1);
-        }),
-      });
-  }
-  return out;
+    return {
+      rules: breaks.map(([kind, value]) => describeRule(kind, value).toLowerCase()),
+      // "would rather not work on Saturdays": lower-case the first letter only.
+      preferences: soft.map(([kind, value]) => {
+        const words = describeRule(kind, value);
+        return words.charAt(0).toLowerCase() + words.slice(1);
+      }),
+    };
+  });
 }
 
 export async function listShifts(db: DbOrTx, where: SQL | undefined): Promise<ShiftDto[]> {
@@ -399,21 +420,34 @@ export class ShiftService {
       throw forbidden('Only an admin with Override allocations can take someone off a published shift');
     }
 
+    const businessId = await chooseBusiness(this.db, input.userId, input.businessId, row.shift.shopId);
     const lookup = await loadAvailability(this.db, [input.userId], [dto.date]);
     const { fit, note } = fitFor(lookup.on(input.userId, dto.date), dto.date, dto.start, dto.end);
+    // Outside their availability, or against their personal rules: only with Override allocations.
+    const [broken] = await breachesFor(this.db, [{ shift: dto, userId: input.userId, businessId }]);
+    const rules = broken?.rules ?? [];
+    const problems = [
+      fit === 'available' ? null : (note ?? 'Outside their availability'),
+      rules.length ? `breaks their rule${rules.length === 1 ? '' : 's'}: ${rules.join('; ')}` : null,
+    ].filter((p): p is string => !!p);
     const canOverride = actor.can('roster.assign_override', shopId);
-    if (fit !== 'available') {
-      if (!input.override) throw availabilityConflict(`${person.name}: ${note}`, { fit, canOverride });
-      if (!canOverride)
-        throw forbidden('Assigning someone outside their availability needs Override allocations');
+    if (problems.length) {
+      if (!input.override) {
+        throw availabilityConflict(`${person.name}: ${problems.join('; ')}`, { fit, rules, canOverride });
+      }
+      if (!canOverride) {
+        throw forbidden(
+          fit === 'available'
+            ? 'Going against their rules needs Override allocations'
+            : 'Assigning someone outside their availability needs Override allocations',
+        );
+      }
     }
 
     const clash = (
       await findClashes(this.db, [input.userId], row.shift.startsAt, row.shift.endsAt, row.shift.id)
     ).get(input.userId);
     if (clash) throw clashError(clashMessage(person.name, clash), { clash });
-
-    const businessId = await chooseBusiness(this.db, input.userId, input.businessId, row.shift.shopId);
 
     try {
       await this.db.transaction(async (tx) => {
@@ -445,7 +479,8 @@ export class ShiftService {
           detail: {
             userId: input.userId,
             previousUserId: current?.userId ?? null,
-            overrode: fit !== 'available',
+            overrode: problems.length > 0,
+            ...(rules.length && { rulesBroken: rules }),
           },
         });
       });
@@ -636,6 +671,12 @@ export class ShiftService {
     if (clash) throw clashError(`You're already on ${clashWhen(clash)}`, { clash });
 
     const businessId = await chooseBusiness(this.db, actor.id, null, row.shift.shopId);
+    const [broken] = await breachesFor(this.db, [{ shift: dto, userId: actor.id, businessId }]);
+    if (broken?.rules.length) {
+      throw conflict(
+        `You can't take this shift: it goes against a limit set for you (${broken.rules.join('; ')}). Ask an admin if it should change.`,
+      );
+    }
     try {
       await this.db.transaction(async (tx) => {
         await tx.insert(shiftAssignments).values({
@@ -702,7 +743,12 @@ export class ShiftService {
     const hours = row.shift.shopId ? await hoursFor(row.shift.shopId, dto.date) : null;
 
     const fitRank = { available: 0, outside_window: 1, unavailable: 2 } as const;
-    const list: CandidateDto[] = people.map((p) => {
+    const firstBusiness = (id: string) => memberships.find((m) => m.userId === id)?.id ?? null;
+    const broken = await breachesFor(
+      this.db,
+      people.map((p) => ({ shift: dto, userId: p.id, businessId: firstBusiness(p.id) })),
+    );
+    const list: CandidateDto[] = people.map((p, i) => {
       const biz = memberships.filter((m) => m.userId === p.id).map(({ id, name }) => ({ id, name }));
       const { fit, note } = fitFor(lookup.on(p.id, dto.date), dto.date, dto.start, dto.end);
       const clash = clashes.get(p.id);
@@ -724,6 +770,7 @@ export class ShiftService {
               end: clash.end,
             }
           : null,
+        rules: broken[i]?.rules ?? [],
         hours:
           hours && firstBiz
             ? { requiredMinutes: h?.requiredMinutes ?? null, allocatedMinutes: h?.allocatedMinutes ?? 0 }
@@ -735,11 +782,13 @@ export class ShiftService {
       c.hours?.requiredMinutes
         ? c.hours.allocatedMinutes / c.hours.requiredMinutes
         : Number.POSITIVE_INFINITY;
+    const needsOverride = (c: CandidateDto) => c.fit !== 'available' || c.rules.length > 0;
     return list
       .filter((c) => c.businesses.length > 0 || c.user.id === row.assignment?.userId)
       .sort(
         (a, b) =>
           Number(!!a.clash) - Number(!!b.clash) ||
+          Number(needsOverride(a)) - Number(needsOverride(b)) ||
           fitRank[a.fit] - fitRank[b.fit] ||
           Number(b.hasAccess) - Number(a.hasAccess) ||
           share(a) - share(b) ||

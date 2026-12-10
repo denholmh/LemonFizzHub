@@ -346,6 +346,10 @@ function OpenTab({ shifts, loading }: { shifts: OpenShiftDto[] | undefined; load
             <span className="row wrap" style={{ '--gap': '0.25rem' } as React.CSSProperties}>
               {s.clash ? (
                 <span className="tag danger">You're already on at this time</span>
+              ) : s.rules.length ? (
+                <span className="tag danger">
+                  <TriangleAlert aria-hidden /> Goes against a limit set for you: {s.rules.join('; ')}
+                </span>
               ) : s.fit === 'available' ? (
                 <span className="tag leaf">Fits your availability</span>
               ) : (
@@ -361,7 +365,7 @@ function OpenTab({ shifts, loading }: { shifts: OpenShiftDto[] | undefined; load
             size="sm"
             icon={<Hand />}
             busy={busy === s.id}
-            disabled={s.clash || !!busy}
+            disabled={s.clash || s.rules.length > 0 || !!busy}
             onClick={() => void claim(s)}
           >
             Claim

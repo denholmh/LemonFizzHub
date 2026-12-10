@@ -344,9 +344,11 @@ function OpenShifts({ shifts, loading }: { shifts: OpenShiftDto[] | undefined; l
       {shifts.map((s) => {
         const fit = s.clash
           ? "You're already on at this time"
-          : s.fit === 'available'
-            ? 'Fits your availability'
-            : (s.fitNote ?? 'Outside your availability');
+          : s.rules.length
+            ? `Goes against a limit set for you: ${s.rules.join('; ')}`
+            : s.fit === 'available'
+              ? 'Fits your availability'
+              : (s.fitNote ?? 'Outside your availability');
         return (
           <Card key={s.id} style={{ gap: 10 }}>
             <View
@@ -365,13 +367,13 @@ function OpenShifts({ shifts, loading }: { shifts: OpenShiftDto[] | undefined; l
               </Text>
               <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{shiftPlace(s)}</Text>
               {s.notes ? <Text style={{ fontSize: 15, color: colors.ink }}>{s.notes}</Text> : null}
-              <Tag tone={s.clash || s.fit !== 'available' ? 'alert' : 'leaf'} label={fit} />
+              <Tag tone={s.clash || s.rules.length || s.fit !== 'available' ? 'alert' : 'leaf'} label={fit} />
             </View>
             <Button
               label="Claim"
               accessibilityLabel={`Claim ${dayLabel(s.date)}, ${spokenRange(s)}`}
               busy={busy === s.id}
-              disabled={s.clash || !!busy}
+              disabled={s.clash || s.rules.length > 0 || !!busy}
               onPress={() => void confirmClaim(s)}
             />
           </Card>

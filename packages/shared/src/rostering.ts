@@ -144,6 +144,8 @@ export interface OpenShiftDto extends ShiftDto {
   fitNote: string | null;
   /** They already hold a shift at an overlapping time, so claiming would fail. */
   clash: boolean;
+  /** Limits the admins set for them that taking it would break ("shifts of 2h at most"), so they can't. */
+  rules: string[];
 }
 
 /** Someone who could fill a shift, with what the builder needs to choose. */
@@ -158,6 +160,8 @@ export interface CandidateDto {
   fitNote: string | null;
   /** An overlapping shift they already hold, in any roster. */
   clash: { shiftId: string; roster: string; date: string; start: string; end: string } | null;
+  /** Their personal rules this shift would break ("shifts of 2h at most"); needs Override allocations. */
+  rules: string[];
   /** Their business's hours at this shop in the block covering the shift date, if there is one. */
   hours: { requiredMinutes: number | null; allocatedMinutes: number } | null;
 }

@@ -240,7 +240,7 @@ describe('rostering', () => {
       });
       expect(refused.status).toBe(409);
       expect(refused.body.error).toBe('availability_conflict');
-      expect(refused.body.details).toEqual({ fit: 'unavailable', canOverride: true });
+      expect(refused.body.details).toEqual({ fit: 'unavailable', rules: [], canOverride: true });
 
       const forced = await api<ShiftDto>(env, 'PUT', `/shifts/${shift.body.id}/assignment`, {
         ...as(claire),
@@ -264,7 +264,7 @@ describe('rostering', () => {
         body: { userId: maya.user.id },
       });
       expect(refused.status).toBe(409);
-      expect(refused.body.details).toEqual({ fit: 'outside_window', canOverride: false });
+      expect(refused.body.details).toEqual({ fit: 'outside_window', rules: [], canOverride: false });
       const forced = await api(env, 'PUT', `/shifts/${shift.body.id}/assignment`, {
         ...as(jane),
         body: { userId: maya.user.id, override: true },

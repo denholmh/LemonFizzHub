@@ -1,7 +1,10 @@
 import {
+  type ApiErrorBody,
   type AuthResponse,
   addDays,
+  type CandidateDto,
   describeRule,
+  type OpenShiftDto,
   type RosterDto,
   type RosterRuleDto,
   type ShiftDto,
@@ -20,6 +23,9 @@ describe('roster rules', () => {
   let shops: ShopSummary[];
   const as = (who: AuthResponse) => ({ token: who.accessToken });
   const shopId = (name: string) => shops.find((s) => s.name === name)?.id ?? '';
+  const RULE_DAY = addDays(startOfWeek(todayIn('Australia/Adelaide')), 63);
+  const blackwoodRoster = async () =>
+    (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body.find((r) => r.name === 'Blackwood')?.id;
   const create = (who: AuthResponse, body: Record<string, unknown>) =>
     api<RosterRuleDto & { message?: string }>(env, 'POST', '/rules', { ...as(who), body });
   const list = (who: AuthResponse, shop: string) =>
@@ -126,9 +132,7 @@ describe('roster rules', () => {
     expect((await list(jane, 'Blackwood')).body.map((r) => r.kind)).toEqual(['rest_days']);
   });
 
-  it('warns when a hand-made shift breaks a rule', async () => {
-    const rosters = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body;
-    const blackwood = rosters.find((r) => r.name === 'Blackwood')?.id;
+  it('takes Override allocations to break a rule by hand, and still warns', async () => {
     expect(
       (
         await create(claire, {
@@ -139,22 +143,61 @@ describe('roster rules', () => {
         })
       ).status,
     ).toBe(201);
-    const day = addDays(startOfWeek(todayIn('Australia/Adelaide')), 63);
-    const shift = (date: string, start: string, end: string) =>
-      api<ShiftDto>(env, 'POST', `/rosters/${blackwood}/shifts`, {
-        ...as(claire),
-        body: { date, start, end, assignee: { userId: lucy.user.id } },
+    const blackwood = await blackwoodRoster();
+    const shift = (who: AuthResponse, date: string, start: string, end: string, override = false) =>
+      api<ShiftDto & ApiErrorBody>(env, 'POST', `/rosters/${blackwood}/shifts`, {
+        ...as(who),
+        body: { date, start, end, assignee: { userId: lucy.user.id, override } },
       });
-    const long = await shift(day, '10:00', '14:00');
+    const refused = await shift(claire, RULE_DAY, '10:00', '14:00');
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe('availability_conflict');
+    expect(refused.body.message).toBe('Lucy Hartmann: breaks their rule: shifts of 2h at most');
+    expect(refused.body.details).toMatchObject({ rules: ['shifts of 2h at most'], canOverride: true });
+    // Jane coordinates Blackwood, without Override allocations.
+    expect((await shift(jane, RULE_DAY, '10:00', '14:00', true)).status).toBe(403);
+
+    const long = await shift(claire, RULE_DAY, '10:00', '14:00', true);
     expect(long.status).toBe(201);
-    const warning = long.body.warnings?.find((w) => w.kind === 'rule');
-    expect(warning?.message).toContain('shifts of 2h at most');
+    expect(long.body.warnings?.find((w) => w.kind === 'rule')?.message).toContain('shifts of 2h at most');
     // Lucy also needs two clear days between shifts, at any shop (set earlier).
-    const next = await shift(addDays(day, 1), '10:00', '12:00');
-    expect(next.status).toBe(201);
-    expect(next.body.warnings?.find((w) => w.kind === 'rule')?.message).toContain('2 clear days');
-    const fine = await shift(addDays(day, 4), '10:00', '12:00');
+    const next = await shift(claire, addDays(RULE_DAY, 1), '10:00', '12:00');
+    expect(next.status).toBe(409);
+    expect(next.body.message).toContain('2 clear days');
+    const fine = await shift(claire, addDays(RULE_DAY, 4), '10:00', '12:00');
+    expect(fine.status).toBe(201);
     expect(fine.body.warnings?.filter((w) => w.kind === 'rule')).toEqual([]);
+  });
+
+  it("shows whose rules a shift would break, and vendors can't claim one that breaks theirs", async () => {
+    const blackwood = await blackwoodRoster();
+    // The day after Lucy's last shift: too soon for her.
+    const date = addDays(RULE_DAY, 5);
+    const empty = await api<ShiftDto>(env, 'POST', `/rosters/${blackwood}/shifts`, {
+      ...as(claire),
+      body: { date, start: '10:00', end: '12:00', open: true },
+    });
+    expect(empty.status).toBe(201);
+    const candidates = (
+      await api<CandidateDto[]>(env, 'GET', `/shifts/${empty.body.id}/candidates`, as(claire))
+    ).body;
+    const mine = candidates.findIndex((c) => c.user.id === lucy.user.id);
+    expect(candidates[mine]?.rules).toEqual(['at least 2 clear days between shifts, at any shop']);
+    // People who need no override come first.
+    expect(candidates[0]?.rules).toEqual([]);
+    expect(mine).toBeGreaterThan(0);
+
+    await api(env, 'POST', `/rosters/${blackwood}/publish`, {
+      ...as(claire),
+      body: { from: date, to: date },
+    });
+    const open = (await api<OpenShiftDto[]>(env, 'GET', '/me/open-shifts', as(lucy))).body;
+    expect(open.find((s) => s.id === empty.body.id)?.rules).toEqual([
+      'at least 2 clear days between shifts, at any shop',
+    ]);
+    const claim = await api<ApiErrorBody>(env, 'POST', `/shifts/${empty.body.id}/claim`, as(lucy));
+    expect(claim.status).toBe(409);
+    expect(claim.body.message).toContain('goes against a limit set for you');
   });
 
   it('describes rules in plain words', () => {

@@ -85,7 +85,9 @@ engine, and a browser check):
   days between shifts across shops, earliest start and latest finish, for a person, a business or
   everyone, at one shop or all. The engine never breaks them.
 
-- **Rule warnings** on shifts added or changed by hand, and **one-day drafts** that leave the rest of
+- **Rules by hand:** the people list marks anyone a shift would break a rule for; putting them on
+  needs _Override allocations_, like availability, and vendors can't claim a shift that breaks theirs.
+  Shifts changed by hand later show a rule warning. **One-day drafts** leave the rest of
   the week alone.
 
 - **AI assistant** (off until a Claude API key is set): rules described in plain English become rule
