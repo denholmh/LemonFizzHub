@@ -20,6 +20,7 @@ import { HttpError } from './lib/errors';
 import type { PushProvider } from './notifications/push';
 import { notificationRoutes } from './notifications/routes';
 import { businessRoutes } from './people/businesses';
+import { importRoutes } from './people/import';
 import { peopleRoutes } from './people/routes';
 import { attachRealtime } from './realtime/server';
 import { rosteringRoutes } from './rostering/routes';
@@ -94,6 +95,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   auditRoutes(app, ctx);
   dashboardRoutes(app, ctx);
   businessRoutes(app, ctx, realtime);
+  importRoutes(app, ctx, realtime);
   rosteringRoutes(app, ctx, realtime);
   aiRoutes(app, ctx);
   announcementRoutes(app, ctx);

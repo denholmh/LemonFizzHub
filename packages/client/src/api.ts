@@ -50,6 +50,8 @@ import type {
   GroupDto,
   GroupRequest,
   HoursReportDto,
+  ImportPeopleRequest,
+  ImportResultDto,
   InterpretRuleRequest,
   InvitePersonRequest,
   KnowledgeCategoryDto,
@@ -513,6 +515,9 @@ export function createApiClient(options: ApiClientOptions) {
       answer: (responseId: string, answers: Record<string, unknown>) =>
         request<MyFormDto>('PUT', `/forms/responses/${responseId}`, { answers }),
     },
+
+    /** People and businesses from a spreadsheet. dryRun (the default) only says what would happen. */
+    importPeople: (body: ImportPeopleRequest) => request<ImportResultDto>('POST', '/import/people', body),
 
     /** What needs an admin's attention across their shops. */
     dashboard: () => request<DashboardDto>('GET', '/dashboard'),

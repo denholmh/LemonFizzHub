@@ -2507,3 +2507,11 @@ a.attention > span:last-child {
 .danger-text {
   color: var(--danger);
 }
+
+.import-preview .table th,
+.import-preview .table td {
+  min-width: 0;
+}
+.import-preview .table td:first-child {
+  width: 3rem;
+}

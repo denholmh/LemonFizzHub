@@ -1,6 +1,11 @@
-import { BUSINESS_STATUS_LABELS, type BusinessStatus, type BusinessSummaryDto } from '@lemonfizz/shared';
+import {
+  BUSINESS_STATUS_LABELS,
+  type BusinessStatus,
+  type BusinessSummaryDto,
+  hasPermission,
+} from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, ChevronRight, Lock, Plus, Search } from 'lucide-react';
+import { Briefcase, ChevronRight, FileSpreadsheet, Lock, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Avatar, Button, EmptyState, PageHeader, Spinner } from '../../components/ui';
@@ -9,6 +14,7 @@ import { plural } from '../../lib/format';
 import { useMe } from '../../lib/session';
 import { BusinessDialog } from './BusinessDialog';
 import { businessKeys, managesBusinesses, STATUS_PILL } from './common';
+import { ImportDialog } from './ImportDialog';
 
 type StatusFilter = 'current' | BusinessStatus | 'all';
 const FILTERS: [StatusFilter, string][] = [
@@ -39,6 +45,8 @@ export function BusinessesPage() {
   const [status, setStatus] = useState<StatusFilter>('current');
   const [shop, setShop] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const canImport = hasPermission(me.permissions, me.isOwner, 'people.manage', null);
 
   const shops = useMemo(() => {
     const map = new Map<string, string>();
@@ -72,9 +80,16 @@ export function BusinessesPage() {
         title="Businesses"
         description="Every vendor business: where it trades, who signs in for it, and its status. Shops and people set here decide shop chats, rosters and the directory."
         actions={
-          <Button variant="primary" icon={<Plus />} onClick={() => setAdding(true)}>
-            Add business
-          </Button>
+          <>
+            {canImport ? (
+              <Button icon={<FileSpreadsheet />} onClick={() => setImporting(true)}>
+                Import from a spreadsheet
+              </Button>
+            ) : null}
+            <Button variant="primary" icon={<Plus />} onClick={() => setAdding(true)}>
+              Add business
+            </Button>
+          </>
         }
       />
 
@@ -208,6 +223,7 @@ export function BusinessesPage() {
         </div>
       )}
       <BusinessDialog open={adding} onClose={() => setAdding(false)} />
+      <ImportDialog open={importing} onClose={() => setImporting(false)} />
     </div>
   );
 }

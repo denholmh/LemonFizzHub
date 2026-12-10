@@ -17,6 +17,7 @@ export const AUDIT_ACTIONS = {
   'hours.credit_changed': 'Hours credited elsewhere',
   'export.hours': 'Hours exported',
   'export.form_responses': 'Form answers exported',
+  'import.people': 'People imported',
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
 

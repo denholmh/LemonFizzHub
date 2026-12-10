@@ -167,7 +167,16 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   forms waiting for answers and tasks not finished. Each panel appears only when there is something in
   it and only to admins who can act on it, and links to where it's dealt with.
 
-Next in M4: a spreadsheet import from Connecteam.
+- **Import from a spreadsheet:** on Businesses, an admin who manages vendors at every shop picks a CSV
+  (Connecteam's user export saved as CSV, or any sheet with names and emails). The columns are guessed
+  (first and last name, email, mobile, department as business, branch as shops) and can be corrected;
+  a check shows, row by row, the logins and businesses it would make, the shop links, and anything it
+  would skip and why (no email, a repeated email, a shop that doesn't exist). Importing then makes them,
+  keeps chats in step, can email sign-in links, and is recorded in the audit log. Running the same
+  sheet again changes nothing.
+
+Code for release 1 is complete. What's left in M4 is with people: an accessibility review and task
+testing with vendors, store submission, a shadow block alongside Connecteam, and go-live support.
 
 ### Effect of Claire's clarifications
 

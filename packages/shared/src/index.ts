@@ -7,6 +7,7 @@ export * from './domain';
 export * from './dto';
 export * from './files';
 export * from './forms';
+export * from './import';
 export * from './knowledge';
 export * from './permissions';
 export * from './realtime';
