@@ -105,6 +105,15 @@ are rules (`roster_rules`) checked by the app and the engine, with an authorised
 One query over `shift_assignments` for the person (and, optionally, everyone in their business), across
 every roster, sorted by time. This view is the vendor's home for shifts on web and mobile.
 
+### Calendars
+
+✅ `calendar_feeds` holds one private calendar link per person (`/calendar/<token>.ics`): their
+published shifts from a month back to three months ahead, as iCalendar, for Apple, Google or Outlook
+to subscribe to. Each shift keeps the same event ID, so a moved shift updates in place and a
+cancelled one disappears. Making a new link replaces the old token; the link stops working if the
+person's sign-in is turned off. The phone app doesn't use the link: it writes shifts straight into a
+calendar of its own on the device.
+
 ### No self-removal
 
 There is no endpoint that lets a vendor delete their own assignment. Ending an assignment requires

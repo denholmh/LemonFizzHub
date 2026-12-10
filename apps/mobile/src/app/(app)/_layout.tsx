@@ -3,10 +3,15 @@ import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { registerForPush, useNotificationTaps } from '../../lib/push';
 import { RealtimeProvider } from '../../lib/realtime';
+import { useCalendarSync } from '../../lib/useCalendarSync';
 
-/** Everything behind sign-in: one realtime socket, push registration and notification taps. */
+/**
+ * Everything behind sign-in: one realtime socket, push registration, notification taps and
+ * keeping the phone's calendar in step with the person's shifts.
+ */
 export default function AppLayout() {
   useNotificationTaps();
+  useCalendarSync();
   useEffect(() => {
     registerForPush().catch((err) => console.warn('Push registration failed', err));
   }, []);

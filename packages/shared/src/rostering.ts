@@ -188,6 +188,24 @@ export interface HoursReportDto {
   rows: HoursRowDto[];
 }
 
+/** A person's private calendar link for their published shifts. */
+export interface CalendarFeedDto {
+  /** https address, for "add by URL" in Google Calendar and Outlook. */
+  url: string;
+  /** The same address as webcal://, which opens the subscribe screen in Apple Calendar and Outlook. */
+  webcalUrl: string;
+  /** Opens Google Calendar's "add this calendar" screen. */
+  googleUrl: string;
+  createdAt: string;
+  /** When a calendar app last fetched it. */
+  lastFetchedAt: string | null;
+}
+
+export interface CalendarFeedStateDto {
+  /** Null until they make one. */
+  feed: CalendarFeedDto | null;
+}
+
 export interface MyHoursDto {
   business: NamedRef;
   shop: NamedRef;
@@ -463,3 +481,7 @@ export const commitmentSchema = z.object({
   note: optionalText(300),
 });
 export type CommitmentRequest = z.input<typeof commitmentSchema>;
+
+/** Where a shift is, without repeating the shop when the roster is named after it. */
+export const shiftPlace = (s: Pick<ShiftDto, 'roster' | 'shop'>): string =>
+  s.shop && s.shop.name !== s.roster.name ? `${s.roster.name} · ${s.shop.name}` : s.roster.name;

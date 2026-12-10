@@ -1,9 +1,19 @@
 import { colors } from '@lemonfizz/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { Button, Card, Muted, TOUCH } from '../../../components/ui';
+import { useState } from 'react';
+import { AccessibilityInfo, Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Button, Card, Muted, TOUCH, ToggleRow } from '../../../components/ui';
+import {
+  CALENDAR_TITLE,
+  calendarSyncSupported,
+  turnOffCalendarSync,
+  turnOnCalendarSync,
+} from '../../../lib/calendarSync';
+import { confirm, notify } from '../../../lib/confirm';
 import { useMe, useSession } from '../../../lib/session';
+import { calendarSyncKey, useCalendarSyncOn } from '../../../lib/useCalendarSync';
 
 function Row({ label, hint, onPress }: { label: string; hint?: string; onPress: () => void }) {
   return (
@@ -36,6 +46,10 @@ export default function More() {
       </Card>
 
       <Card style={{ paddingVertical: 4 }}>
+        <CalendarSyncRow />
+      </Card>
+
+      <Card style={{ paddingVertical: 4 }}>
         <Row label="Vendor directory" onPress={() => router.push('/directory')} />
         <Row
           label="Notification settings"
@@ -47,6 +61,77 @@ export default function More() {
       <Button label="Sign out" variant="secondary" onPress={() => void signOut()} />
       <Muted>Version {Constants.expoConfig?.version ?? 'dev'}</Muted>
     </ScrollView>
+  );
+}
+
+/** Keeps a calendar of the person's shifts on this phone. */
+function CalendarSyncRow() {
+  const queryClient = useQueryClient();
+  const on = useCalendarSyncOn();
+  const [busy, setBusy] = useState(false);
+  const label = 'Add shifts to my calendar';
+
+  if (!calendarSyncSupported) {
+    return (
+      <Text style={{ paddingVertical: 12, color: colors.muted }}>
+        {label} works in the iPhone and Android app. On a computer, use "Add to my calendar" on My shifts in
+        the web app.
+      </Text>
+    );
+  }
+
+  async function change(value: boolean) {
+    setBusy(true);
+    try {
+      if (value) {
+        const result = await turnOnCalendarSync();
+        if (result === 'on') {
+          queryClient.setQueryData(calendarSyncKey, true);
+          AccessibilityInfo.announceForAccessibility(
+            `Your shifts are being added to the ${CALENDAR_TITLE} calendar`,
+          );
+        } else if (result === 'blocked') {
+          const open = await confirm(
+            'Calendar access is off',
+            'To add your shifts, allow Lemon Fizz Hub to use your calendars in Settings.',
+            'Open Settings',
+          );
+          if (open) await Linking.openSettings();
+        } else {
+          notify('Shifts not added', 'Lemon Fizz Hub needs access to your calendars to add your shifts.');
+        }
+      } else {
+        const ok = await confirm(
+          'Remove your shifts from this phone?',
+          `The ${CALENDAR_TITLE} calendar and the shifts in it are deleted from this phone. Your shifts in the app aren't affected.`,
+          'Remove',
+          { destructive: true },
+        );
+        if (!ok) return;
+        await turnOffCalendarSync();
+        queryClient.setQueryData(calendarSyncKey, false);
+        AccessibilityInfo.announceForAccessibility('Shifts removed from your calendar');
+      }
+    } catch (err) {
+      console.warn('Calendar sync change failed', err);
+      notify('Something went wrong', 'Your calendar could not be changed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ToggleRow
+      label={label}
+      hint={
+        on.data
+          ? `In the ${CALENDAR_TITLE} calendar. Roster changes follow automatically.`
+          : `Keeps your shifts in a ${CALENDAR_TITLE} calendar on this phone.`
+      }
+      value={on.data === true}
+      onChange={(v) => void change(v)}
+      disabled={busy || on.isPending}
+    />
   );
 }
 

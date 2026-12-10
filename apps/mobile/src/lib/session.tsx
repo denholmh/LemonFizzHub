@@ -2,6 +2,7 @@ import type { MeDto } from '@lemonfizz/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, onSignedOut } from './api';
+import { turnOffCalendarSync } from './calendarSync';
 import { unregisterPush } from './push';
 
 type SessionState = { status: 'loading' } | { status: 'signed-out' } | { status: 'signed-in'; user: MeDto };
@@ -39,6 +40,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     // Stop pushes to this phone before the session is revoked.
     await unregisterPush().catch(() => undefined);
+    // Someone else may sign in on this phone next; take this person's shifts off its calendar.
+    await turnOffCalendarSync().catch(() => undefined);
     await api.auth.signOut().catch(() => undefined);
     queryClient.clear();
     setState({ status: 'signed-out' });

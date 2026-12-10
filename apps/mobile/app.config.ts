@@ -58,6 +58,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-secure-store',
     [
+      'expo-calendar',
+      {
+        calendarPermission:
+          'Lemon Fizz Hub adds your shifts to a calendar of their own on this phone and keeps them up to date.',
+      },
+    ],
+    [
       'expo-notifications',
       {
         color: '#1F7A4D',

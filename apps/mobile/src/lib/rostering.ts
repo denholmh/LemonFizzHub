@@ -72,10 +72,7 @@ export function relativeDay(date: string): string {
   return longDayLabel(date);
 }
 
-/** Where a shift is, without repeating the shop when the roster is named after it. */
-export function shiftPlace(s: ShiftDto): string {
-  return s.shop && s.shop.name !== s.roster.name ? `${s.roster.name} · ${s.shop.name}` : s.roster.name;
-}
+export { shiftPlace } from '@lemonfizz/shared';
 
 export const percent = (part: number, whole: number | null) =>
   whole && whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0;

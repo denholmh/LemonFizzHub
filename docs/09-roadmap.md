@@ -54,14 +54,19 @@ Built and tested (API tests, web and phone-size browser checks):
 - **Business records:** create, edit and remove businesses on the web, set the shops they trade at,
   add and remove their people, resend sign-in links, edit vendor logins and turn sign-in off, all
   limited to the admin's shops; the directory links to each business's record.
+- **Calendars:** _Add shifts to my calendar_ on the phone keeps a "Lemon Fizz shifts" calendar on
+  the device in step with the person's published shifts (added, moved and cancelled shifts follow
+  as soon as the app hears about them; signing out removes it). On the web, _Add to my calendar_
+  on My shifts gives a private subscription link for Apple Calendar, Google Calendar or Outlook,
+  with one-click subscribe buttons, copy, a new link (the old one stops working) and turn off.
 
 Changed from the plan: **spaces, agreement types and agreements are deferred** to the "Soon" stage
 with automatic rent and shift-obligation calculation. Until then admins enter each business's
 required hours per block directly; when agreements arrive they calculate the figure and the manual
 entry becomes an adjustment.
 
-M1 is complete apart from changes from Claire's testing. Requested since: shifts synced to
-people's own calendars (being built next).
+M1 is complete apart from changes from Claire's testing, including calendar sync, which was
+requested after the plan.
 
 ### Effect of Claire's clarifications
 

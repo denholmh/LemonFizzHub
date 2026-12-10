@@ -633,6 +633,26 @@ export const messages = pgTable(
   ],
 );
 
+// ─── Calendar feeds ──────────────────────────────────────────────────────────
+
+/**
+ * A private address that a calendar app (Apple, Google, Outlook) subscribes to for one
+ * person's shifts. The token is kept as-is so the link can be shown again: it only reveals
+ * that person's published shifts, which this database holds anyway. Resetting replaces it.
+ */
+export const calendarFeeds = pgTable(
+  'calendar_feeds',
+  {
+    userId: uuid()
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token: text().notNull(),
+    createdAt: createdAt(),
+    lastFetchedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [uniqueIndex('calendar_feeds_token_key').on(t.token)],
+);
+
 // ─── Notifications ───────────────────────────────────────────────────────────
 
 export const devices = pgTable(

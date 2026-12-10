@@ -2,17 +2,18 @@
 
 ## Security measures
 
-| Area          | Measure                                                                                                                                                                            |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in       | Passwordless email link or 6-digit code; codes hashed, single-use, 15-minute expiry, five attempts; requests rate-limited per IP and email address                                 |
-| Sessions      | 15-minute access tokens; rotating refresh tokens stored hashed; web refresh token in an `httpOnly`, `Secure`, `SameSite=Lax` cookie; mobile refresh token in the Keychain/Keystore |
-| Authorisation | Every API route checks permissions on the server, per shop where relevant; confidential fields are omitted from responses, not just hidden                                         |
-| Transport     | HTTPS everywhere (Let's Encrypt via FlyWP), HSTS; WebSockets over TLS                                                                                                              |
-| Web           | Content-Security-Policy (scripts from the site only, network calls to the API only), `X-Frame-Options: DENY`, `nosniff`, strict referrer policy                                    |
-| Input         | Every request body, query and socket payload validated with Zod schemas shared with the clients; parameterised SQL through Drizzle                                                 |
-| Containers    | Non-root processes; Postgres and Redis on a private network with no published ports; secrets only in a `chmod 600` `.env` on the server                                            |
-| Supply chain  | Locked dependencies (`pnpm-lock.yaml`), CI on every push, Dependabot for actions and base images                                                                                   |
-| Audit         | Admin access changes, exports, overrides and confidential record views logged (release 1)                                                                                          |
+| Area           | Measure                                                                                                                                                                                               |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in        | Passwordless email link or 6-digit code; codes hashed, single-use, 15-minute expiry, five attempts; requests rate-limited per IP and email address                                                    |
+| Sessions       | 15-minute access tokens; rotating refresh tokens stored hashed; web refresh token in an `httpOnly`, `Secure`, `SameSite=Lax` cookie; mobile refresh token in the Keychain/Keystore                    |
+| Authorisation  | Every API route checks permissions on the server, per shop where relevant; confidential fields are omitted from responses, not just hidden                                                            |
+| Transport      | HTTPS everywhere (Let's Encrypt via FlyWP), HSTS; WebSockets over TLS                                                                                                                                 |
+| Web            | Content-Security-Policy (scripts from the site only, network calls to the API only), `X-Frame-Options: DENY`, `nosniff`, strict referrer policy                                                       |
+| Input          | Every request body, query and socket payload validated with Zod schemas shared with the clients; parameterised SQL through Drizzle                                                                    |
+| Containers     | Non-root processes; Postgres and Redis on a private network with no published ports; secrets only in a `chmod 600` `.env` on the server                                                               |
+| Supply chain   | Locked dependencies (`pnpm-lock.yaml`), CI on every push, Dependabot for actions and base images                                                                                                      |
+| Calendar links | A 256-bit random token in the address; shows only that person's published shifts; a new link replaces the old one, and it stops working when their sign-in is turned off; kept out of the request log |
+| Audit          | Admin access changes, exports, overrides and confidential record views logged (release 1)                                                                                                             |
 
 Before go-live: an external review of authentication and permissions, error tracking, and a written
 incident and data-breach response plan.

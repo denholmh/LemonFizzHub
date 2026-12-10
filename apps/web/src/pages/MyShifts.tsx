@@ -34,6 +34,7 @@ import { Button, EmptyState, IconButton, PageHeader, Spinner, useToast } from '.
 import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { byDate, errorMessage, myShiftKeys, percent, today } from '../lib/rostering';
+import { CalendarLinkButton } from './CalendarLink';
 
 type Tab = 'upcoming' | 'open' | 'availability' | 'hours';
 const TABS: [Tab, string][] = [
@@ -56,6 +57,7 @@ export function MyShiftsPage() {
         eyebrow="Workspace"
         title="My shifts"
         description="Every shift you're on, across all shops and rosters. Acknowledge new ones, pick up open shifts and keep your availability current."
+        actions={<CalendarLinkButton />}
       />
       {availability.data && !availability.data.updatedAt && tab !== 'availability' ? (
         <div className="callout">

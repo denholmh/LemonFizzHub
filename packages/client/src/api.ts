@@ -14,6 +14,8 @@ import type {
   BlockRequest,
   BusinessDetailDto,
   BusinessSummaryDto,
+  CalendarFeedDto,
+  CalendarFeedStateDto,
   CandidateDto,
   CommitmentRequest,
   ConversationDto,
@@ -306,6 +308,13 @@ export function createApiClient(options: ApiClientOptions) {
       acknowledge: (shiftIds: string[]) => request<void>('POST', '/me/shifts/acknowledge', { shiftIds }),
       open: () => request<OpenShiftDto[]>('GET', '/me/open-shifts'),
       hours: () => request<MyHoursDto[]>('GET', '/me/hours'),
+    },
+
+    calendar: {
+      feed: () => request<CalendarFeedStateDto>('GET', '/me/calendar-feed'),
+      /** Makes a private calendar link, replacing any earlier one (which stops working). */
+      createFeed: () => request<CalendarFeedDto>('POST', '/me/calendar-feed'),
+      removeFeed: () => request<void>('DELETE', '/me/calendar-feed'),
     },
 
     availability: {

@@ -25,6 +25,7 @@ import { badRequest, forbidden, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { canViewRoster, vendorRosterAccess } from './access';
 import { availabilityRoutes, fitFor, loadAvailability } from './availability';
+import { calendarRoutes } from './calendar';
 import { logChange, notifyUsers, rangeBounds, shiftInstants, tzOr } from './common';
 import { hoursLookup, hoursRoutes } from './hours';
 import { locationRoutes } from './locations';
@@ -57,6 +58,7 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   locationRoutes(app, ctx, realtime);
   availabilityRoutes(app, ctx);
   hoursRoutes(app, ctx);
+  calendarRoutes(app, ctx);
 
   // ─── Roster builder (admins) ──────────────────────────────────────────────
 

@@ -52,7 +52,9 @@ cd apps/mobile && npx eas-cli@latest build --profile preview --platform all
 - App name, subtitle, description, keywords, support URL, privacy policy URL.
 - Screenshots at the iPhone and iPad sizes App Store Connect asks for (the app supports tablets), and Android phone screenshots.
 - App Privacy answers (Apple) and Data safety form (Google): email, name, phone, messages and device
-  push token are collected; used for app functionality; not sold; not used for tracking.
+  push token are collected; used for app functionality; not sold; not used for tracking. Calendar
+  access is used only to add the person's shifts to a calendar of the app's own on the phone;
+  nothing is read from their other calendars or sent to the server.
 - A demo login for the reviewers (a vendor account on a demo business that accepts a fixed code, or a
   reviewer-only sign-in path). Apple rejects apps it cannot sign in to.
 - Account deletion: Apple requires an in-app way to request deletion; release 1 adds _Request account
@@ -62,6 +64,8 @@ cd apps/mobile && npx eas-cli@latest build --profile preview --platform all
 
 - **Store releases** for native changes (new permissions, SDK upgrades). Versions increment
   automatically (`appVersionSource: remote`, `autoIncrement`).
+- **Development builds** need rebuilding when a native module is added. Calendar sync added
+  `expo-calendar`, so a development build made before it fails to open the app until it is rebuilt.
 - **Over-the-air updates** (EAS Update) can ship JavaScript-only fixes without store review once
   `expo-updates` is added; the `preview` and `production` profiles already name update channels.
 - Expo SDK upgrades roughly twice a year, kept within a release or two of current.
