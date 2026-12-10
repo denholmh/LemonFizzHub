@@ -1,4 +1,6 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import type { AuthResponse, ClientToServerEvents, ServerToClientEvents } from '@lemonfizz/shared';
 import { REALTIME_PATH } from '@lemonfizz/shared';
 import { Worker } from 'bullmq';
@@ -63,7 +65,7 @@ async function resetDatabase() {
   await runMigrations(TEST_DB_URL, defaultMigrationsFolder());
 }
 
-export async function startTestEnv(): Promise<TestEnv> {
+export async function startTestEnv(options: { engineUrl?: string } = {}): Promise<TestEnv> {
   await resetDatabase();
   const flush = new Redis(TEST_REDIS_URL);
   await flush.flushdb();
@@ -75,6 +77,8 @@ export async function startTestEnv(): Promise<TestEnv> {
     DATABASE_URL: TEST_DB_URL,
     REDIS_URL: TEST_REDIS_URL,
     WEB_ORIGIN: 'http://localhost:5173',
+    // Nothing listens here unless a test starts the engine, so no test reaches a dev engine by accident.
+    ENGINE_URL: options.engineUrl ?? 'http://127.0.0.1:9',
   });
   const log = createLogger(config, 'test');
   const mailer = new MemoryMailer();
@@ -216,4 +220,54 @@ export async function waitFor<T>(
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error('waitFor timed out');
+}
+
+const ENGINE_DIR = fileURLToPath(new URL('../../../services/roster-engine/', import.meta.url));
+
+export interface TestEngine {
+  url: string;
+  stop(): Promise<void>;
+}
+
+/**
+ * Starts the roster engine (Python + OR-Tools) for a test file. Uses TEST_ENGINE_URL if set,
+ * else runs `python3 -m engine.server` (ENGINE_PYTHON picks another interpreter). Without
+ * OR-Tools installed it returns null so the tests skip, except in CI, where it fails.
+ */
+export async function startEngine(): Promise<TestEngine | null> {
+  if (process.env.TEST_ENGINE_URL) return { url: process.env.TEST_ENGINE_URL, stop: async () => {} };
+  const port = 18000 + Math.floor(Math.random() * 2000);
+  const child: ChildProcess = spawn(process.env.ENGINE_PYTHON ?? 'python3', ['-m', 'engine.server'], {
+    cwd: ENGINE_DIR,
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), LOG_LEVEL: 'WARNING' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr?.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+  child.on('error', (err) => {
+    stderr += String(err);
+  });
+  const url = `http://127.0.0.1:${port}`;
+  const stop = async () => {
+    if (child.exitCode !== null) return;
+    child.kill();
+    await new Promise((resolve) => child.once('exit', resolve));
+  };
+  for (let i = 0; i < 150 && child.exitCode === null; i++) {
+    try {
+      if ((await fetch(`${url}/healthz`)).ok) return { url, stop };
+    } catch {
+      // not listening yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  await stop();
+  const reason = stderr.trim().split('\n').at(-1) || 'it did not start';
+  if (process.env.CI) throw new Error(`The roster engine is needed in CI but ${reason}`);
+  console.warn(
+    `Skipping roster engine tests (${reason}). To run them: pip install -r services/roster-engine/requirements.txt`,
+  );
+  return null;
 }

@@ -1,0 +1,225 @@
+import unittest
+from datetime import date, timedelta
+
+from engine.model import candidate_shifts, Day, solve
+
+OPENS, CLOSES = 9 * 60 + 30, 16 * 60 + 30  # 9:30am to 4:30pm, like Blackwood
+ALL_DAY = [[0, 24 * 60]]
+
+
+def dates(n, start=date(2027, 1, 4)):
+    return [(start + timedelta(days=i)).isoformat() for i in range(n)]
+
+
+def open_days(ds, staff=1, opens=OPENS, closes=CLOSES):
+    return [{"date": d, "opens": opens, "closes": closes, "staff": staff} for d in ds]
+
+
+def person(pid, business, ds, windows=ALL_DAY, **extra):
+    return {"id": pid, "business": business, "days": {d: {"windows": windows, **extra} for d in ds}}
+
+
+def problem(days, people, businesses=(), **options):
+    return {
+        "days": days,
+        "people": people,
+        "businesses": list(businesses),
+        "timeLimitSeconds": 5,
+        "workers": 4,
+        **options,
+    }
+
+
+def minutes_by(result, key):
+    out = {}
+    for a in result["assignments"]:
+        out[a[key]] = out.get(a[key], 0) + a["end"] - a["start"]
+    return out
+
+
+class HardRules(unittest.TestCase):
+    def assert_valid(self, prob, result):
+        """Checks every hard rule on a result."""
+        days = {d["date"]: d for d in prob["days"]}
+        people = {p["id"]: p for p in prob["people"]}
+        lo = prob.get("minShiftMinutes", 180)
+        hi = prob.get("maxShiftMinutes", 270)
+        per_day = {}
+        for a in result["assignments"]:
+            d = days[a["date"]]
+            length = a["end"] - a["start"]
+            self.assertGreaterEqual(a["start"], d["opens"])
+            self.assertLessEqual(a["end"], d["closes"])
+            if d["closes"] - d["opens"] >= lo:
+                self.assertGreaterEqual(length, lo)
+            self.assertLessEqual(length, hi)
+            info = people[a["person"]]["days"][a["date"]]
+            self.assertTrue(any(w[0] <= a["start"] and a["end"] <= w[1] for w in info["windows"]))
+            for b in info.get("busy", []):
+                self.assertFalse(a["start"] < b[1] and b[0] < a["end"], f"{a} overlaps busy {b}")
+            key = (a["person"], a["date"])
+            per_day[key] = per_day.get(key, 0) + 1 + info.get("booked", 0)
+            self.assertLessEqual(per_day[key], prob.get("maxShiftsPerDay", 1))
+        # Never more people on than the staffing level.
+        for ds, d in days.items():
+            for t in range(d["opens"], d["closes"], 15):
+                on = sum(1 for a in result["assignments"] if a["date"] == ds and a["start"] <= t < a["end"])
+                on += sum(1 for k in d.get("kept", []) if k["start"] <= t < k["end"])
+                self.assertLessEqual(on, max(d["staff"], sum(1 for k in d.get("kept", []) if k["start"] <= t < k["end"])))
+
+    def test_covers_a_day_with_two_shifts(self):
+        ds = dates(1)
+        prob = problem(open_days(ds), [person("ann", "a", ds), person("bo", "b", ds)])
+        result = solve(prob)
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual(result["gaps"], [])
+        self.assertEqual(len(result["assignments"]), 2)
+        self.assertEqual({a["person"] for a in result["assignments"]}, {"ann", "bo"})
+        self.assert_valid(prob, result)
+
+    def test_respects_availability_and_other_shifts(self):
+        ds = dates(1)
+        prob = problem(
+            open_days(ds),
+            [
+                person("morning", "a", ds, windows=[[9 * 60, 13 * 60]]),
+                person("busy", "b", ds, busy=[[12 * 60, 13 * 60]]),
+                person("booked", "c", ds, booked=1),
+                {"id": "away", "business": "d", "days": {}},
+            ],
+        )
+        result = solve(prob)
+        self.assert_valid(prob, result)
+        who = {a["person"] for a in result["assignments"]}
+        self.assertNotIn("booked", who)
+        self.assertNotIn("away", who)
+        self.assertEqual(result["gaps"], [])
+
+    def test_reports_gaps_it_cannot_cover(self):
+        ds = dates(2)
+        result = solve(problem(open_days(ds), []))
+        self.assertEqual(
+            result["gaps"],
+            [{"date": d, "start": OPENS, "end": CLOSES, "missing": 1} for d in ds],
+        )
+        # One person can only do one shift a day: half of each day stays uncovered.
+        prob = problem(open_days(ds), [person("solo", "a", ds)])
+        result = solve(prob)
+        self.assert_valid(prob, result)
+        self.assertEqual(len(result["assignments"]), 2)
+        uncovered = sum(g["end"] - g["start"] for g in result["gaps"])
+        self.assertEqual(uncovered, 2 * (CLOSES - OPENS) - 2 * 270)
+
+    def test_keeps_existing_shifts_and_fills_around_them(self):
+        ds = dates(1)
+        days = open_days(ds)
+        days[0]["kept"] = [{"start": OPENS, "end": 13 * 60}]
+        prob = problem(days, [person("ann", "a", ds), person("bo", "b", ds)])
+        result = solve(prob)
+        self.assert_valid(prob, result)
+        self.assertEqual(result["gaps"], [])
+        self.assertEqual(len(result["assignments"]), 1)
+        self.assertEqual((result["assignments"][0]["start"], result["assignments"][0]["end"]), (13 * 60, CLOSES))
+
+    def test_double_staffing(self):
+        ds = dates(1)
+        prob = problem(open_days(ds, staff=2), [person(f"p{i}", f"b{i}", ds) for i in range(5)])
+        result = solve(prob)
+        self.assert_valid(prob, result)
+        self.assertEqual(result["gaps"], [])
+        self.assertEqual(sum(a["end"] - a["start"] for a in result["assignments"]), 2 * (CLOSES - OPENS))
+
+    def test_a_short_day_is_one_shift(self):
+        ds = dates(1)
+        prob = problem(open_days(ds, opens=10 * 60, closes=12 * 60), [person("ann", "a", ds)])
+        result = solve(prob)
+        self.assertEqual(result["assignments"], [{"person": "ann", "date": ds[0], "start": 600, "end": 720}])
+
+    def test_shift_length_limits(self):
+        day = Day(date="2027-01-04", opens=OPENS, closes=CLOSES, staff=1)
+        for c in candidate_shifts(day, 30, 240, 240):
+            self.assertEqual(c.minutes, 240)
+        ds = dates(1)
+        prob = problem(
+            open_days(ds, opens=9 * 60, closes=17 * 60),
+            [person("ann", "a", ds), person("bo", "b", ds)],
+            minShiftMinutes=240,
+            maxShiftMinutes=240,
+        )
+        result = solve(prob)
+        self.assert_valid(prob, result)
+        self.assertEqual([(a["start"], a["end"]) for a in result["assignments"]], [(540, 780), (780, 1020)])
+
+
+class Fairness(unittest.TestCase):
+    def test_claires_30_60_90_example(self):
+        """Only 70% of hours are needed: targets of 21, 42 and 63 hours, met exactly."""
+        ds = dates(18)  # 18 days x 7 hours = 126 hours = 70% of 180
+        targets = {"a": 21 * 60, "b": 42 * 60, "c": 63 * 60}
+        prob = problem(
+            open_days(ds),
+            [person(f"{b}1", b, ds) for b in targets],
+            [{"id": b, "targetMinutes": t, "requiredMinutes": t / 0.7} for b, t in targets.items()],
+        )
+        result = solve(prob)
+        self.assertEqual(result["gaps"], [])
+        by_business = {b["id"]: b["assignedMinutes"] for b in result["businesses"]}
+        self.assertEqual(by_business, targets)
+
+    def test_shares_a_shortfall_in_proportion(self):
+        """When the range has half the hours the targets ask for, each business gets about half."""
+        ds = dates(9)  # 63 hours
+        targets = {"a": 21 * 60, "b": 42 * 60, "c": 63 * 60}
+        people = [person(f"{b}{i}", b, ds) for b in targets for i in range(3)]
+        prob = problem(
+            open_days(ds),
+            people,
+            [{"id": b, "targetMinutes": t, "requiredMinutes": t} for b, t in targets.items()],
+        )
+        result = solve(prob)
+        self.assertEqual(result["gaps"], [])
+        shares = [b["assignedMinutes"] / targets[b["id"]] for b in result["businesses"]]
+        self.assertLess(max(shares) - min(shares), 0.15, shares)
+
+    def test_shares_extra_hours_in_proportion(self):
+        """When the shop needs twice what the targets add up to, each business does about double."""
+        ds = dates(12)  # 84 hours
+        targets = {"a": 7 * 60, "b": 14 * 60, "c": 21 * 60}
+        people = [person(f"{b}{i}", b, ds) for b in targets for i in range(3)]
+        prob = problem(
+            open_days(ds),
+            people,
+            [{"id": b, "targetMinutes": t, "requiredMinutes": t} for b, t in targets.items()],
+        )
+        result = solve(prob)
+        self.assertEqual(result["gaps"], [])
+        shares = [b["assignedMinutes"] / targets[b["id"]] for b in result["businesses"]]
+        self.assertLess(max(shares) - min(shares), 0.3, shares)
+
+    def test_limited_availability_shows_in_capacity(self):
+        ds = dates(7)
+        prob = problem(
+            open_days(ds),
+            [person("ann", "a", ds[:2]), person("bo", "b", ds), person("cy", "c", ds)],
+            [{"id": b, "targetMinutes": 16 * 60, "requiredMinutes": 16 * 60} for b in "abc"],
+        )
+        result = solve(prob)
+        a = next(b for b in result["businesses"] if b["id"] == "a")
+        self.assertLessEqual(a["capacityMinutes"], 2 * 270)
+        self.assertLessEqual(a["assignedMinutes"], a["capacityMinutes"])
+        self.assertLess(a["assignedMinutes"], 16 * 60)
+
+    def test_people_without_a_target_are_a_last_resort(self):
+        ds = dates(2)
+        prob = problem(
+            open_days(ds),
+            [person("ann", "a", ds), person("bo", "b", ds), person("helper", None, ds)],
+            [{"id": "a", "targetMinutes": 7 * 60, "requiredMinutes": 7 * 60}, {"id": "b", "targetMinutes": 7 * 60, "requiredMinutes": 7 * 60}],
+        )
+        result = solve(prob)
+        self.assertEqual(result["gaps"], [])
+        self.assertNotIn("helper", minutes_by(result, "person"))
+
+
+if __name__ == "__main__":
+    unittest.main()

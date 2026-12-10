@@ -1,0 +1,323 @@
+"""Roster drafting with Google OR-Tools CP-SAT.
+
+The engine gets a self-contained problem from the API: one shop's open days in a date range,
+the people who may work there, when each of them can work, and each business's fair share of
+hours for the range. It chooses shift times inside opening hours and who works them, and
+reports what it couldn't cover. It never reads the database.
+
+Times are minutes after local midnight on each date. Hard rules (never broken):
+
+- a person only works inside their availability, never overlapping a shift they already have
+  anywhere, and at most `maxShiftsPerDay` shifts a day (counting shifts they already have);
+- shift lengths stay within the admin's limits;
+- no more people on at once than the staffing level.
+
+Everything else is weighted in the objective, in this order: covering the opening hours,
+then keeping every business close to its target (shortfalls spread in proportion, so nobody
+lands far from the rest), then fewer, longer shifts.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from ortools.sat.python import cp_model
+
+# Objective weights per minute. Coverage dominates; fairness tiers grow so that the solver
+# shares a shortfall out in proportion instead of letting one business absorb it.
+GAP_WEIGHT = 1000
+# (up to this share of the target, weight per minute); None = the rest.
+UNDER_TIERS = ((0.10, 1), (0.25, 3), (0.50, 6), (None, 10))
+OVER_TIERS = ((0.10, 2), (0.25, 4), (0.50, 6), (1.00, 8), (2.00, 11), (None, 14))
+NO_TARGET_WEIGHT = 15
+SHIFT_WEIGHT = 1
+
+
+@dataclass(frozen=True)
+class Candidate:
+    date: str
+    start: int
+    end: int
+
+    @property
+    def minutes(self) -> int:
+        return self.end - self.start
+
+
+@dataclass
+class Day:
+    date: str
+    opens: int
+    closes: int
+    staff: int
+    kept: list[tuple[int, int]] = field(default_factory=list)
+
+
+def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def _inside(c: tuple[int, int], window: tuple[int, int]) -> bool:
+    return window[0] <= c[0] and c[1] <= window[1]
+
+
+def candidate_shifts(day: Day, step: int, min_len: int, max_len: int) -> list[Candidate]:
+    """Every shift the engine may create on a day: starts and ends on the step (or at opening
+    and closing), lasting between the limits. A day shorter than the minimum is one shift."""
+    length = day.closes - day.opens
+    if length <= 0:
+        return []
+    if length < min_len:
+        return [Candidate(day.date, day.opens, day.closes)]
+    first = -(-day.opens // step) * step
+    marks = sorted({day.opens, day.closes, *range(first, day.closes, step)})
+    marks = [m for m in marks if day.opens <= m <= day.closes]
+    out = []
+    for i, start in enumerate(marks):
+        for end in marks[i + 1 :]:
+            if end - start > max_len:
+                break
+            if end - start >= min_len:
+                out.append(Candidate(day.date, start, end))
+    return out
+
+
+def _segments(day: Day, candidates: list[Candidate]) -> list[tuple[int, int]]:
+    """Opening hours cut at every boundary any shift could have, for counting cover."""
+    points = {day.opens, day.closes}
+    for c in candidates:
+        points.update((c.start, c.end))
+    for s, e in day.kept:
+        points.update((max(day.opens, min(s, day.closes)), max(day.opens, min(e, day.closes))))
+    marks = sorted(p for p in points if day.opens <= p <= day.closes)
+    return [(a, b) for a, b in zip(marks, marks[1:]) if b > a]
+
+
+def solve(problem: dict[str, Any]) -> dict[str, Any]:
+    began = time.monotonic()
+    step = int(problem.get("stepMinutes", 30))
+    min_len = int(problem.get("minShiftMinutes", 180))
+    max_len = int(problem.get("maxShiftMinutes", 270))
+    per_day = int(problem.get("maxShiftsPerDay", 1))
+    if not (0 < step <= min_len <= max_len):
+        raise ValueError("Shift lengths must be positive, with the minimum no more than the maximum")
+
+    days = [
+        Day(
+            date=d["date"],
+            opens=int(d["opens"]),
+            closes=int(d["closes"]),
+            staff=max(0, int(d.get("staff", 1))),
+            kept=[(int(k["start"]), int(k["end"])) for k in d.get("kept", [])],
+        )
+        for d in problem.get("days", [])
+    ]
+    people = problem.get("people", [])
+    businesses = {b["id"]: b for b in problem.get("businesses", [])}
+
+    model = cp_model.CpModel()
+    candidates = {d.date: candidate_shifts(d, step, min_len, max_len) for d in days}
+
+    # x[(person, candidate)] = 1 if that person works that shift.
+    x: dict[tuple[str, Candidate], cp_model.IntVar] = {}
+    on_date: dict[str, list[tuple[str, Candidate, cp_model.IntVar]]] = {d.date: [] for d in days}
+    capacity: dict[str, int] = {}
+    for p in people:
+        pid = p["id"]
+        capacity[pid] = 0
+        for d in days:
+            info = p.get("days", {}).get(d.date)
+            if not info:
+                continue
+            room = per_day - int(info.get("booked", 0))
+            if room <= 0:
+                continue
+            windows = [tuple(w) for w in info.get("windows", [])]
+            busy = [tuple(b) for b in info.get("busy", [])]
+            chosen = []
+            best = 0
+            for c in candidates[d.date]:
+                span = (c.start, c.end)
+                if not any(_inside(span, w) for w in windows):
+                    continue
+                if any(_overlaps(span, b) for b in busy):
+                    continue
+                v = model.new_bool_var(f"x_{pid}_{c.date}_{c.start}_{c.end}")
+                x[(pid, c)] = v
+                on_date[d.date].append((pid, c, v))
+                chosen.append(v)
+                best = max(best, c.minutes)
+            capacity[pid] += min(best * room, sum(w[1] - w[0] for w in windows))
+            if len(chosen) > room:
+                model.add(sum(chosen) <= room)
+
+    # Cover: never more than the staffing level; shortfalls are gaps, heavily penalised.
+    gap_terms = []
+    gap_vars: list[tuple[Day, tuple[int, int], cp_model.IntVar]] = []
+    for d in days:
+        for seg in _segments(d, candidates[d.date]):
+            kept = sum(1 for k in d.kept if _overlaps(k, seg))
+            room = max(0, d.staff - kept)
+            here = [(pid, v) for pid, c, v in on_date[d.date] if _overlaps((c.start, c.end), seg)]
+            covering = [v for _, v in here]
+            if covering:
+                model.add(sum(covering) <= room)
+            # Nobody is in two places at once, even when allowed several shifts a day.
+            if per_day > 1:
+                by_person: dict[str, list[cp_model.IntVar]] = {}
+                for pid, v in here:
+                    by_person.setdefault(pid, []).append(v)
+                for vs in by_person.values():
+                    if len(vs) > 1:
+                        model.add(sum(vs) <= 1)
+            if room == 0:
+                continue
+            gap = model.new_int_var(0, room, f"gap_{d.date}_{seg[0]}")
+            if covering:
+                model.add(gap >= room - sum(covering))
+            else:
+                model.add(gap == room)
+            gap_vars.append((d, seg, gap))
+            gap_terms.append(GAP_WEIGHT * (seg[1] - seg[0]) * gap)
+
+    # Fairness: each business's hours against its target for the range.
+    business_of = {p["id"]: p.get("business") for p in people}
+    horizon = sum(max_len * per_day for _ in days) or 1
+    fair_terms = []
+    for bid in {b for b in business_of.values() if b} | set(businesses):
+        mine = [c.minutes * v for (pid, c), v in x.items() if business_of.get(pid) == bid]
+        total = sum(mine) if mine else 0
+        target = int(round(businesses.get(bid, {}).get("targetMinutes", 0)))
+        if target <= 0:
+            if mine:
+                fair_terms.append(NO_TARGET_WEIGHT * total)
+            continue
+        bound = horizon * max(1, len(people))
+        under = model.new_int_var(0, target, f"under_{bid}")
+        over = model.new_int_var(0, bound, f"over_{bid}")
+        model.add(total + under - over == target)
+        fair_terms.extend(_tiered(model, under, target, UNDER_TIERS, f"u_{bid}"))
+        fair_terms.extend(_tiered(model, over, target, OVER_TIERS, f"o_{bid}", bound))
+    # People without a business only fill what nobody else can.
+    for (pid, c), v in x.items():
+        if not business_of.get(pid):
+            fair_terms.append(NO_TARGET_WEIGHT * c.minutes * v)
+
+    model.minimize(sum(gap_terms) + sum(fair_terms) + SHIFT_WEIGHT * sum(x.values()))
+
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = float(problem.get("timeLimitSeconds", 10))
+    solver.parameters.num_workers = int(problem.get("workers", 8))
+    solver.parameters.random_seed = int(problem.get("seed", 0))
+    status = _solve_until_settled(solver, model, float(problem.get("stallSeconds", 3)))
+    found = status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+
+    assignments = []
+    assigned_people: dict[str, int] = {}
+    if found:
+        for (pid, c), v in x.items():
+            if solver.value(v):
+                assignments.append({"person": pid, "date": c.date, "start": c.start, "end": c.end})
+                assigned_people[pid] = assigned_people.get(pid, 0) + c.minutes
+    assignments.sort(key=lambda a: (a["date"], a["start"], a["person"]))
+
+    gaps = _merge_gaps(
+        [(d.date, seg, solver.value(g) if found else int(d.staff)) for d, seg, g in gap_vars]
+    )
+
+    business_minutes: dict[str, int] = {}
+    business_capacity: dict[str, int] = {}
+    for pid, bid in business_of.items():
+        if not bid:
+            continue
+        business_minutes[bid] = business_minutes.get(bid, 0) + assigned_people.get(pid, 0)
+        business_capacity[bid] = business_capacity.get(bid, 0) + capacity.get(pid, 0)
+
+    return {
+        "status": {
+            cp_model.OPTIMAL: "optimal",
+            cp_model.FEASIBLE: "feasible",
+        }.get(status, "failed"),
+        "seconds": round(time.monotonic() - began, 3),
+        "assignments": assignments,
+        "gaps": gaps,
+        "businesses": [
+            {
+                "id": bid,
+                "assignedMinutes": business_minutes.get(bid, 0),
+                "capacityMinutes": business_capacity.get(bid, 0),
+            }
+            for bid in sorted(set(business_minutes) | set(businesses) | set(business_capacity))
+        ],
+        "people": [
+            {"id": p["id"], "assignedMinutes": assigned_people.get(p["id"], 0), "capacityMinutes": capacity[p["id"]]}
+            for p in people
+        ],
+    }
+
+
+class _Progress(cp_model.CpSolverSolutionCallback):
+    """Notes when the draft last got better."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.last = time.monotonic()
+        self.found = False
+
+    def on_solution_callback(self) -> None:
+        self.last = time.monotonic()
+        self.found = True
+
+
+def _solve_until_settled(solver: cp_model.CpSolver, model: cp_model.CpModel, stall: float) -> int:
+    """Solves until optimal, the time limit, or `stall` seconds without a better draft. Proving
+    a roster is the very best can take far longer than finding it, and the admin is waiting."""
+    progress = _Progress()
+    done = threading.Event()
+
+    def watch() -> None:
+        while not done.wait(0.2):
+            if progress.found and time.monotonic() - progress.last > stall:
+                solver.stop_search()
+                return
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    if stall > 0:
+        watcher.start()
+    try:
+        return solver.solve(model, progress)
+    finally:
+        done.set()
+
+
+def _tiered(model: cp_model.CpModel, amount, target: int, tiers, name: str, bound: int | None = None):
+    """Splits `amount` into bands priced more steeply the further it is from target, so the
+    solver evens out shortfalls (convex cost) instead of loading them onto one business."""
+    parts = []
+    terms = []
+    done = 0
+    for i, (share, weight) in enumerate(tiers):
+        upto = int(round(target * share)) if share is not None else (bound if bound is not None else target)
+        cap = max(0, upto - done)
+        done = max(done, upto)
+        part = model.new_int_var(0, cap, f"{name}_{i}")
+        parts.append(part)
+        terms.append(weight * part)
+    model.add(sum(parts) == amount)
+    return terms
+
+
+def _merge_gaps(rows: list[tuple[str, tuple[int, int], int]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for date, (start, end), missing in sorted(rows, key=lambda r: (r[0], r[1][0])):
+        if missing <= 0:
+            continue
+        last = out[-1] if out else None
+        if last and last["date"] == date and last["end"] == start and last["missing"] == missing:
+            last["end"] = end
+        else:
+            out.append({"date": date, "start": start, "end": end, "missing": missing})
+    return out

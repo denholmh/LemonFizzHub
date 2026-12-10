@@ -68,6 +68,23 @@ entry becomes an adjustment.
 M1 is complete apart from changes from Claire's testing, including calendar sync, which was
 requested after the plan.
 
+### M2 progress
+
+Built and tested (engine unit tests including the 30/60/90 example, API tests against the real
+engine, and a browser check):
+
+- **Roster engine:** OR-Tools CP-SAT in its own container. Chooses shift times and people for one to
+  four weeks of a shop roster, within availability, other shifts, one shift a day, staffing levels and
+  the admin's shift lengths; fair shares per block with shortfalls and extra hours spread in
+  proportion; gaps reported and left as empty shifts.
+- **Generate draft** in the web roster builder: dates and shift lengths, what will be replaced and what
+  stays, then a summary above the week with coverage, gaps, and each business's share against what it
+  got, with the reason when it's off.
+
+Next in M2: personal rules and preferences (`roster_rules`), regenerating selected days, background
+runs with live progress, then the AI layer (rules in plain English, draft explanations, conversational
+changes).
+
 ### Effect of Claire's clarifications
 
 Compared with the scope before her email:

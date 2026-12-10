@@ -7,13 +7,14 @@ import {
   dateRangeQuerySchema,
   type FillResultDto,
   fillSchema,
+  generateSchema,
   type OpenShiftDto,
   type PublishResultDto,
   publishSchema,
+  type RosterRunDto,
   type ShiftDto,
   todayIn,
   updateShiftSchema,
-  weekdayOf,
 } from '@lemonfizz/shared';
 import { and, eq, gt, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -21,12 +22,13 @@ import { z } from 'zod';
 import { requireActor } from '../auth/plugin';
 import type { AppContext, RealtimeApi } from '../context';
 import { openingHourOverrides, openingHours, shiftAssignments, shifts, shops } from '../db/schema';
-import { badRequest, forbidden, parse } from '../lib/errors';
+import { badRequest, conflict, forbidden, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { canViewRoster, vendorRosterAccess } from './access';
 import { availabilityRoutes, fitFor, loadAvailability } from './availability';
 import { calendarRoutes } from './calendar';
-import { logChange, notifyUsers, rangeBounds, shiftInstants, tzOr } from './common';
+import { logChange, notifyUsers, openingOn, rangeBounds, shiftInstants, tzOr } from './common';
+import { generateDraft, listRuns } from './generate';
 import { hoursLookup, hoursRoutes } from './hours';
 import { locationRoutes } from './locations';
 import { loadRoster, settingsRoutes } from './settings';
@@ -279,6 +281,41 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   });
 
   /**
+   * Drafts the roster for a date range with the rostering engine. Replaces unlocked drafts,
+   * keeps published and locked shifts, publishes nothing. One run per roster at a time.
+   */
+  app.post(
+    '/rosters/:id/generate',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req, reply): Promise<RosterRunDto> => {
+      const actor = requireActor(req);
+      const { id } = parse(idParams, req.params);
+      const input = parse(generateSchema, req.body);
+      const roster = await loadRoster(ctx.db, id);
+      if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+      const key = `lf-generate:${roster.id}`;
+      if (!(await ctx.redis.set(key, actor.id, 'EX', 180, 'NX'))) {
+        throw conflict('A draft is already being made for this roster. Please wait for it to finish.');
+      }
+      try {
+        const run = await generateDraft(ctx, actor, roster, input);
+        return reply.code(201).send(run);
+      } finally {
+        await ctx.redis.del(key);
+      }
+    },
+  );
+
+  /** Recent automatic drafts for a roster, newest first. */
+  app.get('/rosters/:id/runs', async (req): Promise<RosterRunDto[]> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const roster = await loadRoster(ctx.db, id);
+    if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+    return listRuns(ctx, roster.id);
+  });
+
+  /**
    * Creates empty draft shifts from the shop's opening hours (one per staff member) for each
    * date in the range that has no shifts yet. A quick start for a manual roster.
    */
@@ -321,15 +358,7 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
         skippedDates.push(date);
         continue;
       }
-      const o = overrides.find((x) => x.date === date);
-      const w = weekly.find((x) => x.weekday === weekdayOf(date));
-      const day = o
-        ? o.closed
-          ? null
-          : { opensAt: o.opensAt ?? '', closesAt: o.closesAt ?? '', staff: o.staff ?? w?.staff ?? 1 }
-        : w
-          ? { opensAt: w.opensAt, closesAt: w.closesAt, staff: w.staff }
-          : null;
+      const day = openingOn(weekly, overrides, date);
       if (!day) continue;
       const { startsAt, endsAt } = shiftInstants(date, day.opensAt, day.closesAt, tz);
       for (let i = 0; i < day.staff; i++) {

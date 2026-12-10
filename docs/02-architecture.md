@@ -13,7 +13,7 @@ flowchart LR
     WEB[web<br/>nginx, static build]
     API[api<br/>Fastify REST + Socket.IO]
     WK[worker<br/>BullMQ jobs]
-    RE[roster-engine<br/>Python + OR-Tools<br/><i>planned</i>]
+    RE[roster-engine<br/>Python + OR-Tools]
     PG[(Postgres 16)]
     R[(Redis 7)]
   end
@@ -30,7 +30,7 @@ flowchart LR
   API -- jobs --> R
   WK -- realtime events via Redis --> API
   WK --> EXPO & SMTP
-  WK --> RE
+  API -- drafts --> RE
   API --> CLAUDE
 ```
 
@@ -51,8 +51,10 @@ apps/
 packages/
   shared/     Types, Zod schemas, permission catalogue, domain constants (used by all three)
   client/     Typed API client and realtime client (used by web and mobile)
+services/
+  roster-engine/  Python + OR-Tools rostering solver (Docker image)
 infra/
-  dev/        Postgres, Redis and Mailpit for local development
+  dev/        Postgres, Redis, Mailpit and the roster engine for local development
   flywp/      Production compose stack, deploy.sh, backup.sh, .env.example
 docs/         This documentation
 .github/      CI, release (GHCR + SSH deploy) and EAS build workflows
@@ -143,12 +145,14 @@ the web app. Sign-in links open the app directly through iOS universal links and
 whose verification files the web container publishes. Release steps are in
 [mobile release](07-mobile-release.md).
 
-## Rostering engine (planned)
+## Rostering engine
 
-A separate Python container running Google OR-Tools CP-SAT, called by the worker with a self-contained
-problem (shifts, people, availability, rules, targets) and returning a draft plus diagnostics. Python
-is used because OR-Tools' Python interface is its best-supported one; the container has no database
-access and no secrets. Design: [rostering and AI](04-rostering-and-ai.md).
+A separate Python container (`services/roster-engine`) running Google OR-Tools CP-SAT behind a small
+JSON HTTP server. The API sends it a self-contained problem (open days, people, availability, the
+shifts they already have, each business's share of the hours) and gets back a draft plus diagnostics,
+which it writes as draft shifts. Python is used because OR-Tools' Python interface is its
+best-supported one; the container has no database access, no secrets and no published port. Design:
+[rostering and AI](04-rostering-and-ai.md).
 
 ## AI and the future Fizz assistant
 

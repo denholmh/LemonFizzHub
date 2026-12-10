@@ -22,7 +22,9 @@ docs/           Planning and operations documentation
 
 ## Run it locally
 
-Needs Node 24 (`.nvmrc`), pnpm 10 (`corepack enable`) and Docker.
+Needs Node 24 (`.nvmrc`), pnpm 10 (`corepack enable`) and Docker. The roster engine is Python:
+`pnpm services:up` runs it in Docker, or install it with
+`pip install -r services/roster-engine/requirements.txt` to run its tests and the API's.
 
 ```bash
 pnpm install
@@ -55,6 +57,8 @@ pnpm dev
 | `pnpm lint`        | Biome lint and format check                                         |
 | `pnpm typecheck`   | Type-check every package                                            |
 | `pnpm test`        | API tests against real Postgres and Redis (from `pnpm services:up`) |
+| `pnpm test:engine` | Roster engine tests (Python, needs OR-Tools)                        |
+| `pnpm dev:engine`  | Run the roster engine without Docker                                |
 | `pnpm build`       | Build the API and web app                                           |
 | `pnpm db:generate` | Create a migration after changing `apps/api/src/db/schema.ts`       |
 | `pnpm format`      | Apply Biome formatting                                              |

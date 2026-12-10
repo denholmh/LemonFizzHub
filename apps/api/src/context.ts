@@ -7,6 +7,7 @@ import type { Config } from './config';
 import { createDb, type Db } from './db/client';
 import { createMailer, type Mailer } from './mail/mailer';
 import { createNotifyQueue, type NotifyQueue } from './notifications/queue';
+import { httpEngine, type RosterEngine } from './rostering/engine';
 
 export type EmitArgs<E extends keyof ServerToClientEvents> = Parameters<ServerToClientEvents[E]>;
 
@@ -29,11 +30,14 @@ export interface AppContext {
   notifyQueue: NotifyQueue;
   mailer: Mailer;
   tokens: AccessTokens;
+  /** Drafts rosters (services/roster-engine). */
+  engine: RosterEngine;
   log: FastifyBaseLogger;
 }
 
 export interface ContextOverrides {
   mailer?: Mailer;
+  engine?: RosterEngine;
 }
 
 export function createContext(
@@ -51,6 +55,7 @@ export function createContext(
     notifyQueue: createNotifyQueue(config.REDIS_URL),
     mailer: overrides.mailer ?? createMailer(config, log),
     tokens: new AccessTokens(config.JWT_SECRET, config.ACCESS_TOKEN_TTL_MINUTES),
+    engine: overrides.engine ?? httpEngine(config.ENGINE_URL),
     log,
   };
 }

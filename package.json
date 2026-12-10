@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "turbo run dev --filter=@lemonfizz/api --filter=@lemonfizz/web",
     "dev:mobile": "pnpm --filter @lemonfizz/mobile start",
+    "dev:engine": "cd services/roster-engine && python3 -m engine.server",
+    "test:engine": "cd services/roster-engine && python3 -m unittest discover -s tests -t .",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

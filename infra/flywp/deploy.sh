@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 if [ $# -ge 1 ]; then export IMAGE_TAG="$1"; fi
 
 echo "deploy: pulling images (tag ${IMAGE_TAG:-from .env})"
-docker compose pull migrate api worker web
+docker compose pull migrate api worker engine web
 docker compose up -d --remove-orphans --wait --wait-timeout 180
 docker compose ps
 docker image prune -f >/dev/null

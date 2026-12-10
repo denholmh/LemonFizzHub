@@ -1,4 +1,5 @@
-# Local development services: Postgres, Redis and Mailpit (catches outgoing email).
+# Local development services: Postgres, Redis, Mailpit (catches outgoing email) and the
+# roster engine (http://localhost:8000; the API's default ENGINE_URL).
 #   pnpm services:up      start
 #   pnpm services:down    stop (data is kept in named volumes)
 # Mailpit's inbox is at http://localhost:8025 when the API runs with
@@ -34,6 +35,10 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports: ["1025:1025", "8025:8025"]
+
+  engine:
+    build: ../../services/roster-engine
+    ports: ["8000:8000"]
 
 volumes:
   postgres:

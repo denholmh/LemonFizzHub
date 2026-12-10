@@ -10,7 +10,17 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "env": ["DATABASE_URL", "REDIS_URL", "TEST_DATABASE_URL", "TEST_ADMIN_DATABASE_URL", "TEST_REDIS_URL"]
+      "env": [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "TEST_DATABASE_URL",
+        "TEST_ADMIN_DATABASE_URL",
+        "TEST_REDIS_URL",
+        "CI",
+        "ENGINE_PYTHON",
+        "TEST_ENGINE_URL"
+      ],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/services/roster-engine/**"]
     },
     "dev": {
       "cache": false,

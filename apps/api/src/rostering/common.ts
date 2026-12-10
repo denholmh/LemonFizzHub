@@ -4,6 +4,7 @@ import {
   hasPermission,
   type NotificationType,
   type Permission,
+  weekdayOf,
   zonedToUtc,
 } from '@lemonfizz/shared';
 import { eq, ne } from 'drizzle-orm';
@@ -34,6 +35,33 @@ export const availabilityConflict = (message: string, details?: unknown) =>
   new HttpError(409, 'availability_conflict', message, details);
 
 export const tzOr = (timezone: string | null | undefined) => timezone ?? DEFAULT_TIMEZONE;
+
+export interface OpeningDay {
+  opensAt: string;
+  closesAt: string;
+  staff: number;
+}
+
+/** A shop's hours on a date: a one-off override if there is one, else its usual week. Null when closed. */
+export function openingOn(
+  weekly: { weekday: number; opensAt: string; closesAt: string; staff: number }[],
+  overrides: {
+    date: string;
+    closed: boolean;
+    opensAt: string | null;
+    closesAt: string | null;
+    staff: number | null;
+  }[],
+  date: string,
+): OpeningDay | null {
+  const o = overrides.find((x) => x.date === date);
+  const w = weekly.find((x) => x.weekday === weekdayOf(date));
+  if (o) {
+    if (o.closed || !o.opensAt || !o.closesAt) return null;
+    return { opensAt: o.opensAt, closesAt: o.closesAt, staff: o.staff ?? w?.staff ?? 1 };
+  }
+  return w ? { opensAt: w.opensAt, closesAt: w.closesAt, staff: w.staff } : null;
+}
 
 /** UTC instants for a local date and start/end times. */
 export function shiftInstants(date: string, start: string, end: string, timezone: string) {

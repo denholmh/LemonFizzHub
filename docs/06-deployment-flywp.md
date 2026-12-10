@@ -20,8 +20,9 @@ FlyWP references: [custom Docker container with SSL](https://flywp.com/docs/serv
 
 ## Server size
 
-Start with 2 vCPU, 4 GB RAM and 40 GB disk. That holds the whole stack, including the planned rostering
-engine, with room to spare at LFC's size.
+Start with 2 vCPU, 4 GB RAM and 40 GB disk. That holds the whole stack, including the rostering
+engine, with room to spare at LFC's size. A draft uses every core for up to half a minute; the engine
+works on one at a time (`ENGINE_CONCURRENT_SOLVES`).
 
 ## First deployment
 
@@ -29,7 +30,7 @@ engine, with room to spare at LFC's size.
    `api.hub.<domain>` at the server, and wait until they resolve. Certificates are issued on first
    start and need DNS to be correct.
 2. **Images.** Push to `main` (or run the _Release_ workflow by hand). It publishes
-   `ghcr.io/<owner>/<repo>/api` and `/web`, tagged with the commit SHA and `latest`.
+   `ghcr.io/<owner>/<repo>/api`, `/web` and `/engine`, tagged with the commit SHA and `latest`.
 3. **Folder on the server.** SSH in and create a folder for the stack, then copy the four files from
    `infra/flywp/` into it:
 
@@ -82,11 +83,10 @@ engine, with room to spare at LFC's size.
 
 FlyWP can create the stack from GitHub instead of steps 3–7; the stack is the same.
 
-- **Repository and branch:** the branch that holds the release (today `claude/practical-turing-uljrno`;
-  once a `main` branch exists, `main`).
+- **Repository and branch:** `main`, which the _Release_ workflow builds from.
 - **Compose file path:** `infra/flywp/docker-compose.yml` (there is none at the repository root).
 - **Images first:** the compose file pulls ready-made images, so run the _Release_ workflow (step 2)
-  before the first deploy. If the server can't pull them, make the two packages public or log the
+  before the first deploy. If the server can't pull them, make the three packages public or log the
   server in to `ghcr.io` (step 5).
 - **Environment:** the values from `.env.example`: `WEB_HOST`, `API_HOST`, `PROXY_NETWORK`,
   `POSTGRES_PASSWORD`, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM`, `OWNER_EMAIL` and `OWNER_NAME`, plus the

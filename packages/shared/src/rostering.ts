@@ -249,6 +249,87 @@ export interface FillResultDto {
   skippedDates: string[];
 }
 
+// ─── Automatic rostering ─────────────────────────────────────────────────────
+
+/** Why a business's share of a generated draft is what it is. */
+export const RUN_FLAGS = ['low_demand', 'limited_availability', 'coverage_tradeoff', 'no_target'] as const;
+export type RunFlag = (typeof RUN_FLAGS)[number];
+
+export const RUN_FLAG_LABELS: Record<RunFlag, string> = {
+  low_demand: 'Low demand',
+  limited_availability: 'Limited availability',
+  coverage_tradeoff: 'Coverage trade-off',
+  no_target: 'No required hours',
+};
+
+export const RUN_FLAG_HINTS: Record<RunFlag, string> = {
+  low_demand:
+    "Fewer hours are needed than everyone's obligations add up to, so everyone gets proportionally less.",
+  limited_availability: 'Its people offered fewer workable hours than its share.',
+  coverage_tradeoff:
+    "Its people could have done more, but covering the roster needed the hours elsewhere, or its share didn't divide into whole shifts.",
+  no_target: 'No required hours are set for this block, so it was only used to cover what nobody else could.',
+};
+
+export interface RunBusinessDto {
+  business: NamedRef;
+  /** Required hours for the block the dates fall in; null if none are set. */
+  requiredMinutes: number | null;
+  /** Its fair share of the block once the demand ratio is applied. */
+  blockTargetMinutes: number | null;
+  /** Credited in the block before this draft: worked, published and kept shifts. */
+  priorMinutes: number;
+  /** Its share for these dates. */
+  targetMinutes: number;
+  assignedMinutes: number;
+  /** The most it could have had, given its people's availability and other shifts. */
+  capacityMinutes: number;
+  flags: RunFlag[];
+}
+
+/** Time nobody could cover. */
+export interface RunGapDto {
+  date: string;
+  start: string;
+  end: string;
+  missing: number;
+}
+
+/** optimal: the best possible draft. feasible: the best found in the time allowed. */
+export type RunStatus = 'optimal' | 'feasible';
+
+/** A draft made by the rostering engine, with how it went. */
+export interface RosterRunDto {
+  id: string;
+  rosterId: string;
+  from: string;
+  to: string;
+  status: RunStatus;
+  seconds: number;
+  minShiftMinutes: number;
+  maxShiftMinutes: number;
+  /** Draft shifts made with someone on them. */
+  filled: number;
+  /** Empty draft shifts made where nobody could work. */
+  empty: number;
+  /** Unlocked drafts replaced. */
+  replaced: number;
+  /** Published and locked shifts left as they were. */
+  kept: number;
+  /** Staffed minutes the opening hours need, and how many are covered now. */
+  neededMinutes: number;
+  coveredMinutes: number;
+  /**
+   * Hours the block needs ÷ hours businesses are required to do. Below 1, every share is that
+   * much less than the requirement; above 1, every share includes that much extra.
+   */
+  demandRatio: number | null;
+  gaps: RunGapDto[];
+  businesses: RunBusinessDto[];
+  createdBy: UserRef | null;
+  createdAt: string;
+}
+
 // ─── Request schemas ─────────────────────────────────────────────────────────
 
 const dateSchema = z.string().regex(DATE_RE, 'Use a date like 2026-12-14');
@@ -430,6 +511,28 @@ export const updateShiftSchema = z
 export type UpdateShiftRequest = z.input<typeof updateShiftSchema>;
 
 export const publishSchema = dateRangeQuerySchema;
+
+/** Longest range the engine drafts in one go. */
+export const GENERATE_MAX_DAYS = 28;
+
+export const generateSchema = z
+  .object({
+    from: dateSchema,
+    to: dateSchema,
+    minShiftMinutes: z.number().int().min(60).max(720).default(180),
+    maxShiftMinutes: z.number().int().min(60).max(720).default(270),
+  })
+  .refine((r) => r.to >= r.from, { message: 'The end date must be on or after the start date' })
+  .refine((r) => daysBetween(r.from, r.to) < GENERATE_MAX_DAYS, {
+    message: `Draft up to ${GENERATE_MAX_DAYS / 7} weeks at a time`,
+  })
+  .refine((r) => r.minShiftMinutes <= r.maxShiftMinutes, {
+    message: 'The shortest shift must be no longer than the longest',
+  })
+  .refine((r) => r.minShiftMinutes % 30 === 0 && r.maxShiftMinutes % 30 === 0, {
+    message: 'Shift lengths go in half hours',
+  });
+export type GenerateRequest = z.input<typeof generateSchema>;
 export const fillSchema = dateRangeQuerySchema;
 
 export const acknowledgeSchema = z.object({ shiftIds: z.array(z.uuid()).min(1).max(200) });

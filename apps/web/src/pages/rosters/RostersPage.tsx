@@ -12,6 +12,7 @@ import {
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CalendarPlus,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
@@ -41,6 +42,7 @@ import {
   weekEnd,
 } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
+import { GenerateDialog, RunPanel } from './GenerateDraft';
 import { HoursTab } from './HoursTab';
 import { RosterDialog } from './RosterDialog';
 import { SettingsTab } from './SettingsTab';
@@ -198,6 +200,15 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
   const [editing, setEditing] = useState<{ shift: ShiftDto | null; date: string } | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [busy, setBusy] = useState<'fill' | 'publish' | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [hiddenRuns, setHiddenRuns] = useState<string[]>([]);
+  const canGenerate = roster.canManage && roster.kind === 'shop' && !!roster.shop;
+  const runs = useQuery({
+    queryKey: rosterKeys.runs(roster.id),
+    queryFn: () => api.rosters.runs(roster.id),
+    enabled: canGenerate,
+  });
+  const run = runs.data?.find((r) => r.from <= weekEnd(week) && r.to >= week && !hiddenRuns.includes(r.id));
 
   const list = shifts.data ?? [];
   const grouped = useMemo(() => byDate(list), [list]);
@@ -265,8 +276,17 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
         </div>
         {roster.canManage ? (
           <div className="row wrap">
+            {canGenerate ? (
+              <Button
+                icon={<Sparkles />}
+                onClick={() => setGenerating(true)}
+                disabled={weekEnd(week) < today()}
+              >
+                Generate draft
+              </Button>
+            ) : null}
             {roster.shop ? (
-              <Button icon={<Sparkles />} busy={busy === 'fill'} onClick={() => void fill()}>
+              <Button icon={<CalendarPlus />} busy={busy === 'fill'} onClick={() => void fill()}>
                 Fill from opening hours
               </Button>
             ) : null}
@@ -303,6 +323,8 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
         ) : null}
       </div>
 
+      {run ? <RunPanel run={run} onDismiss={() => setHiddenRuns([...hiddenRuns, run.id])} /> : null}
+
       {shifts.isPending ? (
         <Spinner />
       ) : shifts.isError ? (
@@ -324,6 +346,20 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
           ))}
         </div>
       )}
+
+      {canGenerate ? (
+        <GenerateDialog
+          roster={roster}
+          week={week}
+          weekShifts={list}
+          open={generating}
+          onClose={() => setGenerating(false)}
+          onDone={(r) => {
+            setGenerating(false);
+            setHiddenRuns(hiddenRuns.filter((id) => id !== r.id));
+          }}
+        />
+      ) : null}
 
       <ShiftDialog
         roster={roster}

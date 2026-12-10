@@ -1,4 +1,4 @@
-# Builds the API and web images on every push to main, publishes them to GitHub Container
+# Builds the API, web and roster engine images on every push to main, publishes them to GitHub Container
 # Registry, then (once the server is configured) deploys them to the FlyWP server over SSH.
 #
 # Deployment settings (Settings > Secrets and variables > Actions, "production" environment):
@@ -31,7 +31,10 @@ jobs:
       packages: write
     strategy:
       matrix:
-        app: [api, web]
+        include:
+          - { app: api, context: ., file: apps/api/Dockerfile }
+          - { app: web, context: ., file: apps/web/Dockerfile }
+          - { app: engine, context: services/roster-engine, file: services/roster-engine/Dockerfile }
     steps:
       - uses: actions/checkout@v5
       - name: Image name (GHCR needs lowercase)
@@ -45,8 +48,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
-          context: .
-          file: apps/${{ matrix.app }}/Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           push: true
           tags: |
             ${{ steps.image.outputs.name }}:${{ github.sha }}

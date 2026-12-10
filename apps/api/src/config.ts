@@ -37,6 +37,9 @@ const envSchema = z.object({
   /** Optional: enables Expo "enhanced push security". */
   EXPO_ACCESS_TOKEN: z.string().optional(),
 
+  /** The roster engine (services/roster-engine) on the private network. */
+  ENGINE_URL: z.url().default('http://localhost:8000'),
+
   /** Bootstrap the first owner account on migrate (idempotent). */
   OWNER_EMAIL: z.string().optional(),
   OWNER_NAME: z.string().default('Owner'),

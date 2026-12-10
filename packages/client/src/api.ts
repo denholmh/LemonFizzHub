@@ -28,6 +28,7 @@ import type {
   DevicePlatform,
   DirectoryBusinessDto,
   FillResultDto,
+  GenerateRequest,
   GroupDto,
   GroupRequest,
   HoursReportDto,
@@ -48,6 +49,7 @@ import type {
   RosterAccessRequest,
   RosterDto,
   RosterRequest,
+  RosterRunDto,
   ShiftDto,
   ShopSummary,
   UpdateBusinessRequest,
@@ -285,6 +287,10 @@ export function createApiClient(options: ApiClientOptions) {
         request<PublishResultDto>('POST', `/rosters/${id}/publish`, { from, to }),
       fill: (id: string, from: string, to: string) =>
         request<FillResultDto>('POST', `/rosters/${id}/fill`, { from, to }),
+      /** Drafts the dates with the rostering engine, replacing unlocked drafts. */
+      generate: (id: string, body: GenerateRequest) =>
+        request<RosterRunDto>('POST', `/rosters/${id}/generate`, body),
+      runs: (id: string) => request<RosterRunDto[]>('GET', `/rosters/${id}/runs`),
     },
 
     shifts: {

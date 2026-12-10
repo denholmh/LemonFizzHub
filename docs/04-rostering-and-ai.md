@@ -22,6 +22,34 @@ flowchart LR
   UI --> P[Publish → notify vendors]
 ```
 
+## Built so far
+
+The solver and the review of its drafts are working (`services/roster-engine`, _Generate draft_ in
+the web roster builder):
+
+- **Drafts a shop roster for one to four weeks.** Shift times are chosen inside opening hours on the
+  half hour, between the admin's shortest and longest lengths (3 to 4.5 hours by default; a day shorter
+  than the shortest shift is one shift). Staffing levels and date overrides are followed.
+- **Hard rules:** availability (weekly and dates), no overlap with shifts on any roster, one shift a
+  person a day (counting shifts elsewhere), never more people on than the staffing level, and only
+  people who can see the roster (businesses trading at the shop, plus groups and businesses given
+  access). Published shifts and locked drafts stay; other drafts in the range are replaced.
+- **Fairness:** shares per block as below, less what each business already has, spread over the
+  block's unrostered days and scaled to what the chosen dates need. Shortfalls and extra hours are
+  priced more steeply the further a business is from its share, so they spread in proportion. People
+  with no required hours only cover what nobody else can.
+- **Gaps** nobody can cover are left as empty draft shifts, so they show on the roster to fill by
+  hand or open for claiming.
+- **Review:** a summary of each draft (coverage, gaps, each business's share, hours drafted, block
+  figures, and reasons: low demand, limited availability, coverage trade-off, no required hours) is
+  kept in `roster_runs` and shown above the week. The admin edits, locks and publishes as usual.
+- **Time:** a request waits for the draft, usually 4 to 10 seconds a week. The solver stops at a time
+  limit (5 seconds plus one per day, at most 30) or once its best draft hasn't improved for 3 seconds.
+
+Not built yet: `roster_rules` (personal restrictions and preferences), background runs with live
+progress, regenerating selected days without touching the rest of the week, stability between runs,
+and the AI layer.
+
 ## Answers to the meeting-notes questions
 
 - **Is an intelligent scheduling engine feasible within budget? Can existing tools be used?** Yes.
@@ -72,9 +100,14 @@ is logged):
 For each shop and block, the engine computes the **demand ratio**:
 
 ```
-ratio = min(1, hours needed to cover the roster / total contractual hours offered)
+ratio = hours needed to cover the roster / total contractual hours offered
 target(business) = ratio × required hours(business)
 ```
+
+The plan capped the ratio at 1. As built it isn't capped: when a block needs more hours than
+businesses are required to do, someone still has to cover them, and sharing the extra in the same
+proportion is the fair default. The draft summary says so, and suggests adding required hours or
+leaving shifts open to claim if that's too much.
 
 It then minimises each business's deviation from its target, both in total and in the worst case
 (so nobody lands far from the rest), separately by shop and block.
@@ -135,8 +168,19 @@ const client = new Anthropic(); // ANTHROPIC_API_KEY from the environment
 const response = await client.messages.parse({
   model: 'claude-opus-5-5',
   max_tokens: 16000,
-  system: [{ type: 'text', text: RULES_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-  messages: [{ role: 'user', content: `People: ${pseudonymousRefs}\n\nRule: ${adminText}` }],
+  system: [
+    {
+      type: 'text',
+      text: RULES_SYSTEM_PROMPT,
+      cache_control: { type: 'ephemeral' },
+    },
+  ],
+  messages: [
+    {
+      role: 'user',
+      content: `People: ${pseudonymousRefs}\n\nRule: ${adminText}`,
+    },
+  ],
   output_config: { effort: 'medium', format: zodOutputFormat(RuleDraftSchema) },
 });
 if (response.stop_reason === 'refusal' || !response.parsed_output) {

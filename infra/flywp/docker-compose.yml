@@ -5,6 +5,7 @@
 #   web      hub.example.com       static web app (nginx, port 8080)
 #   api      api.hub.example.com   REST API + Socket.IO realtime gateway (port 4000)
 #   worker   (internal)            push notifications, email and scheduled jobs
+#   engine   (internal)            roster engine: drafts rosters (Python + OR-Tools)
 #   migrate  (one-shot)            applies database migrations before api/worker start
 #   postgres, redis                internal only, never joined to the proxy network
 #
@@ -33,6 +34,7 @@ x-api-env: &api-env
   OWNER_EMAIL: ${OWNER_EMAIL:-}
   OWNER_NAME: ${OWNER_NAME:-Owner}
   TRUST_PROXY: "true"
+  ENGINE_URL: http://engine:8000
 
 x-api-image: &api-image ${API_IMAGE:-ghcr.io/denholmh/lemonfizzhub/api}:${IMAGE_TAG:-latest}
 
@@ -71,6 +73,16 @@ services:
       redis: { condition: service_healthy }
     healthcheck: { disable: true }
     init: true
+    restart: unless-stopped
+    logging: *logging
+
+  engine:
+    image: ${ENGINE_IMAGE:-ghcr.io/denholmh/lemonfizzhub/engine}:${IMAGE_TAG:-latest}
+    environment:
+      LOG_LEVEL: ${ENGINE_LOG_LEVEL:-INFO}
+      # One draft at a time leaves CPU for the API on a small server; it uses every core.
+      ENGINE_CONCURRENT_SOLVES: ${ENGINE_CONCURRENT_SOLVES:-1}
+    # Private network only: no proxy, no published port, no database, no secrets.
     restart: unless-stopped
     logging: *logging
 

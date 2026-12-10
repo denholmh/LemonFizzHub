@@ -1898,3 +1898,38 @@ fieldset.field legend {
   border-top: 1px dashed var(--border-strong);
   padding-top: 0.75rem;
 }
+
+/* ─── Automatic drafts ─────────────────────────────────────────────────────── */
+
+.inline-icon {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}
+
+.plain-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.run-panel {
+  border: 1px solid var(--lemon);
+}
+
+.run-panel details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.run-panel .table th[scope="row"] {
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.run-panel .plain-list li + li {
+  margin-top: 0.25rem;
+}

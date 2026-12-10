@@ -499,6 +499,26 @@ export const rosterChanges = pgTable(
   ],
 );
 
+/**
+ * A draft made by the rostering engine: the dates, the options and a summary of how it went
+ * (coverage, gaps, each business's hours against its share and why). Kept for review.
+ */
+export const rosterRuns = pgTable(
+  'roster_runs',
+  {
+    id: uuid().primaryKey(),
+    rosterId: uuid()
+      .notNull()
+      .references(() => rosters.id, { onDelete: 'cascade' }),
+    from: day().notNull(),
+    to: day().notNull(),
+    summary: jsonb().$type<Record<string, unknown>>().notNull(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('roster_runs_roster_idx').on(t.rosterId, t.createdAt)],
+);
+
 // ─── Availability ────────────────────────────────────────────────────────────
 
 /**

@@ -31,3 +31,8 @@ DerivedData/
 
 # Local Redis snapshots
 dump.rdb
+
+# Python (roster engine)
+__pycache__/
+*.pyc
+.venv/
