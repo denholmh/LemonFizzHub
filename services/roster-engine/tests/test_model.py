@@ -25,7 +25,7 @@ def problem(days, people, businesses=(), **options):
         "people": people,
         "businesses": list(businesses),
         "timeLimitSeconds": 5,
-        "workers": 4,
+        "workers": 8,
         **options,
     }
 

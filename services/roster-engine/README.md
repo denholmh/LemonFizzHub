@@ -32,9 +32,9 @@ a virtualenv's.
 
 ## Settings
 
-| Variable                   | Default       | Does                                  |
-| -------------------------- | ------------- | ------------------------------------- |
-| `PORT`, `HOST`             | 8000, 0.0.0.0 | Where it listens                      |
-| `ENGINE_CONCURRENT_SOLVES` | 2             | Drafts worked on at once; others wait |
-| `ENGINE_WORKERS`           | CPU count     | Solver threads per draft              |
-| `LOG_LEVEL`                | INFO          | Python logging level                  |
+| Variable                   | Default                       | Does                                                                    |
+| -------------------------- | ----------------------------- | ----------------------------------------------------------------------- |
+| `PORT`, `HOST`             | 8000, 0.0.0.0                 | Where it listens                                                        |
+| `ENGINE_CONCURRENT_SOLVES` | 2                             | Drafts worked on at once; others wait                                   |
+| `ENGINE_WORKERS`           | 8, or the CPU count if higher | Solver strategies run side by side; fewer than 8 gives less even shares |
+| `LOG_LEVEL`                | INFO                          | Python logging level                                                    |

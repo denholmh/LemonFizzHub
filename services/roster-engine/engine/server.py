@@ -23,7 +23,9 @@ from .model import solve
 MAX_BODY = 8 * 1024 * 1024
 MAX_SECONDS = 120
 CONCURRENT = int(os.environ.get("ENGINE_CONCURRENT_SOLVES", "2"))
-WORKERS = int(os.environ.get("ENGINE_WORKERS", str(os.cpu_count() or 4)))
+# CP-SAT runs a portfolio of different strategies, one per worker, and fairness needs several
+# of them: on a 2-core server, 8 workers still find the fairest draft in seconds where 2 don't.
+WORKERS = int(os.environ.get("ENGINE_WORKERS", str(max(8, os.cpu_count() or 1))))
 
 log = logging.getLogger("roster-engine")
 slots = threading.BoundedSemaphore(CONCURRENT)
