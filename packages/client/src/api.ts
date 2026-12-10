@@ -37,6 +37,7 @@ import type {
   CreateShiftRequest,
   CreateShopRequest,
   CreditRequest,
+  DashboardDto,
   DevicePlatform,
   DirectoryBusinessDto,
   FeaturesDto,
@@ -512,6 +513,9 @@ export function createApiClient(options: ApiClientOptions) {
       answer: (responseId: string, answers: Record<string, unknown>) =>
         request<MyFormDto>('PUT', `/forms/responses/${responseId}`, { answers }),
     },
+
+    /** What needs an admin's attention across their shops. */
+    dashboard: () => request<DashboardDto>('GET', '/dashboard'),
 
     tasks: {
       list: () => request<TaskDto[]>('GET', '/tasks'),

@@ -161,7 +161,13 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   announcements to confirm. Each opens the right screen. Built from what the apps already load, by one
   shared function, so both show the same list.
 
-Next in M4: the admin dashboard and a spreadsheet import from Connecteam.
+- **Admin dashboard:** the Today page shows admins what needs attention at the shops they look after:
+  cover requests open (and those past their deadline), published shifts in the next week not yet
+  confirmed, shifts in the next fortnight with nobody on them, businesses short on hours this block,
+  forms waiting for answers and tasks not finished. Each panel appears only when there is something in
+  it and only to admins who can act on it, and links to where it's dealt with.
+
+Next in M4: a spreadsheet import from Connecteam.
 
 ### Effect of Claire's clarifications
 

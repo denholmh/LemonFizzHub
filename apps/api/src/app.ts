@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
+import { dashboardRoutes } from './admin/dashboard';
 import { adminRoutes } from './admin/routes';
 import { aiRoutes } from './ai/routes';
 import { announcementRoutes } from './announcements/routes';
@@ -91,6 +92,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   notificationRoutes(app, ctx, options.push);
   adminRoutes(app, ctx, realtime);
   auditRoutes(app, ctx);
+  dashboardRoutes(app, ctx);
   businessRoutes(app, ctx, realtime);
   rosteringRoutes(app, ctx, realtime);
   aiRoutes(app, ctx);

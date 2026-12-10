@@ -2460,3 +2460,50 @@ a.link-card:hover {
   width: 1.1rem;
   height: 1.1rem;
 }
+
+/* Needs attention (admin Today) */
+.attention-grid {
+  --min: 20rem;
+  margin-bottom: 1.25rem;
+  align-items: start;
+}
+a.attention {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: inherit;
+  text-decoration: none;
+}
+a.attention > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+.attention-figure {
+  display: grid;
+  place-items: center;
+  min-width: 3rem;
+  height: 3rem;
+  padding: 0 0.5rem;
+  border-radius: var(--radius);
+  background: var(--lemon-soft);
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+.attention-figure.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.attention-list h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+.attention-list .list-row {
+  color: inherit;
+  text-decoration: none;
+}
+.attention-clear {
+  margin-bottom: 1.25rem;
+}
+.danger-text {
+  color: var(--danger);
+}

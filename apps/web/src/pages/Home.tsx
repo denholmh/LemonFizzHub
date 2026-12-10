@@ -1,4 +1,11 @@
-import { buildTodo, dayLabel, messagePreview, type TodoKind, timeRangeLabel } from '@lemonfizz/shared';
+import {
+  buildTodo,
+  dayLabel,
+  hoursLabel,
+  messagePreview,
+  type TodoKind,
+  timeRangeLabel,
+} from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
@@ -113,6 +120,7 @@ export function HomePage() {
       </div>
 
       <ThingsToDo />
+      {me.isAdmin ? <NeedsAttention /> : null}
 
       <div className="dashboard">
         <div className="stack">
@@ -407,6 +415,171 @@ function ThingsToDo() {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Admins: what needs attention across their shops. Each panel only shows when there's something in it. */
+function NeedsAttention() {
+  const d = useQuery({ queryKey: ['dashboard'], queryFn: api.dashboard, refetchInterval: 60_000 });
+  if (!d.data) return null;
+  const { cover, unfilled, unconfirmed, hoursShort, forms, tasks } = d.data;
+  const panels: ReactNode[] = [];
+
+  if (cover?.open) {
+    panels.push(
+      <Link key="cover" to="/cover" className="card card-link attention">
+        <span className={cover.overdue ? 'attention-figure danger' : 'attention-figure'}>{cover.open}</span>
+        <span>
+          <strong>{cover.open === 1 ? 'Cover request open' : 'Cover requests open'}</strong>
+          <span className="small muted">
+            {cover.overdue
+              ? `${cover.overdue} past the deadline, waiting on Lemon Fizz`
+              : 'Being answered by vendors'}
+          </span>
+        </span>
+      </Link>,
+    );
+  }
+  if (unconfirmed?.shifts) {
+    panels.push(
+      <Link key="unconfirmed" to="/rosters" className="card card-link attention">
+        <span className="attention-figure">{unconfirmed.shifts}</span>
+        <span>
+          <strong>{unconfirmed.shifts === 1 ? 'Shift not confirmed' : 'Shifts not confirmed'}</strong>
+          <span className="small muted">In the next week, by {plural(unconfirmed.people, 'person')}</span>
+        </span>
+      </Link>,
+    );
+  }
+  if (unfilled?.count) {
+    panels.push(
+      <section key="unfilled" className="card attention-list" aria-labelledby="unfilled-heading">
+        <div className="card-header">
+          <h3 id="unfilled-heading">
+            {plural(unfilled.count, 'shift')} with nobody on {unfilled.count === 1 ? 'it' : 'them'}
+          </h3>
+          <Link to="/rosters" className="small">
+            Rosters
+          </Link>
+        </div>
+        <ul className="list">
+          {unfilled.shifts.map((s) => (
+            <li key={s.id} className="list-row">
+              <span className="grow">
+                <strong>{dayLabel(s.date)}</strong> {timeRangeLabel(s.start, s.end)}
+              </span>
+              <span className="small muted">{s.shop?.name ?? s.roster.name}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">In the next two weeks.</p>
+      </section>,
+    );
+  }
+  if (hoursShort?.length) {
+    panels.push(
+      <section key="hours" className="card attention-list" aria-labelledby="hours-heading">
+        <div className="card-header">
+          <h3 id="hours-heading">Short on hours</h3>
+          <Link to="/rosters" className="small">
+            Hours
+          </Link>
+        </div>
+        <ul className="list">
+          {hoursShort.map((h) => (
+            <li key={`${h.business.id}:${h.shop.id}`} className="list-row">
+              <span className="grow">
+                <strong>{h.business.name}</strong>
+                <span className="small muted" style={{ display: 'block' }}>
+                  {h.shop.name}, {h.block.name}
+                </span>
+              </span>
+              <span className="pill pill-danger">{hoursLabel(h.shortMinutes)} short</span>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">Worked, rostered and drafted hours against what's required this block.</p>
+      </section>,
+    );
+  }
+  if (forms?.length) {
+    panels.push(
+      <section key="forms" className="card attention-list" aria-labelledby="forms-heading">
+        <div className="card-header">
+          <h3 id="forms-heading">Forms waiting for answers</h3>
+          <Link to="/forms?tab=sent" className="small">
+            Sent forms
+          </Link>
+        </div>
+        <ul className="list">
+          {forms.map((f) => (
+            <li key={f.id}>
+              <Link to={`/forms/sent/${f.id}`} className="list-row">
+                <span className="grow">
+                  <strong>{f.title}</strong>
+                  {f.closesAt ? (
+                    <span className="small muted" style={{ display: 'block' }}>
+                      Closes {shortTime(f.closesAt)}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="pill">
+                  {f.answered} of {f.expected}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>,
+    );
+  }
+  if (tasks?.length) {
+    panels.push(
+      <section key="tasks" className="card attention-list" aria-labelledby="tasks-heading">
+        <div className="card-header">
+          <h3 id="tasks-heading">Tasks not finished</h3>
+          <Link to="/tasks?tab=sent" className="small">
+            Sent tasks
+          </Link>
+        </div>
+        <ul className="list">
+          {tasks.map((t) => (
+            <li key={t.id} className="list-row">
+              <span className="grow">
+                <strong>{t.title}</strong>
+                {t.dueAt ? (
+                  <span
+                    className={t.overdue ? 'small danger-text' : 'small muted'}
+                    style={{ display: 'block' }}
+                  >
+                    {t.overdue ? 'Overdue since' : 'Due'} {shortTime(t.dueAt)}
+                  </span>
+                ) : null}
+              </span>
+              <span className="pill">
+                {t.completed} of {t.assigned} done
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>,
+    );
+  }
+
+  if (panels.length === 0) {
+    return (
+      <section className="card attention-clear" aria-label="Needs attention">
+        <p className="muted">Nothing needs your attention right now.</p>
+      </section>
+    );
+  }
+  return (
+    <section aria-labelledby="attention-heading" className="stack">
+      <h2 id="attention-heading" className="section-title">
+        Needs attention
+      </h2>
+      <div className="grid attention-grid">{panels}</div>
     </section>
   );
 }

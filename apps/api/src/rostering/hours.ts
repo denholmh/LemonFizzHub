@@ -78,7 +78,7 @@ export async function creditedMinutes(
   return out;
 }
 
-async function blockOn(db: DbOrTx, shopId: string, date: string): Promise<BlockRow | undefined> {
+export async function blockOn(db: DbOrTx, shopId: string, date: string): Promise<BlockRow | undefined> {
   const [b] = await db
     .select()
     .from(blocks)
