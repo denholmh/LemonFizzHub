@@ -12,16 +12,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import {
-  AccessibilityInfo,
-  Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, Pressable, RefreshControl, ScrollView, Switch, Text, View } from 'react-native';
+import { RosterDay } from '../../../components/rosterDay';
 import {
   Button,
   Card,
@@ -31,10 +23,10 @@ import {
   Progress,
   SectionTitle,
   Segmented,
-  Stepper,
   Tag,
 } from '../../../components/ui';
 import { api } from '../../../lib/api';
+import { confirm, notify } from '../../../lib/confirm';
 import {
   AHEAD_DAYS,
   byDate,
@@ -43,7 +35,6 @@ import {
   needsAcknowledging,
   percent,
   relativeDay,
-  rosterKeys,
   seesRosters,
   shiftPlace,
   today,
@@ -52,7 +43,7 @@ import {
 } from '../../../lib/rostering';
 import { useMe } from '../../../lib/session';
 
-/** "My shifts" for vendors; a read-only day view of every roster for admins. */
+/** "My shifts" for vendors; the roster day view, with quick edits, for admins. */
 export default function Shifts() {
   const me = useMe();
   return seesRosters(me) ? <RosterDay /> : <MyShifts />;
@@ -152,7 +143,7 @@ function UpcomingShifts({ showPast, onShowPast }: { showPast: boolean; onShowPas
         ids.length === 1 ? 'Shift acknowledged' : `${ids.length} shifts acknowledged`,
       );
     } catch (err) {
-      Alert.alert('Could not acknowledge', errorMessage(err, 'Please try again.'));
+      notify('Could not acknowledge', errorMessage(err, 'Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -290,29 +281,25 @@ function OpenShifts({ shifts, loading }: { shifts: OpenShiftDto[] | undefined; l
       await api.shifts.claim(s.id);
       await queryClient.invalidateQueries({ queryKey: myShiftKeys.all });
       AccessibilityInfo.announceForAccessibility(`You're on ${longDayLabel(s.date)}, ${spokenRange(s)}`);
-      Alert.alert(
-        "You're on",
-        `${longDayLabel(s.date)}, ${timeRangeLabel(s.start, s.end)} at ${shiftPlace(s)}.`,
-      );
+      notify("You're on", `${longDayLabel(s.date)}, ${timeRangeLabel(s.start, s.end)} at ${shiftPlace(s)}.`);
     } catch (err) {
-      Alert.alert('Could not claim that shift', errorMessage(err, 'Please try again.'));
+      notify('Could not claim that shift', errorMessage(err, 'Please try again.'));
       await queryClient.invalidateQueries({ queryKey: myShiftKeys.open() });
     } finally {
       setBusy(null);
     }
   }
 
-  const confirm = (s: OpenShiftDto) =>
-    Alert.alert(
+  const confirmClaim = async (s: OpenShiftDto) => {
+    const ok = await confirm(
       'Claim this shift?',
       `${longDayLabel(s.date)}, ${timeRangeLabel(s.start, s.end)} at ${shiftPlace(s)}.${
         s.fit === 'available' ? '' : `\n\n${s.fitNote ?? 'This is outside your availability.'}`
       }`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Claim', onPress: () => void claim(s) },
-      ],
+      'Claim',
     );
+    if (ok) await claim(s);
+  };
 
   if (loading) return <Loading />;
   if (!shifts?.length) {
@@ -357,7 +344,7 @@ function OpenShifts({ shifts, loading }: { shifts: OpenShiftDto[] | undefined; l
               accessibilityLabel={`Claim ${dayLabel(s.date)}, ${spokenRange(s)}`}
               busy={busy === s.id}
               disabled={s.clash || !!busy}
-              onPress={() => confirm(s)}
+              onPress={() => void confirmClaim(s)}
             />
           </Card>
         );
@@ -433,122 +420,6 @@ function HoursLine({ label, value, good }: { label: string; value: string; good?
     >
       <Text style={{ fontSize: 16, color: colors.muted }}>{label}</Text>
       <Text style={{ fontSize: 16, fontWeight: '600', color: good ? colors.leaf : colors.ink }}>{value}</Text>
-    </View>
-  );
-}
-
-// ─── Admins ──────────────────────────────────────────────────────────────────
-
-/** Every roster's shifts for one day, read-only. Building and publishing happen on the web. */
-function RosterDay() {
-  const [date, setDate] = useState(today);
-  const shifts = useQuery({
-    queryKey: rosterKeys.day(date),
-    queryFn: () => api.shifts.list({ from: date, to: date }),
-  });
-  const list = shifts.data ?? [];
-  const unfilled = list.filter((s) => !s.assignee).length;
-  const notAcked = list.filter(
-    (s) => s.status === 'published' && s.assignee && !s.assignee.acknowledgedAt,
-  ).length;
-  const drafts = list.filter((s) => s.status === 'draft').length;
-  const groups = new Map<string, ShiftDto[]>();
-  for (const s of [...list].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
-    const key = shiftPlace(s);
-    groups.set(key, [...(groups.get(key) ?? []), s]);
-  }
-
-  return (
-    <ScrollView
-      contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 32 }}
-      refreshControl={
-        <RefreshControl refreshing={shifts.isRefetching} onRefresh={() => void shifts.refetch()} />
-      }
-    >
-      <Card>
-        <Stepper
-          label="Day"
-          valueLabel={relativeDay(date)}
-          decrementLabel="Previous day"
-          incrementLabel="Next day"
-          onDecrement={() => setDate(addDays(date, -1))}
-          onIncrement={() => setDate(addDays(date, 1))}
-        />
-        {date !== today() ? (
-          <Button variant="secondary" label="Back to today" onPress={() => setDate(today())} />
-        ) : null}
-      </Card>
-
-      {shifts.isPending ? (
-        <Loading />
-      ) : list.length === 0 ? (
-        <EmptyState title="No shifts" body={`Nothing is rostered for ${longDayLabel(date)}.`} />
-      ) : (
-        <>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <Tag label={`${list.length} shift${list.length === 1 ? '' : 's'}`} />
-            {unfilled ? <Tag tone="alert" label={`${unfilled} unfilled`} /> : null}
-            {notAcked ? <Tag tone="lemon" label={`${notAcked} not acknowledged`} /> : null}
-            {drafts ? <Tag label={`${drafts} draft${drafts === 1 ? '' : 's'}`} /> : null}
-          </View>
-          {[...groups.entries()].map(([place, day]) => (
-            <View key={place} style={{ gap: 8 }}>
-              <SectionTitle>{place}</SectionTitle>
-              <Card style={{ gap: 0, paddingVertical: 4 }}>
-                {day.map((s, i) => (
-                  <RosterRow key={s.id} shift={s} first={i === 0} />
-                ))}
-              </Card>
-            </View>
-          ))}
-        </>
-      )}
-      <Muted>To build, change or publish rosters, use Lemon Fizz Hub on the web.</Muted>
-    </ScrollView>
-  );
-}
-
-function RosterRow({ shift: s, first }: { shift: ShiftDto; first: boolean }) {
-  const who = s.assignee ? s.assignee.user.name : s.open ? 'Open shift' : 'No one yet';
-  const flags = [
-    s.status === 'draft' ? 'Draft' : null,
-    s.status === 'published' && s.assignee && !s.assignee.acknowledgedAt ? 'Not acknowledged' : null,
-    ...(s.warnings ?? []).map((w) => w.message),
-  ].filter((f): f is string => !!f);
-  return (
-    <View
-      accessible
-      accessibilityLabel={[spokenRange(s), who, s.assignee?.business?.name, ...flags]
-        .filter(Boolean)
-        .join('. ')}
-      style={{
-        flexDirection: 'row',
-        gap: 12,
-        paddingVertical: 10,
-        borderTopWidth: first ? 0 : 1,
-        borderTopColor: '#EFE8D2',
-      }}
-    >
-      <Text style={{ width: 96, fontSize: 15, fontWeight: '700', color: colors.ink }}>
-        {timeRangeLabel(s.start, s.end)}
-      </Text>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ fontSize: 16, fontWeight: '600', color: s.assignee ? colors.ink : colors.alert }}>
-          {who}
-        </Text>
-        {s.assignee?.business ? <Muted>{s.assignee.business.name}</Muted> : null}
-        {flags.length ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {flags.map((f) => (
-              <Tag
-                key={f}
-                label={f}
-                tone={f === 'Draft' ? 'plain' : f === 'Not acknowledged' ? 'lemon' : 'alert'}
-              />
-            ))}
-          </View>
-        ) : null}
-      </View>
     </View>
   );
 }

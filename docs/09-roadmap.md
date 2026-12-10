@@ -46,7 +46,11 @@ Built and tested (API tests, web and phone-size browser checks):
   and block); shared availability as a list on the web and a guided flow on the phone.
 - **Hours:** required, worked, rostered and draft hours per business, shop and block, with a
   credited-shop override and note.
-- **Admins on the phone:** a read-only day view of every roster and today's coverage on Home.
+- **Admins on the phone:** every roster (or one) a day at a time, with a day strip showing how full
+  each day is and where drafts are. Quick edits: add a shift, move or resize it, notes, open for
+  claiming, put someone on from people ranked by availability and hours (with _Assign anyway_ for
+  Override allocations), take them off, delete or cancel; fill a day or the next four weeks from
+  opening hours; publish a day's drafts or every upcoming draft. Today's coverage on Home.
 - **Business records:** create, edit and remove businesses on the web, set the shops they trade at,
   add and remove their people, resend sign-in links, edit vendor logins and turn sign-in off, all
   limited to the admin's shops; the directory links to each business's record.
@@ -56,7 +60,8 @@ with automatic rent and shift-obligation calculation. Until then admins enter ea
 required hours per block directly; when agreements arrive they calculate the figure and the manual
 entry becomes an adjustment.
 
-Still to do in M1: quick shift edits for admins on the phone.
+M1 is complete apart from changes from Claire's testing. Requested since: shifts synced to
+people's own calendars (being built next).
 
 ### Effect of Claire's clarifications
 

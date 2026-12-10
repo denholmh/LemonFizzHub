@@ -13,6 +13,7 @@ import {
   businessShops,
   conversations,
   messages,
+  rosters,
   shops,
   users,
 } from './db/schema';
@@ -137,6 +138,14 @@ const emailFor = (name: string) => `${name.split(' ')[0]?.toLowerCase()}@example
 export async function seed(db: Db) {
   const existing = await db.select({ id: businesses.id }).from(businesses).limit(1);
   if (existing.length) {
+    // A database seeded before rostering existed gets the sample rosters on their own.
+    const [roster] = await db.select({ id: rosters.id }).from(rosters).limit(1);
+    const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.isOwner, true)).limit(1);
+    if (!roster && owner) {
+      await seedRostering(db, owner.id);
+      console.log('seed: added sample rosters to the existing data');
+      return;
+    }
     console.log('seed: data already present, skipping');
     return;
   }

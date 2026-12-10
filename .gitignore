@@ -28,3 +28,6 @@ GoogleService-Info.plist
 # Xcode (design mockup)
 xcuserdata/
 DerivedData/
+
+# Local Redis snapshots
+dump.rdb

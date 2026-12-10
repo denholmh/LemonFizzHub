@@ -5,7 +5,9 @@ import {
   hasPermission,
   longDayLabel,
   type MeDto,
+  type Permission,
   type ShiftDto,
+  shortTime,
   todayIn,
 } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -22,7 +24,10 @@ export const myShiftKeys = {
 
 export const rosterKeys = {
   all: ['rosters'] as const,
+  list: () => ['rosters', 'list'] as const,
   day: (date: string) => ['rosters', 'day', date] as const,
+  range: (from: string, to: string) => ['rosters', 'range', from, to] as const,
+  candidates: (shiftId: string) => ['rosters', 'candidates', shiftId] as const,
 };
 
 /** Today's date at Lemon Fizz (all shops are in one timezone for now). */
@@ -33,6 +38,10 @@ export const AHEAD_DAYS = 76;
 
 export const errorMessage = (err: unknown, fallback: string) =>
   err instanceof ApiError ? err.body.message || fallback : fallback;
+
+/** The viewer holds a permission, at a shop or (with no shop) anywhere. */
+export const can = (me: MeDto, permission: Permission, shopId?: string | null) =>
+  hasPermission(me.permissions, me.isOwner, permission, shopId);
 
 /** Admins who can see rosters get the roster view; everyone else gets their own shifts. */
 export const seesRosters = (me: MeDto) =>
@@ -73,3 +82,14 @@ export const percent = (part: number, whole: number | null) =>
 
 export const needsAcknowledging = (s: ShiftDto, now = Date.now()) =>
   !s.assignee?.acknowledgedAt && new Date(s.endsAt).getTime() > now;
+
+// ─── Times chosen with steppers ─────────────────────────────────────────────
+
+/** Steppers move times in half hours. */
+export const STEP = 30;
+/** The latest time a stepper reaches (11:30pm). */
+export const LAST_MINUTE = 23 * 60 + 30;
+export const stepLater = (m: number) => Math.min(LAST_MINUTE, Math.floor(m / STEP) * STEP + STEP);
+export const stepEarlier = (m: number) => Math.max(0, Math.ceil(m / STEP) * STEP - STEP);
+/** "9:30 am", read naturally by screen readers. */
+export const spokenTime = (time: string) => shortTime(time).replace(/(am|pm)$/, ' $1');

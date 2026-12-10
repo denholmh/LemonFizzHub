@@ -4,8 +4,10 @@ import {
   ActivityIndicator,
   Pressable,
   type PressableProps,
+  ScrollView,
   type StyleProp,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   type TextInputProps,
@@ -201,6 +203,77 @@ export function Choices<T extends string>({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+/** A sideways-scrolling row of choices, edge to edge inside a padded screen. */
+export function Chips<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      accessibilityLabel={label}
+      style={{ marginHorizontal: -16, flexGrow: 0 }}
+      contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
+    >
+      {options.map((o) => {
+        const selected = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="button"
+            accessibilityLabel={o.label}
+            accessibilityState={{ selected }}
+            onPress={() => onChange(o.value)}
+            style={[styles.chip, selected && styles.chipSelected]}
+          >
+            <Text style={[styles.chipText, selected && { color: colors.white }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+/** A setting that is on or off, with an optional line explaining it. */
+export function ToggleRow({
+  label,
+  hint,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: TOUCH }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ fontSize: 16, color: colors.ink }}>{label}</Text>
+        {hint ? <Text style={styles.muted}>{hint}</Text> : null}
+      </View>
+      <Switch
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        trackColor={{ true: colors.leaf }}
+      />
     </View>
   );
 }
@@ -426,5 +499,17 @@ export const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#EFE8D2',
   },
+  chip: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#E4DCC2',
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipSelected: { backgroundColor: colors.ink, borderColor: colors.ink },
+  chipText: { fontSize: 15, fontWeight: '600', color: colors.ink },
   sectionTitle: { fontSize: 17, fontWeight: '700', color: colors.ink },
 });

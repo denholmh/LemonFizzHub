@@ -3,22 +3,20 @@ import {
   type AvailabilityMode,
   type AvailabilityRequest,
   minutesOf,
-  shortTime,
   timeOf,
   timeRangeLabel,
   WEEKDAYS,
   type Weekday,
 } from '@lemonfizz/shared';
 import { View } from 'react-native';
-import { today } from '../lib/rostering';
+import { LAST_MINUTE, STEP, spokenTime, stepEarlier, stepLater, today } from '../lib/rostering';
 import { Stepper } from './ui';
 
 export type Window = { mode: AvailabilityMode; start: string; end: string };
 export type DateWindow = Window & { date: string; note: string };
 export type WeeklyDraft = Record<Weekday, Window>;
 
-const STEP = 30;
-const LAST = 23 * 60 + 30;
+const LAST = LAST_MINUTE;
 
 export function toWeekly(a: AvailabilityDto): WeeklyDraft {
   return Object.fromEntries(
@@ -71,11 +69,9 @@ export function describe(w: Window): string {
       : `Between ${timeRangeLabel(w.start, w.end)}`;
 }
 
-/** Spoken times read better as "9:00 am" than "9am–1pm". */
-const spoken = (time: string) => shortTime(time).replace(/(am|pm)$/, ' $1');
-
-const later = (m: number) => Math.min(LAST, Math.floor(m / STEP) * STEP + STEP);
-const earlier = (m: number) => Math.max(0, Math.ceil(m / STEP) * STEP - STEP);
+const spoken = spokenTime;
+const later = stepLater;
+const earlier = stepEarlier;
 
 /** From and until, half an hour at a time. The end always stays after the start. */
 export function TimeWindow({ window: w, onChange }: { window: Window; onChange: (w: Window) => void }) {

@@ -78,8 +78,21 @@ engine, with room to spare at LFC's size.
 8. **Check.** `https://api.hub.<domain>/readyz` returns `{"ok":true}`; `https://hub.<domain>` loads;
    Claire can sign in with the emailed code.
 
-If your FlyWP dashboard offers a custom Docker app, you can paste `docker-compose.yml` there and enter
-the `.env` values in its environment settings instead of steps 3–7; the stack is the same.
+### Or: FlyWP's Docker Compose app
+
+FlyWP can create the stack from GitHub instead of steps 3–7; the stack is the same.
+
+- **Repository and branch:** the branch that holds the release (today `claude/practical-turing-uljrno`;
+  once a `main` branch exists, `main`).
+- **Compose file path:** `infra/flywp/docker-compose.yml` (there is none at the repository root).
+- **Images first:** the compose file pulls ready-made images, so run the _Release_ workflow (step 2)
+  before the first deploy. If the server can't pull them, make the two packages public or log the
+  server in to `ghcr.io` (step 5).
+- **Environment:** the values from `.env.example`: `WEB_HOST`, `API_HOST`, `PROXY_NETWORK`,
+  `POSTGRES_PASSWORD`, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM`, `OWNER_EMAIL` and `OWNER_NAME`, plus the
+  optional push and app-link settings.
+- **Domains:** both hostnames need DNS records pointing at the server. The proxy routes each one to its
+  container from the `VIRTUAL_HOST` settings in the compose file.
 
 ## Automatic deploys from GitHub
 
