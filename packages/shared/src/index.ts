@@ -4,6 +4,7 @@ export * from './cover';
 export * from './domain';
 export * from './dto';
 export * from './files';
+export * from './forms';
 export * from './knowledge';
 export * from './permissions';
 export * from './realtime';

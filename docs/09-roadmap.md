@@ -127,7 +127,16 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   screen; documents download. Up to ten in a message, 25 MB each by default. Chat lists and push
   notifications say _📎 Photo_ when there are no words.
 
-Next in M3: forms and tasks, then pictures and PDFs in announcements and articles (the same attachments).
+- **Forms:** admins with _Create forms, tasks and checklists_ build a form once (text, number, date,
+  yes/no and choice questions, some required) and send it to everyone, shops, groups, businesses or
+  people, now or at a set time, with an optional closing time. Each person answers, or one answer per
+  business from any of its logins. People see forms to fill in on the web (with a count in the menu)
+  and on the phone (a Home card), can change answers until it closes, and get a reminder the day
+  before. Senders see who has answered, the answers in a table, and export them as CSV for Excel.
+  Editing a form later never changes one already sent.
+
+Next in M3: tasks and checklists, then pictures and PDFs in announcements and articles (the same
+attachments).
 
 ### Effect of Claire's clarifications
 

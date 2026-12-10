@@ -52,6 +52,7 @@ export default function More() {
       <Card style={{ paddingVertical: 4 }}>
         <Row label="Announcements" onPress={() => router.push('/announcements')} />
         <Row label="Knowledge Hub" onPress={() => router.push('/knowledge')} />
+        <Row label="Forms" onPress={() => router.push('/forms')} />
         <Row label="Vendor directory" onPress={() => router.push('/directory')} />
         <Row
           label="Notification settings"

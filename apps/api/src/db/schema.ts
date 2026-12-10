@@ -11,6 +11,7 @@
  * that stops a shop's blocks overlapping.
  */
 import {
+  type Answers,
   ASSIGNMENT_SOURCES,
   ASSIGNMENT_STATUSES,
   AUDIENCE_KINDS,
@@ -23,6 +24,8 @@ import {
   COVER_STATUSES,
   DEFAULT_TIMEZONE,
   DEVICE_PLATFORMS,
+  type Question,
+  RESPONDER_KINDS,
   ROSTER_KINDS,
   RULE_KINDS,
   SHIFT_STATUSES,
@@ -780,6 +783,90 @@ export const attachments = pgTable(
     index('attachments_message_idx').on(t.messageId, t.position),
     index('attachments_pending_idx').on(t.uploaderId, t.createdAt).where(sql`${t.messageId} is null`),
     check('attachments_size_check', sql`${t.sizeBytes} >= 0`),
+  ],
+);
+
+// ─── Forms ───────────────────────────────────────────────────────────────────
+
+export const responderKind = pgEnum('responder_kind', RESPONDER_KINDS);
+
+/** A reusable form. Its questions are a list of {id, kind, label, help, required, options}. */
+export const forms = pgTable('forms', {
+  id: uuid().primaryKey(),
+  title: text().notNull(),
+  description: text(),
+  questions: jsonb().$type<Question[]>().notNull(),
+  createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  archivedAt: timestamp({ withTimezone: true }),
+});
+
+/**
+ * A form sent to an audience. The title, description and questions are copied when it's sent,
+ * so editing the form later never changes one people are already answering.
+ */
+export const formAssignments = pgTable(
+  'form_assignments',
+  {
+    id: uuid().primaryKey(),
+    formId: uuid().references(() => forms.id, { onDelete: 'set null' }),
+    title: text().notNull(),
+    description: text(),
+    questions: jsonb().$type<Question[]>().notNull(),
+    responder: responderKind().notNull(),
+    opensAt: timestamp({ withTimezone: true }).notNull(),
+    closesAt: timestamp({ withTimezone: true }),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    /** Set when the responses were made and people told; null while scheduled. */
+    sentAt: timestamp({ withTimezone: true }),
+    /** Set when the day-before reminder went out. */
+    remindedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index('form_assignments_form_idx').on(t.formId),
+    index('form_assignments_due_idx').on(t.opensAt).where(sql`${t.sentAt} is null`),
+  ],
+);
+
+export const formAssignmentTargets = pgTable(
+  'form_assignment_targets',
+  {
+    id: uuid().primaryKey(),
+    assignmentId: uuid()
+      .notNull()
+      .references(() => formAssignments.id, { onDelete: 'cascade' }),
+    kind: audienceKind().notNull(),
+    targetId: uuid(),
+  },
+  (t) => [index('form_assignment_targets_assignment_idx').on(t.assignmentId)],
+);
+
+/**
+ * One per person (or business) asked, made when the form is sent; answers are filled in later and
+ * can be changed until the form closes.
+ */
+export const formResponses = pgTable(
+  'form_responses',
+  {
+    id: uuid().primaryKey(),
+    assignmentId: uuid()
+      .notNull()
+      .references(() => formAssignments.id, { onDelete: 'cascade' }),
+    userId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    businessId: uuid().references(() => businesses.id, { onDelete: 'cascade' }),
+    answers: jsonb().$type<Answers>(),
+    submittedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    submittedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    unique('form_responses_person_key').on(t.assignmentId, t.userId),
+    unique('form_responses_business_key').on(t.assignmentId, t.businessId),
+    index('form_responses_user_idx').on(t.userId),
+    index('form_responses_business_idx').on(t.businessId),
+    check('form_responses_one_responder', sql`(${t.userId} is null) <> (${t.businessId} is null)`),
   ],
 );
 

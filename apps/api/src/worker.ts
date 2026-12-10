@@ -5,6 +5,7 @@ import { loadConfig } from './config';
 import { createDb } from './db/client';
 import { removeStaleUploads } from './files/routes';
 import { diskStore } from './files/store';
+import { remindDueForms, sendDueForms } from './forms/routes';
 import { createLogger } from './logger';
 import { createProcessor } from './notifications/processor';
 import { createPushProvider } from './notifications/push';
@@ -39,8 +40,9 @@ worker.on('failed', (job, err) => log.error({ jobId: job?.id, name: job?.name, e
 worker.on('ready', () => log.info('worker ready'));
 
 /**
- * Every minute: send scheduled announcements that are due. Every five: cover requests past
- * their deadline go to the admins. Every hour: remove uploads nobody sent.
+ * Every minute: send scheduled announcements and forms that are due. Every five: cover requests
+ * past their deadline go to the admins, and forms closing within a day remind whoever hasn't
+ * answered. Every hour: remove uploads nobody sent.
  */
 let checking = false;
 let tick = 0;
@@ -50,9 +52,13 @@ const scheduled = async () => {
   try {
     const sent = await sendDueAnnouncements({ db, notifyQueue: queue });
     if (sent) log.info({ sent }, 'announcements sent');
+    const formsSent = await sendDueForms({ db, notifyQueue: queue });
+    if (formsSent) log.info({ formsSent }, 'scheduled forms sent');
     if (tick % 5 === 0) {
       const escalated = await escalateOverdueCover({ db, notifyQueue: queue });
       if (escalated) log.info({ escalated }, 'cover requests escalated');
+      const reminded = await remindDueForms({ db, notifyQueue: queue });
+      if (reminded) log.info({ reminded }, 'form reminders sent');
     }
     if (tick % 60 === 0) {
       const removed = await removeStaleUploads({ db, files });

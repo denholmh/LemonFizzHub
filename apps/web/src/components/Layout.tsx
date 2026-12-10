@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CalendarRange,
   Citrus,
+  ClipboardList,
   House,
   LifeBuoy,
   LogOut,
@@ -25,6 +26,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../lib/api';
 import { relative } from '../lib/format';
+import { formsToDo, useMyForms } from '../lib/forms';
 import { useNotifications, useUnreadMessages, useUnreadNotifications } from '../lib/queries';
 import { useMe, useSession } from '../lib/session';
 import { type ThemePref, useTheme } from '../lib/theme';
@@ -54,6 +56,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const coverCount = cover.data?.toManage.length ?? 0;
   const announcementList = useAnnouncements();
   const unreadAnnouncements = (announcementList.data ?? []).filter((a) => !a.readAt).length;
+  const formsWaiting = formsToDo(useMyForms().data).length;
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
 
@@ -74,6 +77,7 @@ export function Layout({ children }: { children: ReactNode }) {
     },
     { to: '/directory', label: 'Directory', icon: <Users /> },
     { to: '/knowledge', label: 'Knowledge Hub', icon: <BookOpen /> },
+    { to: '/forms', label: 'Forms', icon: <ClipboardList />, badge: formsWaiting, badgeLabel: 'to fill in' },
   ];
   const manage: NavItem[] = me.isAdmin
     ? [

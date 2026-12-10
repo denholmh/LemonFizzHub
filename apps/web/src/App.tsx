@@ -8,6 +8,8 @@ import { BusinessesPage } from './pages/businesses/BusinessesPage';
 import { BusinessPage } from './pages/businesses/BusinessPage';
 import { CoverAdminPage } from './pages/Cover';
 import { DirectoryPage } from './pages/Directory';
+import { FormFillPage, FormsPage } from './pages/Forms';
+import { FormResponsesPage } from './pages/FormsAdmin';
 import { HomePage } from './pages/Home';
 import { ArticlePage, KnowledgePage } from './pages/Knowledge';
 import { LocationsPage } from './pages/Locations';
@@ -63,6 +65,9 @@ const router = createBrowserRouter([
       { path: '/announcements', element: <AnnouncementsPage /> },
       { path: '/knowledge', element: <KnowledgePage /> },
       { path: '/knowledge/:id', element: <ArticlePage /> },
+      { path: '/forms', element: <FormsPage /> },
+      { path: '/forms/sent/:id', element: <FormResponsesPage /> },
+      { path: '/forms/:id', element: <FormFillPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

@@ -8,6 +8,7 @@ import { greeting, shortTime } from '../../../lib/format';
 import {
   useAnnouncements,
   useConversations,
+  useMyForms,
   useNotifications,
   useUnreadMessages,
 } from '../../../lib/queries';
@@ -52,6 +53,8 @@ export default function Home() {
       </View>
 
       <AnnouncementsCard />
+
+      <FormsCard />
 
       <ShiftsCard />
 
@@ -112,6 +115,31 @@ function AnnouncementsCard() {
     >
       <Card style={{ borderLeftWidth: 5, borderLeftColor: colors.zest }}>
         <Text style={cardTitle}>Announcements</Text>
+        <Muted>{summary}</Muted>
+        {first ? (
+          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{first.title}</Text>
+        ) : null}
+      </Card>
+    </Pressable>
+  );
+}
+
+/** Forms waiting for an answer. Hidden when there are none. */
+function FormsCard() {
+  const list = useMyForms();
+  const toDo = (list.data ?? []).filter((f) => f.open && !f.submittedAt);
+  if (toDo.length === 0) return null;
+  const first = toDo[0];
+  const summary = `${toDo.length} to fill in`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Forms, ${summary}${first ? `: ${first.title}` : ''}`}
+      accessibilityHint="Opens your forms"
+      onPress={() => router.push(toDo.length === 1 && first ? `/forms/${first.id}` : '/forms')}
+    >
+      <Card style={{ borderLeftWidth: 5, borderLeftColor: colors.leaf }}>
+        <Text style={cardTitle}>Forms</Text>
         <Muted>{summary}</Muted>
         {first ? (
           <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{first.title}</Text>

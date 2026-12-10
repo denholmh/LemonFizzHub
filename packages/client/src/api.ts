@@ -39,6 +39,10 @@ import type {
   DirectoryBusinessDto,
   FeaturesDto,
   FillResultDto,
+  FormAssignmentDto,
+  FormDto,
+  FormRequest,
+  FormResponsesDto,
   GenerateRequest,
   GroupDto,
   GroupRequest,
@@ -51,6 +55,7 @@ import type {
   MeDto,
   MessageDto,
   MessagePage,
+  MyFormDto,
   MyHoursDto,
   NotificationDto,
   OpeningHoursDto,
@@ -69,6 +74,7 @@ import type {
   RosterRunDto,
   RuleInterpretationDto,
   RuleRequest,
+  SendFormRequest,
   SentAnnouncementDto,
   ShiftDto,
   ShopSummary,
@@ -469,6 +475,27 @@ export function createApiClient(options: ApiClientOptions) {
         request<OpeningHoursDto>('PUT', `/shops/${shopId}/opening-hours/overrides`, override),
       removeOverride: (shopId: string, date: string) =>
         request<OpeningHoursDto>('DELETE', `/shops/${shopId}/opening-hours/overrides/${date}`),
+    },
+
+    forms: {
+      list: () => request<FormDto[]>('GET', '/forms'),
+      create: (form: FormRequest) => request<FormDto>('POST', '/forms', form),
+      update: (id: string, form: FormRequest) => request<FormDto>('PUT', `/forms/${id}`, form),
+      remove: (id: string) => request<void>('DELETE', `/forms/${id}`),
+      send: (id: string, body: SendFormRequest) =>
+        request<FormAssignmentDto>('POST', `/forms/${id}/send`, body),
+      sent: () => request<FormAssignmentDto[]>('GET', '/forms/assignments'),
+      responses: (assignmentId: string) =>
+        request<FormResponsesDto>('GET', `/forms/assignments/${assignmentId}/responses`),
+      export: (assignmentId: string) =>
+        request<{ fileName: string; csv: string }>('GET', `/forms/assignments/${assignmentId}/export`),
+      close: (assignmentId: string) =>
+        request<FormAssignmentDto>('POST', `/forms/assignments/${assignmentId}/close`),
+      cancel: (assignmentId: string) => request<void>('DELETE', `/forms/assignments/${assignmentId}`),
+      mine: () => request<MyFormDto[]>('GET', '/forms/mine'),
+      get: (responseId: string) => request<MyFormDto>('GET', `/forms/responses/${responseId}`),
+      answer: (responseId: string, answers: Record<string, unknown>) =>
+        request<MyFormDto>('PUT', `/forms/responses/${responseId}`, { answers }),
     },
 
     files: {

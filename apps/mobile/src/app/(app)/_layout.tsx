@@ -34,6 +34,8 @@ export default function AppLayout() {
         <Stack.Screen name="announcements" options={{ title: 'Announcements' }} />
         <Stack.Screen name="knowledge/index" options={{ title: 'Knowledge Hub' }} />
         <Stack.Screen name="knowledge/[id]" options={{ title: 'Article' }} />
+        <Stack.Screen name="forms/index" options={{ title: 'Forms' }} />
+        <Stack.Screen name="forms/[id]" options={{ title: 'Form' }} />
       </Stack>
     </RealtimeProvider>
   );

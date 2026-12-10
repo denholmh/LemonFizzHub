@@ -25,3 +25,8 @@ export const announcementsKey = ['announcements', 'inbox'] as const;
 /** Announcements sent to the person that haven't expired. */
 export const useAnnouncements = () =>
   useQuery({ queryKey: announcementsKey, queryFn: api.announcements.list });
+
+export const formsKey = ['forms', 'mine'] as const;
+
+/** Forms the person is asked to fill in, to do first. */
+export const useMyForms = () => useQuery({ queryKey: formsKey, queryFn: api.forms.mine });

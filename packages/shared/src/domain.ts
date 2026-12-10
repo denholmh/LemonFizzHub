@@ -41,7 +41,9 @@ export const NOTIFICATION_TYPES = [
   'announcement.published',
   'announcement.acknowledge_required',
   'task.assigned',
+  'task.reminder',
   'form.assigned',
+  'form.reminder',
   'availability.requested',
   'system',
 ] as const;
