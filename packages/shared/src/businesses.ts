@@ -1,0 +1,147 @@
+import { z } from 'zod';
+import {
+  BUSINESS_MEMBER_ROLES,
+  BUSINESS_STATUSES,
+  type BusinessMemberRole,
+  type BusinessStatus,
+} from './domain';
+import type { MyHoursDto, NamedRef } from './rostering';
+import { emailSchema } from './schemas';
+
+/** Business records as the admin screens see them. */
+
+export const BUSINESS_STATUS_LABELS: Record<BusinessStatus, string> = {
+  upcoming: 'Starting soon',
+  active: 'Active',
+  inactive: 'Paused',
+  former: 'Former',
+};
+
+export const BUSINESS_STATUS_HINTS: Record<BusinessStatus, string> = {
+  upcoming: 'Signed up but not trading yet. In the directory and chats.',
+  active: 'Trading now. In the directory, chats and rosters.',
+  inactive: 'Taking a break. Stays in the directory but leaves the chats.',
+  former: 'No longer with Lemon Fizz. Hidden everywhere; history is kept.',
+};
+
+export const BUSINESS_ROLE_LABELS: Record<BusinessMemberRole, string> = {
+  primary: 'Main contact',
+  member: 'Team member',
+};
+
+export interface BusinessSummaryDto {
+  id: string;
+  name: string;
+  craft: string | null;
+  status: BusinessStatus;
+  shops: NamedRef[];
+  /** Main contact first. */
+  people: { id: string; name: string; role: BusinessMemberRole }[];
+  createdAt: string;
+}
+
+export interface BusinessPersonDto {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: BusinessMemberRole;
+  /** invited: hasn't signed in yet; disabled: sign-in turned off. */
+  status: 'invited' | 'active' | 'disabled';
+  /** Admins and the owner are managed on Team & access, not here. */
+  isAdmin: boolean;
+  /** Other businesses this login belongs to. */
+  otherBusinesses: NamedRef[];
+  lastActiveAt: string | null;
+}
+
+export interface BusinessDetailDto {
+  id: string;
+  name: string;
+  craft: string | null;
+  status: BusinessStatus;
+  marketplaceVendorId: string | null;
+  shops: NamedRef[];
+  people: BusinessPersonDto[];
+  /** Hours at each shop in its current block. */
+  hours: MyHoursDto[];
+  /** Shifts ever worked or rostered for this business, and those still to come. */
+  totalShifts: number;
+  upcomingShifts: number;
+  /** Only for admins who can see confidential records. */
+  confidential?: { planTier: string | null; privateNotes: string | null };
+  /** What the viewer may change. Shops outside their scope can't be added or removed. */
+  can: { edit: boolean; editConfidential: boolean; delete: boolean };
+  /** Shops the viewer may link the business to or unlink it from. */
+  editableShopIds: string[];
+  createdAt: string;
+}
+
+export interface RemoveBusinessResultDto {
+  outcome: 'deleted';
+}
+
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+const nameSchema = z.string().trim().min(1, 'Enter a name').max(120);
+const phoneSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .nullish()
+  .transform((v) => (v ? v : null));
+
+export const createBusinessSchema = z.object({
+  name: nameSchema,
+  craft: text(120),
+  status: z.enum(BUSINESS_STATUSES).default('active'),
+  shopIds: z.array(z.uuid()).max(50).default([]),
+  marketplaceVendorId: text(120),
+  planTier: text(60),
+  privateNotes: text(2000),
+});
+export type CreateBusinessRequest = z.input<typeof createBusinessSchema>;
+
+export const updateBusinessSchema = z.object({
+  name: nameSchema.optional(),
+  craft: text(120).optional(),
+  status: z.enum(BUSINESS_STATUSES).optional(),
+  marketplaceVendorId: text(120).optional(),
+  planTier: text(60).optional(),
+  privateNotes: text(2000).optional(),
+});
+export type UpdateBusinessRequest = z.input<typeof updateBusinessSchema>;
+
+export const setBusinessShopsSchema = z.object({ shopIds: z.array(z.uuid()).max(50) });
+export type SetBusinessShopsRequest = z.input<typeof setBusinessShopsSchema>;
+
+/** Links a login to a business, creating it if the email is new. */
+export const addBusinessPersonSchema = z.object({
+  email: emailSchema,
+  /** Needed when the email has no login yet. */
+  name: nameSchema.optional(),
+  phone: phoneSchema.optional(),
+  role: z.enum(BUSINESS_MEMBER_ROLES).default('member'),
+  /** Email them a sign-in link (only for a new or never-signed-in login). */
+  sendInvite: z.boolean().default(true),
+});
+export type AddBusinessPersonRequest = z.input<typeof addBusinessPersonSchema>;
+
+export const updateBusinessPersonSchema = z.object({ role: z.enum(BUSINESS_MEMBER_ROLES) });
+export type UpdateBusinessPersonRequest = z.input<typeof updateBusinessPersonSchema>;
+
+/** A vendor login's contact details and whether they can sign in. */
+export const updateVendorLoginSchema = z.object({
+  name: nameSchema.optional(),
+  email: emailSchema.optional(),
+  phone: phoneSchema.optional(),
+  /** false turns sign-in off and signs them out everywhere. */
+  canSignIn: z.boolean().optional(),
+});
+export type UpdateVendorLoginRequest = z.input<typeof updateVendorLoginSchema>;

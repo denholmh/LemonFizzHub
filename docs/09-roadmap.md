@@ -47,15 +47,16 @@ Built and tested (API tests, web and phone-size browser checks):
 - **Hours:** required, worked, rostered and draft hours per business, shop and block, with a
   credited-shop override and note.
 - **Admins on the phone:** a read-only day view of every roster and today's coverage on Home.
+- **Business records:** create, edit and remove businesses on the web, set the shops they trade at,
+  add and remove their people, resend sign-in links, edit vendor logins and turn sign-in off, all
+  limited to the admin's shops; the directory links to each business's record.
 
 Changed from the plan: **spaces, agreement types and agreements are deferred** to the "Soon" stage
 with automatic rent and shift-obligation calculation. Until then admins enter each business's
 required hours per block directly; when agreements arrive they calculate the figure and the manual
 entry becomes an adjustment.
 
-Still to do in M1: admin screens to create and edit business records, including which shops each
-business trades at (today these come from the seed data or a one-off import), and quick shift edits
-for admins on the phone.
+Still to do in M1: quick shift edits for admins on the phone.
 
 ### Effect of Claire's clarifications
 

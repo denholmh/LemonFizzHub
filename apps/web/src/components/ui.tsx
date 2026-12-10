@@ -228,6 +228,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export const useToast = () => useContext(ToastContext);
 
+/** A form's error message, scrolled into view so it isn't missed at the foot of a long dialog. */
+export function FormError({ message }: { message: string | null | undefined }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (message) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [message]);
+  if (!message) return null;
+  return (
+    <p ref={ref} className="error" role="alert">
+      {message}
+    </p>
+  );
+}
+
 /** Highlights the words of `query` inside `text`. */
 export function Highlight({ text, query }: { text: string; query: string }) {
   const words = query

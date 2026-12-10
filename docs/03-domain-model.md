@@ -147,6 +147,25 @@ keep the history), its roster is archived and future drafts are removed. Closing
 published shifts are still to come. Business links are kept, so reopening a location restores
 everything.
 
+### Business records
+
+Admins with _Add and edit businesses and vendor logins_ manage businesses on the web without a
+developer: name, what they make, status, which shops they trade at, their people (main contacts and
+team members) and, with confidential access, plan and private notes. Business names are unique.
+
+- **Scope:** an admin limited to some shops sees and edits only businesses trading at those shops,
+  can only tick or untick their own shops (other admins' shop links are left alone), and can't
+  remove a business's last link to one of their shops.
+- **Status drives everything else:** _Active_ and _Starting soon_ businesses are in the directory and
+  their people are in the shop and business chats; _Paused_ stays in the directory but leaves the
+  chats; _Former_ leaves both and keeps history. Chat membership is re-synced on every change.
+- **Removing:** a business with no shifts, hours or business-chat messages is deleted with its chat;
+  otherwise it is marked _Former_.
+- **People:** adding an email links an existing login or creates an invited one (optionally emailing
+  a sign-in link). Vendor logins' name, email and phone can be edited here, and sign-in can be turned
+  off: that signs them out everywhere, disables push and takes them out of chats, keeping their
+  shifts and history. Admins' own details stay on _Team & access_.
+
 ## Communication, knowledge, forms
 
 | Table                                                               | Purpose                                                                                                                |

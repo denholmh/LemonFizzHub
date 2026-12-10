@@ -1,4 +1,5 @@
 import type {
+  AddBusinessPersonRequest,
   AdminAssignmentDto,
   AdminDto,
   AdminPersonDto,
@@ -11,10 +12,13 @@ import type {
   AvailabilityRequest,
   BlockDto,
   BlockRequest,
+  BusinessDetailDto,
+  BusinessSummaryDto,
   CandidateDto,
   CommitmentRequest,
   ConversationDto,
   ConversationMemberDto,
+  CreateBusinessRequest,
   CreateGroupRequest,
   CreateShiftRequest,
   CreateShopRequest,
@@ -44,9 +48,11 @@ import type {
   RosterRequest,
   ShiftDto,
   ShopSummary,
+  UpdateBusinessRequest,
   UpdateMeRequest,
   UpdateShiftRequest,
   UpdateShopRequest,
+  UpdateVendorLoginRequest,
 } from '@lemonfizz/shared';
 
 export class ApiError extends Error {
@@ -239,6 +245,27 @@ export function createApiClient(options: ApiClientOptions) {
       invite: (person: InvitePersonRequest) => request<AdminPersonDto>('POST', '/admin/people', person),
       setAssignments: (userId: string, assignments: AdminAssignmentDto[]) =>
         request<AdminDto>('PUT', `/admin/admins/${userId}`, { assignments }),
+    },
+
+    businesses: {
+      list: () => request<BusinessSummaryDto[]>('GET', '/businesses'),
+      get: (id: string) => request<BusinessDetailDto>('GET', `/businesses/${id}`),
+      create: (business: CreateBusinessRequest) =>
+        request<BusinessDetailDto>('POST', '/businesses', business),
+      update: (id: string, changes: UpdateBusinessRequest) =>
+        request<BusinessDetailDto>('PATCH', `/businesses/${id}`, changes),
+      setShops: (id: string, shopIds: string[]) =>
+        request<BusinessDetailDto>('PUT', `/businesses/${id}/shops`, { shopIds }),
+      remove: (id: string) => request<void>('DELETE', `/businesses/${id}`),
+      addPerson: (id: string, person: AddBusinessPersonRequest) =>
+        request<BusinessDetailDto>('POST', `/businesses/${id}/people`, person),
+      setRole: (id: string, userId: string, role: 'primary' | 'member') =>
+        request<BusinessDetailDto>('PATCH', `/businesses/${id}/people/${userId}`, { role }),
+      removePerson: (id: string, userId: string) =>
+        request<BusinessDetailDto>('DELETE', `/businesses/${id}/people/${userId}`),
+      updateLogin: (userId: string, changes: UpdateVendorLoginRequest) =>
+        request<void>('PATCH', `/vendor-logins/${userId}`, changes),
+      resendInvite: (userId: string) => request<void>('POST', `/vendor-logins/${userId}/invite`),
     },
 
     rosters: {

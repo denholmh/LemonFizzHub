@@ -3,6 +3,8 @@ import { Layout } from './components/Layout';
 import { RealtimeProvider } from './lib/realtime';
 import { useSession } from './lib/session';
 import { AdminPage } from './pages/Admin';
+import { BusinessesPage } from './pages/businesses/BusinessesPage';
+import { BusinessPage } from './pages/businesses/BusinessPage';
 import { DirectoryPage } from './pages/Directory';
 import { HomePage } from './pages/Home';
 import { LocationsPage } from './pages/Locations';
@@ -53,6 +55,8 @@ const router = createBrowserRouter([
       { path: '/shifts', element: <MyShiftsPage /> },
       { path: '/rosters', element: <RostersPage /> },
       { path: '/locations', element: <LocationsPage /> },
+      { path: '/businesses', element: <BusinessesPage /> },
+      { path: '/businesses/:id', element: <BusinessPage /> },
       { path: '/announcements', element: <PlannedPage area="announcements" /> },
       { path: '/knowledge', element: <PlannedPage area="knowledge" /> },
       { path: '*', element: <Navigate to="/" replace /> },

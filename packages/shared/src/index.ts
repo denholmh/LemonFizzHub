@@ -1,3 +1,4 @@
+export * from './businesses';
 export * from './domain';
 export * from './dto';
 export * from './permissions';

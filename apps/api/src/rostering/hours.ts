@@ -152,6 +152,61 @@ const canSeeHours = (actor: Actor, shopId: string) =>
 const blockQuery = z.object({ blockId: z.uuid() });
 const assignmentParams = z.object({ id: z.uuid() });
 
+/** Each business's hours at each open shop it trades at, in that shop's current block. */
+export async function currentHours(db: DbOrTx, businessIds: string[]): Promise<MyHoursDto[]> {
+  if (businessIds.length === 0) return [];
+  const links = await db
+    .select({
+      businessId: businessShops.businessId,
+      businessName: businesses.name,
+      shopId: shops.id,
+      shopName: shops.name,
+      timezone: shops.timezone,
+    })
+    .from(businessShops)
+    .innerJoin(businesses, eq(businesses.id, businessShops.businessId))
+    .innerJoin(shops, eq(shops.id, businessShops.shopId))
+    .where(
+      and(
+        inArray(businessShops.businessId, businessIds),
+        ne(businesses.status, 'former'),
+        eq(shops.active, true),
+      ),
+    )
+    .orderBy(asc(businesses.name), asc(shops.name));
+
+  const out: MyHoursDto[] = [];
+  const cache = new Map<string, { block: BlockRow; minutes: Map<string, Minutes> } | null>();
+  for (const link of links) {
+    if (!cache.has(link.shopId)) {
+      const block = await blockOn(db, link.shopId, todayIn(tzOr(link.timezone)));
+      cache.set(
+        link.shopId,
+        block ? { block, minutes: await creditedMinutes(db, link.shopId, block) } : null,
+      );
+    }
+    const current = cache.get(link.shopId);
+    if (!current) continue;
+    const [commitment] = await db
+      .select()
+      .from(hourCommitments)
+      .where(
+        and(eq(hourCommitments.blockId, current.block.id), eq(hourCommitments.businessId, link.businessId)),
+      )
+      .limit(1);
+    const m = current.minutes.get(link.businessId);
+    out.push({
+      business: { id: link.businessId, name: link.businessName },
+      shop: { id: link.shopId, name: link.shopName },
+      block: toBlockDto(current.block),
+      requiredMinutes: commitment?.requiredMinutes ?? null,
+      allocatedMinutes: m?.allocated ?? 0,
+      completedMinutes: m?.completed ?? 0,
+    });
+  }
+  return out;
+}
+
 export function hoursRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Required, allocated and completed hours for every business at a block's shop. */
   app.get('/hours', async (req) => {
@@ -166,57 +221,7 @@ export function hoursRoutes(app: FastifyInstance, ctx: AppContext) {
   /** A vendor's own hours in the current block at each shop they trade at. */
   app.get('/me/hours', async (req): Promise<MyHoursDto[]> => {
     const actor = requireActor(req);
-    if (actor.businessIds.length === 0) return [];
-    const links = await ctx.db
-      .select({
-        businessId: businessShops.businessId,
-        businessName: businesses.name,
-        shopId: shops.id,
-        shopName: shops.name,
-        timezone: shops.timezone,
-      })
-      .from(businessShops)
-      .innerJoin(businesses, eq(businesses.id, businessShops.businessId))
-      .innerJoin(shops, eq(shops.id, businessShops.shopId))
-      .where(
-        and(
-          inArray(businessShops.businessId, actor.businessIds),
-          ne(businesses.status, 'former'),
-          eq(shops.active, true),
-        ),
-      )
-      .orderBy(asc(businesses.name), asc(shops.name));
-
-    const out: MyHoursDto[] = [];
-    const cache = new Map<string, { block: BlockRow; minutes: Map<string, Minutes> } | null>();
-    for (const link of links) {
-      if (!cache.has(link.shopId)) {
-        const block = await blockOn(ctx.db, link.shopId, todayIn(tzOr(link.timezone)));
-        cache.set(
-          link.shopId,
-          block ? { block, minutes: await creditedMinutes(ctx.db, link.shopId, block) } : null,
-        );
-      }
-      const current = cache.get(link.shopId);
-      if (!current) continue;
-      const [commitment] = await ctx.db
-        .select()
-        .from(hourCommitments)
-        .where(
-          and(eq(hourCommitments.blockId, current.block.id), eq(hourCommitments.businessId, link.businessId)),
-        )
-        .limit(1);
-      const m = current.minutes.get(link.businessId);
-      out.push({
-        business: { id: link.businessId, name: link.businessName },
-        shop: { id: link.shopId, name: link.shopName },
-        block: toBlockDto(current.block),
-        requiredMinutes: commitment?.requiredMinutes ?? null,
-        allocatedMinutes: m?.allocated ?? 0,
-        completedMinutes: m?.completed ?? 0,
-      });
-    }
-    return out;
+    return currentHours(ctx.db, actor.businessIds);
   });
 
   /** Sets a business's required hours for a block. */

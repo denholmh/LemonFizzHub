@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   BookOpen,
+  Briefcase,
   CalendarDays,
   CalendarRange,
   Citrus,
@@ -54,6 +55,9 @@ export function Layout({ children }: { children: ReactNode }) {
   ];
   const manage: NavItem[] = me.isAdmin
     ? [
+        ...(hasPermission(me.permissions, me.isOwner, 'people.manage')
+          ? [{ to: '/businesses', label: 'Businesses', icon: <Briefcase /> }]
+          : []),
         { to: '/rosters', label: 'Rosters', icon: <CalendarRange /> },
         { to: '/announcements', label: 'Announcements', icon: <Megaphone />, soon: true },
         ...(hasPermission(me.permissions, me.isOwner, 'settings.manage')

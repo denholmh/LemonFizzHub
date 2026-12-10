@@ -1,13 +1,14 @@
 import type { DirectoryBusinessDto } from '@lemonfizz/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { Lock, Mail, MessagesSquare, Phone, Search, Users } from 'lucide-react';
+import { Lock, Mail, MessagesSquare, Pencil, Phone, Search, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Avatar, EmptyState, IconButton, PageHeader, Spinner } from '../components/ui';
 import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { useDirectory } from '../lib/queries';
 import { useMe } from '../lib/session';
+import { managesBusiness } from './businesses/common';
 
 function matches(b: DirectoryBusinessDto, q: string) {
   return [
@@ -101,7 +102,21 @@ export function DirectoryPage() {
             <div className="row" style={{ alignItems: 'flex-start' }}>
               <Avatar name={b.name} size={3} />
               <div className="grow">
-                <h2 id={`biz-${b.id}`}>{b.name}</h2>
+                <div className="row spread" style={{ alignItems: 'flex-start' }}>
+                  <h2 id={`biz-${b.id}`}>{b.name}</h2>
+                  {managesBusiness(
+                    me,
+                    b.shops.map((s) => s.id),
+                  ) ? (
+                    <Link
+                      to={`/businesses/${b.id}`}
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Manage ${b.name}`}
+                    >
+                      <Pencil aria-hidden /> Manage
+                    </Link>
+                  ) : null}
+                </div>
                 {b.craft ? <p className="muted small">{b.craft}</p> : null}
                 <div
                   className="row wrap"

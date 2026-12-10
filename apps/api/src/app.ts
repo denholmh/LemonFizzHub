@@ -12,6 +12,7 @@ import type { AppContext } from './context';
 import { HttpError } from './lib/errors';
 import type { PushProvider } from './notifications/push';
 import { notificationRoutes } from './notifications/routes';
+import { businessRoutes } from './people/businesses';
 import { peopleRoutes } from './people/routes';
 import { attachRealtime } from './realtime/server';
 import { rosteringRoutes } from './rostering/routes';
@@ -81,6 +82,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   chatRoutes(app, chat);
   notificationRoutes(app, ctx, options.push);
   adminRoutes(app, ctx, realtime);
+  businessRoutes(app, ctx, realtime);
   rosteringRoutes(app, ctx, realtime);
 
   return { app, realtime, chat };
