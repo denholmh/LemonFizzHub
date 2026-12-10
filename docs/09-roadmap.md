@@ -156,8 +156,12 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
 - **Exports:** hours for a shop's block as CSV (required, worked, still to come, in drafts, short by),
   alongside form answers. Both are recorded in the audit log.
 
-Next in M4: the vendor home ("things I need to do"), the admin dashboard and a spreadsheet import from
-Connecteam.
+- **Things to do:** the web and phone homes list everything waiting on the person, most pressing
+  first: new shifts to confirm, cover they've been asked to give, forms to fill in, tasks to finish and
+  announcements to confirm. Each opens the right screen. Built from what the apps already load, by one
+  shared function, so both show the same list.
+
+Next in M4: the admin dashboard and a spreadsheet import from Connecteam.
 
 ### Effect of Claire's clarifications
 

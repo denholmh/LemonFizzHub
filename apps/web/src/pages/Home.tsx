@@ -1,12 +1,25 @@
-import { dayLabel, messagePreview, timeRangeLabel } from '@lemonfizz/shared';
+import { buildTodo, dayLabel, messagePreview, type TodoKind, timeRangeLabel } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Bell, CalendarDays, MessagesSquare, ShieldCheck, Store, UserPlus, Users } from 'lucide-react';
+import {
+  Bell,
+  CalendarDays,
+  ClipboardList,
+  LifeBuoy,
+  ListChecks,
+  Megaphone,
+  MessagesSquare,
+  ShieldCheck,
+  Store,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { canManageAdmins, notificationTarget } from '../components/Layout';
 import { Avatar, Badge, EmptyState } from '../components/ui';
 import { api } from '../lib/api';
 import { greeting, plural, relative, shortTime } from '../lib/format';
+import { useMyForms } from '../lib/forms';
 import {
   KIND_LABEL,
   useConversations,
@@ -18,6 +31,8 @@ import {
 } from '../lib/queries';
 import { can, myShiftKeys, today as todayDate } from '../lib/rostering';
 import { useMe } from '../lib/session';
+import { useAnnouncements } from './Announcements';
+import { useMyTasks } from './Tasks';
 
 function Stat({
   icon,
@@ -96,6 +111,8 @@ export function HomePage() {
         />
         <Stat icon={<Users />} value={vendorCount} label="Vendor businesses" to="/directory" />
       </div>
+
+      <ThingsToDo />
 
       <div className="dashboard">
         <div className="stack">
@@ -311,6 +328,84 @@ function ShiftsCard() {
           </ul>
           {list.length > 6 ? <p className="small muted">and {list.length - 6} more</p> : null}
         </>
+      )}
+    </section>
+  );
+}
+
+const TODO_LINKS: Record<TodoKind, (id: string | null) => string> = {
+  shifts: () => '/shifts',
+  cover: () => '/shifts?tab=cover',
+  form: (id) => `/forms/${id}`,
+  task: () => '/tasks',
+  announcement: () => '/announcements',
+};
+
+const TODO_ICONS: Record<TodoKind, ReactNode> = {
+  shifts: <CalendarDays aria-hidden />,
+  cover: <LifeBuoy aria-hidden />,
+  form: <ClipboardList aria-hidden />,
+  task: <ListChecks aria-hidden />,
+  announcement: <Megaphone aria-hidden />,
+};
+
+/** Everything waiting on the person, most pressing first. Hidden for admins with nothing to do. */
+function ThingsToDo() {
+  const me = useMe();
+  const isVendor = me.businesses.length > 0;
+  const shifts = useQuery({
+    queryKey: [...myShiftKeys.all, 'next'],
+    queryFn: () => api.myShifts.list(),
+    enabled: isVendor,
+  });
+  const cover = useQuery({ queryKey: ['cover'], queryFn: api.cover.list });
+  const forms = useMyForms();
+  const tasks = useMyTasks();
+  const announcements = useAnnouncements();
+  const items = buildTodo({
+    shifts: shifts.data,
+    cover: cover.data,
+    forms: forms.data,
+    tasks: tasks.data,
+    announcements: announcements.data,
+  });
+  const loading = (isVendor && shifts.isPending) || forms.isPending || tasks.isPending;
+
+  if (!items.length && (!isVendor || loading)) return null;
+  return (
+    <section className="card todo" aria-labelledby="todo-heading">
+      <div className="card-header">
+        <h2 id="todo-heading">Things to do</h2>
+        {items.length ? <span className="small muted">{plural(items.length, 'thing')}</span> : null}
+      </div>
+      {items.length === 0 ? (
+        <p className="muted">You're all caught up.</p>
+      ) : (
+        <ul className="todo-list">
+          {items.slice(0, 8).map((item) => (
+            <li key={item.key}>
+              <Link
+                to={TODO_LINKS[item.kind](item.id)}
+                className={item.urgent ? 'todo-item urgent' : 'todo-item'}
+              >
+                <span className="todo-icon">{TODO_ICONS[item.kind]}</span>
+                <span className="grow">
+                  <strong>{item.title}</strong>
+                  <span className="small muted">{item.detail}</span>
+                </span>
+                {item.kind === 'shifts' ? (
+                  item.urgent ? (
+                    <span className="pill pill-danger">Soon</span>
+                  ) : null
+                ) : item.dueAt ? (
+                  <span className={item.urgent ? 'pill pill-danger' : 'pill'}>
+                    Due {shortTime(item.dueAt)}
+                  </span>
+                ) : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

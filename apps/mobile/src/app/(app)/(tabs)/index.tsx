@@ -1,6 +1,6 @@
-import { addDays, colors, hoursLabel, timeRangeLabel } from '@lemonfizz/shared';
+import { addDays, buildTodo, colors, hoursLabel, type TodoKind, timeRangeLabel } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { Card, Heading, Muted } from '../../../components/ui';
 import { api } from '../../../lib/api';
@@ -55,9 +55,7 @@ export default function Home() {
 
       <AnnouncementsCard />
 
-      <FormsCard />
-
-      <TasksCard />
+      <TodoCard />
 
       <ShiftsCard />
 
@@ -127,53 +125,63 @@ function AnnouncementsCard() {
   );
 }
 
-/** Tasks not yet done. Hidden when there are none. */
-function TasksCard() {
-  const list = useMyTasks();
-  const toDo = (list.data ?? []).filter((t) => !t.completedAt);
-  if (toDo.length === 0) return null;
-  const first = toDo[0];
-  const summary = `${toDo.length} to do`;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Tasks, ${summary}${first ? `: ${first.title}` : ''}`}
-      accessibilityHint="Opens your tasks"
-      onPress={() => router.push('/tasks')}
-    >
-      <Card style={{ borderLeftWidth: 5, borderLeftColor: colors.fizz }}>
-        <Text style={cardTitle}>Tasks</Text>
-        <Muted>{summary}</Muted>
-        {first ? (
-          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{first.title}</Text>
-        ) : null}
-      </Card>
-    </Pressable>
-  );
-}
+const TODO_ROUTES: Record<TodoKind, (id: string | null) => Href> = {
+  shifts: () => '/shifts',
+  cover: () => '/shifts',
+  form: (id) => `/forms/${id}`,
+  task: () => '/tasks',
+  announcement: () => '/announcements',
+};
 
-/** Forms waiting for an answer. Hidden when there are none. */
-function FormsCard() {
-  const list = useMyForms();
-  const toDo = (list.data ?? []).filter((f) => f.open && !f.submittedAt);
-  if (toDo.length === 0) return null;
-  const first = toDo[0];
-  const summary = `${toDo.length} to fill in`;
+/** Everything waiting on the person, most pressing first. Hidden when there's nothing. */
+function TodoCard() {
+  const me = useMe();
+  const isVendor = me.businesses.length > 0;
+  const shifts = useQuery({
+    queryKey: [...myShiftKeys.all, 'next'],
+    queryFn: () => api.myShifts.list(),
+    enabled: isVendor,
+  });
+  const cover = useQuery({ queryKey: ['cover'], queryFn: api.cover.list });
+  const items = buildTodo({
+    shifts: shifts.data,
+    cover: cover.data,
+    forms: useMyForms().data,
+    tasks: useMyTasks().data,
+    announcements: useAnnouncements().data,
+  });
+  if (items.length === 0) return null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Forms, ${summary}${first ? `: ${first.title}` : ''}`}
-      accessibilityHint="Opens your forms"
-      onPress={() => router.push(toDo.length === 1 && first ? `/forms/${first.id}` : '/forms')}
-    >
-      <Card style={{ borderLeftWidth: 5, borderLeftColor: colors.leaf }}>
-        <Text style={cardTitle}>Forms</Text>
-        <Muted>{summary}</Muted>
-        {first ? (
-          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{first.title}</Text>
-        ) : null}
-      </Card>
-    </Pressable>
+    <Card style={{ gap: 4, borderLeftWidth: 5, borderLeftColor: colors.leaf }}>
+      <Text accessibilityRole="header" style={cardTitle}>
+        Things to do
+      </Text>
+      <Muted>{items.length === 1 ? '1 thing' : `${items.length} things`}</Muted>
+      {items.slice(0, 6).map((item) => (
+        <Pressable
+          key={item.key}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.title}. ${item.detail}${item.dueAt && item.kind !== 'shifts' ? `. Due ${shortTime(item.dueAt)}` : ''}${item.urgent ? '. Soon' : ''}`}
+          onPress={() => router.push(TODO_ROUTES[item.kind](item.id))}
+          style={({ pressed }) => [
+            {
+              minHeight: 56,
+              justifyContent: 'center',
+              paddingVertical: 8,
+              borderTopWidth: 1,
+              borderTopColor: '#F0E9D2',
+            },
+            pressed && { opacity: 0.6 },
+          ]}
+        >
+          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{item.title}</Text>
+          <Text style={{ fontSize: 14, color: item.urgent ? colors.alert : colors.muted }}>
+            {item.detail}
+            {item.dueAt && item.kind !== 'shifts' ? ` · due ${shortTime(item.dueAt)}` : ''}
+          </Text>
+        </Pressable>
+      ))}
+    </Card>
   );
 }
 

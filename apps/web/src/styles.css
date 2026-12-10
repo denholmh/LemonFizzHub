@@ -2412,3 +2412,51 @@ a.link-card:hover {
   color: var(--muted);
   text-decoration: line-through;
 }
+
+/* Things to do */
+.todo {
+  margin-bottom: 1.25rem;
+}
+.todo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.todo-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+.todo-item:hover {
+  background: var(--surface-hover);
+}
+.todo-item .grow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.todo-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--lemon-soft);
+  color: var(--text);
+}
+.todo-item.urgent .todo-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.todo-icon svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
