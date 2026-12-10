@@ -90,7 +90,7 @@ FlyWP can create the stack from GitHub instead of steps 3–7; the stack is the 
   server in to `ghcr.io` (step 5).
 - **Environment:** the values from `.env.example`: `WEB_HOST`, `API_HOST`, `PROXY_NETWORK`,
   `POSTGRES_PASSWORD`, `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM`, `OWNER_EMAIL` and `OWNER_NAME`, plus the
-  optional push and app-link settings.
+  optional push and app-link settings, and `ANTHROPIC_API_KEY` to switch on the AI assistant.
 - **Domains:** both hostnames need DNS records pointing at the server. The proxy routes each one to its
   container from the `VIRTUAL_HOST` settings in the compose file.
 

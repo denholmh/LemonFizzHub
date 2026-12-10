@@ -8,18 +8,21 @@ import {
   RULE_KINDS,
   RULE_LIMITS,
   type RuleKind,
+  type RuleSuggestionDto,
   timeOf,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, ShieldCheck, Trash } from 'lucide-react';
+import { Check, Pencil, Plus, ShieldCheck, Sparkles, Trash } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { Button, Dialog, EmptyState, FormError, IconButton, Spinner, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { relative } from '../../lib/format';
-import { can, errorMessage, rosterKeys } from '../../lib/rostering';
+import { can, errorMessage, rosterKeys, useFeatures } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
 
 type Target = 'person' | 'business' | 'everyone';
+/** What the dialog edits: a saved rule, a new one, or a suggestion to check first. */
+type Editing = RosterRuleDto | 'new' | { draft: RuleSuggestionDto['rule'] } | null;
 
 /** Personal limits the automatic draft never breaks, at this roster's shop. */
 export function RulesTab({ roster }: { roster: RosterDto }) {
@@ -28,7 +31,8 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
   const toast = useToast();
   const shopId = roster.shop?.id ?? '';
   const rules = useQuery({ queryKey: rosterKeys.rules(shopId), queryFn: () => api.rules.list(shopId) });
-  const [editing, setEditing] = useState<RosterRuleDto | 'new' | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
+  const features = useFeatures();
   const [busy, setBusy] = useState<string | null>(null);
   const canChange = (r: RosterRuleDto) => can(me, 'roster.manage', r.shop?.id ?? null);
 
@@ -58,6 +62,8 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
           Add rule
         </Button>
       </div>
+
+      {features.data?.ai ? <DescribeRule roster={roster} onEdit={(draft) => setEditing({ draft })} /> : null}
 
       <div className="card table-wrap" style={{ padding: '0.25rem 0.5rem' }}>
         {rules.isPending ? (
@@ -138,15 +144,7 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
   );
 }
 
-function RuleDialog({
-  roster,
-  rule,
-  onClose,
-}: {
-  roster: RosterDto;
-  rule: RosterRuleDto | 'new' | null;
-  onClose: () => void;
-}) {
+function RuleDialog({ roster, rule, onClose }: { roster: RosterDto; rule: Editing; onClose: () => void }) {
   const me = useMe();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -168,6 +166,17 @@ function RuleDialog({
   useEffect(() => {
     if (!rule) return;
     setError(null);
+    if (typeof rule === 'object' && 'draft' in rule) {
+      const d = rule.draft;
+      setTarget(d.userId ? 'person' : d.businessId ? 'business' : 'everyone');
+      setUserId(d.userId ?? '');
+      setBusinessId(d.businessId ?? '');
+      setKind(d.kind);
+      setValue(d.value);
+      setEverywhere(!d.shopId);
+      setReason(d.reason ?? '');
+      return;
+    }
     if (rule === 'new') {
       setTarget('person');
       setUserId('');
@@ -220,10 +229,11 @@ function RuleDialog({
       reason: reason || null,
     };
     try {
-      if (rule && rule !== 'new') await api.rules.update(rule.id, body);
+      const saved = rule && rule !== 'new' && 'id' in rule;
+      if (saved) await api.rules.update(rule.id, body);
       else await api.rules.create(body);
       await queryClient.invalidateQueries({ queryKey: rosterKeys.all });
-      toast(rule === 'new' ? 'Rule added' : 'Rule saved');
+      toast(saved ? 'Rule saved' : 'Rule added');
       onClose();
     } catch (err) {
       setError(errorMessage(err, 'Could not save the rule.'));
@@ -236,12 +246,12 @@ function RuleDialog({
     <Dialog
       open={rule !== null}
       onClose={onClose}
-      title={rule === 'new' ? 'Add a rule' : 'Edit rule'}
+      title={rule && rule !== 'new' && 'id' in rule ? 'Edit rule' : 'Add a rule'}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" form={`${id}-form`} busy={busy}>
-            {rule === 'new' ? 'Add rule' : 'Save rule'}
+            {rule && rule !== 'new' && 'id' in rule ? 'Save rule' : 'Add rule'}
           </Button>
         </>
       }
@@ -441,5 +451,152 @@ function ValueInput({
         ))}
       </select>
     </div>
+  );
+}
+
+/** Describe rules in plain English; the AI assistant suggests them to check and add. */
+function DescribeRule({
+  roster,
+  onEdit,
+}: {
+  roster: RosterDto;
+  onEdit: (draft: RuleSuggestionDto['rule']) => void;
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const id = useId();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    suggestions: (RuleSuggestionDto & { added?: boolean })[];
+    questions: string[];
+    notCovered: string[];
+  } | null>(null);
+
+  async function suggest(e: FormEvent) {
+    e.preventDefault();
+    setBusy('suggest');
+    setError(null);
+    try {
+      setResult(await api.rules.interpret({ shopId: roster.shop?.id ?? '', text }));
+    } catch (err) {
+      setError(errorMessage(err, 'Could not read that. Try rewording it, or use Add rule.'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function add(index: number) {
+    const s = result?.suggestions[index];
+    if (!s || !result) return;
+    setBusy(String(index));
+    try {
+      await api.rules.create(s.rule);
+      await queryClient.invalidateQueries({ queryKey: rosterKeys.all });
+      setResult({
+        ...result,
+        suggestions: result.suggestions.map((x, i) => (i === index ? { ...x, added: true } : x)),
+      });
+      toast('Rule added');
+    } catch (err) {
+      toast(errorMessage(err, 'Could not add the rule.'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="card stack" aria-labelledby={`${id}-title`}>
+      <div>
+        <h2 id={`${id}-title`} style={{ fontSize: '1.05rem' }}>
+          <Sparkles aria-hidden className="inline-icon" /> Describe a rule
+        </h2>
+        <p className="small muted">
+          Write it as you'd say it. The assistant suggests rules for you to check; nothing is saved until you
+          add it. Names are replaced with codes before anything leaves the Hub.
+        </p>
+      </div>
+      <form className="stack" onSubmit={suggest}>
+        <label htmlFor={`${id}-text`} className="visually-hidden">
+          Describe the rule
+        </label>
+        <textarea
+          id={`${id}-text`}
+          className="textarea"
+          rows={2}
+          maxLength={1000}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="e.g. Maya can only do 2-hour shifts here, and Hills Honey Co need a clear day between shifts at any shop"
+        />
+        <div className="row">
+          <Button
+            type="submit"
+            icon={<Sparkles />}
+            busy={busy === 'suggest'}
+            disabled={text.trim().length < 3}
+          >
+            Suggest rules
+          </Button>
+        </div>
+      </form>
+      <FormError message={error} />
+      {result ? (
+        <div className="stack" aria-live="polite">
+          {result.suggestions.length ? (
+            <ul className="suggestions">
+              {result.suggestions.map((s, i) => (
+                <li
+                  key={`${s.rule.kind}-${s.rule.value}-${s.rule.userId ?? s.rule.businessId ?? 'all'}-${s.rule.shopId ?? 'all'}`}
+                  className="suggestion"
+                >
+                  <div className="grow">
+                    <strong>{s.description}</strong>
+                    <span className="small muted" style={{ display: 'block' }}>
+                      {s.who} · {s.where}
+                      {s.rule.reason ? ` · ${s.rule.reason}` : ''}
+                    </span>
+                  </div>
+                  {s.added ? (
+                    <span className="pill pill-leaf">
+                      <Check aria-hidden /> Added
+                    </span>
+                  ) : (
+                    <span className="row" style={{ '--gap': '0.35rem' } as React.CSSProperties}>
+                      <Button size="sm" onClick={() => onEdit(s.rule)}>
+                        Edit first
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        busy={busy === String(i)}
+                        onClick={() => void add(i)}
+                      >
+                        Add
+                      </Button>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="small muted">No rules came out of that.</p>
+          )}
+          {result.questions.length ? (
+            <div className="callout">
+              <span>
+                <strong>To check:</strong> {result.questions.join(' ')}
+              </span>
+            </div>
+          ) : null}
+          {result.notCovered.length ? (
+            <p className="small muted">
+              <strong>Not a rule the engine follows yet:</strong> {result.notCovered.join('; ')}.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }

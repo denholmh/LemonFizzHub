@@ -37,6 +37,13 @@ const envSchema = z.object({
   /** Optional: enables Expo "enhanced push security". */
   EXPO_ACCESS_TOKEN: z.string().optional(),
 
+  /**
+   * Turns on the AI assistant (rules in plain English, draft explanations). Without it the app
+   * works fully; those shortcuts are hidden.
+   */
+  ANTHROPIC_API_KEY: z.string().optional(),
+  AI_MODEL: z.string().default('claude-opus-5-5'),
+
   /** The roster engine (services/roster-engine) on the private network. */
   ENGINE_URL: z.url().default('http://localhost:8000'),
 

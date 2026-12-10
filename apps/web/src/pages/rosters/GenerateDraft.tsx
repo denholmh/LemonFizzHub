@@ -16,7 +16,7 @@ import { useId, useState } from 'react';
 import { Button, Dialog, FormError, IconButton, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { plural, relative } from '../../lib/format';
-import { errorMessage, percent, rosterKeys, today } from '../../lib/rostering';
+import { errorMessage, percent, rosterKeys, today, useFeatures } from '../../lib/rostering';
 
 const HALF_HOURS = Array.from({ length: 21 }, (_, i) => 120 + i * 30); // 2 to 12 hours
 
@@ -217,8 +217,25 @@ export function GenerateDialog({
 /** How an automatic draft went: coverage, gaps, and each business against its share. */
 export function RunPanel({ run, onDismiss }: { run: RosterRunDto; onDismiss: () => void }) {
   const titleId = useId();
+  const queryClient = useQueryClient();
+  const features = useFeatures();
+  const [explaining, setExplaining] = useState(false);
+  const [explainError, setExplainError] = useState<string | null>(null);
   const covered = percent(run.coveredMinutes, run.neededMinutes);
   const flags = [...new Set(run.businesses.flatMap((b) => b.flags))] as RunFlag[];
+
+  async function explain() {
+    setExplaining(true);
+    setExplainError(null);
+    try {
+      await api.rosters.explainRun(run.rosterId, run.id);
+      await queryClient.invalidateQueries({ queryKey: rosterKeys.runs(run.rosterId) });
+    } catch (err) {
+      setExplainError(errorMessage(err, 'Could not explain this draft.'));
+    } finally {
+      setExplaining(false);
+    }
+  }
   return (
     <section className="card stack run-panel" aria-labelledby={titleId}>
       <div className="card-header" style={{ marginBottom: 0 }}>
@@ -249,6 +266,20 @@ export function RunPanel({ run, onDismiss }: { run: RosterRunDto; onDismiss: () 
         {run.replaced ? <span className="pill">{plural(run.replaced, 'old draft')} replaced</span> : null}
         {run.kept ? <span className="pill">{plural(run.kept, 'shift')} kept</span> : null}
       </div>
+
+      {run.explanation ? (
+        <div className="explanation" role="note" aria-label="What the assistant says about this draft">
+          <Sparkles aria-hidden className="inline-icon" />
+          <p>{run.explanation}</p>
+        </div>
+      ) : features.data?.ai ? (
+        <div className="row wrap">
+          <Button size="sm" icon={<Sparkles />} busy={explaining} onClick={() => void explain()}>
+            Explain this draft
+          </Button>
+          <FormError message={explainError} />
+        </div>
+      ) : null}
 
       {run.demandRatio !== null && Math.abs(run.demandRatio - 1) >= 0.01 ? (
         <div className="callout">
@@ -304,7 +335,7 @@ export function RunPanel({ run, onDismiss }: { run: RosterRunDto; onDismiss: () 
                   </td>
                   <td>
                     {hoursLabel(b.assignedMinutes)}
-                    {b.targetMinutes ? (
+                    {b.targetMinutes >= run.minShiftMinutes ? (
                       <span className="small muted">
                         {' '}
                         ({Math.round((b.assignedMinutes / b.targetMinutes) * 100)}% of share)

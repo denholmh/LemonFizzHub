@@ -27,11 +27,13 @@ import type {
   CreditRequest,
   DevicePlatform,
   DirectoryBusinessDto,
+  FeaturesDto,
   FillResultDto,
   GenerateRequest,
   GroupDto,
   GroupRequest,
   HoursReportDto,
+  InterpretRuleRequest,
   InvitePersonRequest,
   LocationDto,
   MeDto,
@@ -51,6 +53,7 @@ import type {
   RosterRequest,
   RosterRuleDto,
   RosterRunDto,
+  RuleInterpretationDto,
   RuleRequest,
   ShiftDto,
   ShopSummary,
@@ -293,6 +296,9 @@ export function createApiClient(options: ApiClientOptions) {
       generate: (id: string, body: GenerateRequest) =>
         request<RosterRunDto>('POST', `/rosters/${id}/generate`, body),
       runs: (id: string) => request<RosterRunDto[]>('GET', `/rosters/${id}/runs`),
+      /** A plain-English summary of a draft (AI), kept with it. */
+      explainRun: (id: string, runId: string) =>
+        request<{ explanation: string }>('POST', `/rosters/${id}/runs/${runId}/explain`),
     },
 
     shifts: {
@@ -318,7 +324,12 @@ export function createApiClient(options: ApiClientOptions) {
       hours: () => request<MyHoursDto[]>('GET', '/me/hours'),
     },
 
+    features: () => request<FeaturesDto>('GET', '/features'),
+
     rules: {
+      /** Reads rules from a plain-English description (AI). Suggestions only; saves nothing. */
+      interpret: (body: InterpretRuleRequest) =>
+        request<RuleInterpretationDto>('POST', '/rules/interpret', body),
       /** Rules that apply at a shop: its own and every-shop rules. */
       list: (shopId: string) => request<RosterRuleDto[]>('GET', `/rules?shopId=${shopId}`),
       create: (body: RuleRequest) => request<RosterRuleDto>('POST', '/rules', body),

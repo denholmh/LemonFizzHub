@@ -49,8 +49,11 @@ type Summary = Omit<RosterRunDto, 'id' | 'rosterId' | 'from' | 'to' | 'createdBy
 const DAY = 24 * 60;
 /** The longest gap a rule can ask for between shifts (RULE_LIMITS.rest_days). */
 const MAX_REST_DAYS = RULE_LIMITS.rest_days[1];
-/** Under its share by more than this, a business is flagged; shifts come in whole lengths. */
-const shortBy = (target: number) => Math.max(60, target * 0.1);
+/**
+ * Under its share by more than this, a business is flagged. Shifts come in whole lengths, so
+ * anything under half the shortest shift is just rounding.
+ */
+const shortBy = (target: number, shortestShift: number) => Math.max(60, shortestShift / 2, target * 0.1);
 
 /**
  * Drafts a shop roster for a date range with the rostering engine.
@@ -404,6 +407,7 @@ export async function generateDraft(
   const neededMinutes = engineDays.reduce((sum, d) => sum + (d.closes - d.opens) * d.staff, 0);
   const gapMinutes = result.gaps.reduce((sum, g) => sum + (g.end - g.start) * g.missing, 0);
   const summary: Summary = {
+    explanation: null,
     status: result.status,
     seconds: result.seconds,
     minShiftMinutes: input.minShiftMinutes,
@@ -432,7 +436,7 @@ export async function generateDraft(
         if (!req) flags.push('no_target');
         else {
           if (demandRatio !== null && demandRatio < 1) flags.push('low_demand');
-          if (assignedMinutes < targetMinutes - shortBy(targetMinutes)) {
+          if (assignedMinutes < targetMinutes - shortBy(targetMinutes, input.minShiftMinutes)) {
             flags.push(capacityMinutes < targetMinutes ? 'limited_availability' : 'coverage_tradeoff');
           }
         }
@@ -525,6 +529,7 @@ export async function listRuns(ctx: AppContext, rosterId: string, limit = 10): P
     from: run.from,
     to: run.to,
     ...(run.summary as unknown as Summary),
+    explanation: (run.summary as { explanation?: string | null }).explanation ?? null,
     createdBy: run.createdBy && userName ? { id: run.createdBy, name: userName } : null,
     createdAt: run.createdAt.toISOString(),
   }));

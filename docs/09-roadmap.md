@@ -88,8 +88,12 @@ engine, and a browser check):
 - **Rule warnings** on shifts added or changed by hand, and **one-day drafts** that leave the rest of
   the week alone.
 
-Next in M2: soft preferences, background runs with live progress, then the AI layer (rules in plain
-English, draft explanations, conversational changes).
+- **AI assistant** (off until a Claude API key is set): rules described in plain English become rule
+  suggestions to check and add, and each automatic draft can be explained in a few sentences. Names
+  are replaced with codes before anything is sent.
+
+Next in M2: soft preferences, background runs with live progress, and conversational adjustments
+("give Sam fewer Saturdays") through the assistant's tools.
 
 ### Effect of Claire's clarifications
 

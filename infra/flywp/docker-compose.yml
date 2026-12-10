@@ -35,6 +35,8 @@ x-api-env: &api-env
   OWNER_NAME: ${OWNER_NAME:-Owner}
   TRUST_PROXY: "true"
   ENGINE_URL: http://engine:8000
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
 
 x-api-image: &api-image ${API_IMAGE:-ghcr.io/denholmh/lemonfizzhub/api}:${IMAGE_TAG:-latest}
 

@@ -49,6 +49,10 @@ export const myShiftKeys = {
 
 export const useRosters = () => useQuery({ queryKey: rosterKeys.list(), queryFn: api.rosters.list });
 
+/** What's switched on, such as the AI assistant. Rarely changes. */
+export const useFeatures = () =>
+  useQuery({ queryKey: ['features'], queryFn: api.features, staleTime: 10 * 60_000 });
+
 export const useRosterShifts = (rosterId: string | undefined, from: string) =>
   useQuery({
     queryKey: rosterKeys.shifts(rosterId ?? '', from),

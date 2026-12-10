@@ -55,9 +55,21 @@ the web roster builder):
 - **Time:** a request waits for the draft, usually 4 to 10 seconds a week. The solver stops at a time
   limit (5 seconds plus one per day, at most 30) or once its best draft hasn't improved for 3 seconds.
 
+The first two AI features are built too, and stay off until a Claude API key is set
+(`ANTHROPIC_API_KEY`):
+
+- **Rules in plain English** (_Describe a rule_ on the Rules tab): names in the admin's text are
+  replaced with references (P1, B1) before it's sent, the reply is structured output matching the rule
+  kinds, and each suggestion is checked against the same validation as the form and against the
+  admin's shops. The admin adds each one, or edits it first; questions and parts that aren't a rule
+  kind yet are shown alongside.
+- **Draft explanations** (_Explain this draft_ on the draft summary): the draft's figures, with
+  businesses as references, turned into a few plain sentences; kept with the draft so it's asked for
+  once.
+
 Not built yet: soft preferences (preferred times and shops, full days), requiring _Override
 allocations_ to break a rule by hand, background runs with live progress, stability between runs, and
-the AI layer.
+conversational adjustments.
 
 ## Answers to the meeting-notes questions
 

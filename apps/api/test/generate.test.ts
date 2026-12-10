@@ -135,7 +135,7 @@ describe.skipIf(!engine)('automatic drafts', () => {
     for (const b of run.businesses) {
       expect(b.requiredMinutes).toBeGreaterThan(0);
       expect(b.targetMinutes).toBeGreaterThanOrEqual(0);
-      if (b.assignedMinutes < b.targetMinutes - Math.max(60, b.targetMinutes * 0.1)) {
+      if (b.assignedMinutes < b.targetMinutes - Math.max(90, b.targetMinutes * 0.1)) {
         expect(b.flags.length).toBeGreaterThan(0);
       }
     }

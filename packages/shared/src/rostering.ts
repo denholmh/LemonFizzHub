@@ -336,6 +336,8 @@ export interface RosterRunDto {
   demandRatio: number | null;
   gaps: RunGapDto[];
   businesses: RunBusinessDto[];
+  /** A plain-English summary by the AI assistant, once asked for. */
+  explanation: string | null;
   createdBy: UserRef | null;
   createdAt: string;
 }
@@ -397,6 +399,37 @@ export function describeRule(kind: RuleKind, value: number): string {
     case 'latest_finish':
       return `Finishes by ${clock(value)}`;
   }
+}
+
+/** A rule Claude read from an admin's description, for them to check before saving. */
+export interface RuleSuggestionDto {
+  rule: {
+    kind: RuleKind;
+    value: number;
+    userId: string | null;
+    businessId: string | null;
+    shopId: string | null;
+    reason: string | null;
+  };
+  /** "Maya Thompson", "Hills Honey Co (business)" or "Everyone". */
+  who: string;
+  /** A shop's name, or "Every shop". */
+  where: string;
+  description: string;
+}
+
+export interface RuleInterpretationDto {
+  suggestions: RuleSuggestionDto[];
+  /** Things to clear up, such as which days count as school days. */
+  questions: string[];
+  /** Parts that aren't one of the rule kinds yet, such as preferences. */
+  notCovered: string[];
+}
+
+/** What's switched on for this installation. */
+export interface FeaturesDto {
+  /** The AI assistant: rules in plain English and draft explanations. Needs a Claude API key. */
+  ai: boolean;
 }
 
 export interface RosterRuleDto {
@@ -624,6 +657,12 @@ export const ruleSchema = z
     { message: "That value isn't allowed for this rule", path: ['value'] },
   );
 export type RuleRequest = z.input<typeof ruleSchema>;
+
+export const interpretRuleSchema = z.object({
+  shopId: z.uuid(),
+  text: z.string().trim().min(3, 'Describe the rule').max(1000),
+});
+export type InterpretRuleRequest = z.input<typeof interpretRuleSchema>;
 
 /** Longest range the engine drafts in one go. */
 export const GENERATE_MAX_DAYS = 28;

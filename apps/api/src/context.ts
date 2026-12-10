@@ -2,6 +2,7 @@ import type { ServerToClientEvents } from '@lemonfizz/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
+import { claudeAssistant, type RosterAssistant } from './ai/assistant';
 import { AccessTokens } from './auth/tokens';
 import type { Config } from './config';
 import { createDb, type Db } from './db/client';
@@ -32,12 +33,15 @@ export interface AppContext {
   tokens: AccessTokens;
   /** Drafts rosters (services/roster-engine). */
   engine: RosterEngine;
+  /** The AI assistant, or null when no Claude API key is set. */
+  assistant: RosterAssistant | null;
   log: FastifyBaseLogger;
 }
 
 export interface ContextOverrides {
   mailer?: Mailer;
   engine?: RosterEngine;
+  assistant?: RosterAssistant | null;
 }
 
 export function createContext(
@@ -56,6 +60,12 @@ export function createContext(
     mailer: overrides.mailer ?? createMailer(config, log),
     tokens: new AccessTokens(config.JWT_SECRET, config.ACCESS_TOKEN_TTL_MINUTES),
     engine: overrides.engine ?? httpEngine(config.ENGINE_URL),
+    assistant:
+      overrides.assistant !== undefined
+        ? overrides.assistant
+        : config.ANTHROPIC_API_KEY
+          ? claudeAssistant(config.ANTHROPIC_API_KEY, config.AI_MODEL, log)
+          : null,
     log,
   };
 }
