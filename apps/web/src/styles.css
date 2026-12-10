@@ -13,7 +13,7 @@
   --leaf-soft: #e3f1e9;
   --fizz: #ff7fa5;
   --fizz-soft: #ffe4ec;
-  --danger: #c93b3b;
+  --danger: #b83232;
   --danger-soft: #fde8e8;
 
   --bg: #fbf8ef;
@@ -671,6 +671,9 @@ fieldset.chips {
   color: var(--bg);
   border-color: var(--text);
 }
+.chip[aria-pressed="true"] .muted {
+  color: inherit;
+}
 
 /* ---------- Tables ---------- */
 
@@ -1300,7 +1303,7 @@ main.content {
   margin-top: 0.15rem;
 }
 .msg.mine .bubble time {
-  color: rgb(35 38 43 / 0.65);
+  color: rgb(35 38 43 / 0.78);
 }
 .msg.pending .bubble {
   opacity: 0.6;
@@ -1497,13 +1500,26 @@ main.content {
   max-width: 20rem;
   padding: 0.5rem 0.65rem;
   border-radius: 0.75rem;
-  background: rgb(255 255 255 / 0.55);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   color: inherit;
   text-decoration: none;
 }
 .file-card:hover {
+  background: var(--surface-hover);
+}
+/* In your own (lemon) bubbles: a pale card with dark text, in either theme. */
+.msg.mine .file-card {
+  background: rgb(255 255 255 / 0.55);
+  border-color: rgb(35 38 43 / 0.12);
+  color: var(--on-lemon);
+}
+.msg.mine .file-card:hover {
   background: rgb(255 255 255 / 0.8);
+}
+.msg.mine .file-card .meta,
+.msg.mine .file-card > svg:last-of-type {
+  color: rgb(35 38 43 / 0.78);
 }
 .file-card > svg {
   width: 1.3rem;
@@ -2391,7 +2407,7 @@ a.link-card:hover {
   margin: 0;
 }
 .task-card.done {
-  opacity: 0.8;
+  background: var(--surface-2);
 }
 .checklist {
   list-style: none;

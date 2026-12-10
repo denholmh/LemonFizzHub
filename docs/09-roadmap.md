@@ -182,6 +182,13 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   keeps chats in step, can email sign-in links, and is recorded in the audit log. Running the same
   sheet again changes nothing.
 
+- **Accessibility checks:** automated WCAG 2.2 A and AA checks (axe) over every main web page as an
+  admin and a vendor, in light and dark themes (60 page views), now pass; contrast was raised on
+  danger labels, chat bubbles, file cards, finished tasks and the phone's segmented tabs. On the phone,
+  list rows and cards keep descriptive names that start with their visible title ("Blackwood. Shop
+  chat. 2 unread…"): voice control can still say the title, and screen readers hear more than the raw
+  text. This doesn't replace testing with vendors who use screen readers.
+
 Code for release 1 is complete. What's left in M4 is with people: an accessibility review and task
 testing with vendors, store submission, a shadow block alongside Connecteam, and go-live support.
 

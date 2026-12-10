@@ -446,7 +446,8 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   segmentSelected: { backgroundColor: colors.white },
-  segmentText: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  // Darker than muted: the segmented track is darker than the page (5:1 contrast).
+  segmentText: { fontSize: 15, fontWeight: '600', color: '#5F636A' },
   choice: {
     minHeight: 56,
     flexDirection: 'row',
