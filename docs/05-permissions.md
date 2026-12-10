@@ -70,6 +70,6 @@ honour the shop limits on an assignment; the others apply across the whole organ
   the record being read or changed.
 - Lists are filtered to the shops an admin can act on.
 - Confidential fields are only added to responses after a permission check.
-- Sensitive actions (access changes, exports, overrides, confidential record views) will be written to
-  the audit log.
+- Sensitive actions (access changes, exports, overrides, confidential record views) are written to
+  the audit log, which people with _Add and remove admins_ read under Team & access → Activity.
 - Tests cover the rules above (`apps/api/test/permissions.test.ts`).

@@ -37,25 +37,14 @@ import {
   useToast,
 } from '../components/ui';
 import { api } from '../lib/api';
+import { downloadText } from '../lib/download';
 import { plural, relative } from '../lib/format';
 import { formKeys, when } from '../lib/forms';
 import { errorMessage } from '../lib/rostering';
 
-/** Saves text as a file in the browser. */
-function download(fileName: string, text: string, type = 'text/csv;charset=utf-8') {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 async function exportCsv(assignmentId: string) {
   const { fileName, csv } = await api.forms.export(assignmentId);
-  download(fileName, csv);
+  downloadText(fileName, csv);
 }
 
 // ─── Library ─────────────────────────────────────────────────────────────────

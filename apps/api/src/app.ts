@@ -6,6 +6,7 @@ import Fastify, { type FastifyBaseLogger } from 'fastify';
 import { adminRoutes } from './admin/routes';
 import { aiRoutes } from './ai/routes';
 import { announcementRoutes } from './announcements/routes';
+import { auditRoutes } from './audit/log';
 import { registerAuth } from './auth/plugin';
 import { authRoutes } from './auth/routes';
 import { chatRoutes } from './chat/routes';
@@ -89,6 +90,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   chatRoutes(app, chat);
   notificationRoutes(app, ctx, options.push);
   adminRoutes(app, ctx, realtime);
+  auditRoutes(app, ctx);
   businessRoutes(app, ctx, realtime);
   rosteringRoutes(app, ctx, realtime);
   aiRoutes(app, ctx);

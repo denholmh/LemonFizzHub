@@ -189,11 +189,11 @@ team members) and, with confidential access, plan and private notes. Business na
 
 ## Access control
 
-| Table                  | Purpose                                                                                                    |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
-| ✅ `admin_roles`       | Owner-defined roles, each a set of permissions from the catalogue in `packages/shared/src/permissions.ts`. |
-| ✅ `admin_assignments` | User × role × shop (or all shops). A person can hold different roles in different shops.                   |
-| `audit_log`            | Sensitive actions: admin changes, exports, overrides, confidential record views.                           |
+| Table                  | Purpose                                                                                                                                                                                                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ✅ `admin_roles`       | Owner-defined roles, each a set of permissions from the catalogue in `packages/shared/src/permissions.ts`.                                                                                                                                                                                                                            |
+| ✅ `admin_assignments` | User × role × shop (or all shops). A person can hold different roles in different shops.                                                                                                                                                                                                                                              |
+| ✅ `audit_events`      | Sensitive actions: admin roles and access changes, people added, confidential business details seen or changed, businesses deleted, logins added, removed or changed, required hours and credited-shop overrides, and exports. Who (with their name copied in), when, what it was about, and one line in plain words. Kept two years. |
 
 Details in [permissions](05-permissions.md).
 

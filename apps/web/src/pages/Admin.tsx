@@ -4,12 +4,13 @@ import {
   type AdminDto,
   type AdminPersonDto,
   type AdminRoleDto,
+  AUDIT_ACTIONS,
   PERMISSION_KEYS,
   PERMISSIONS,
   type Permission,
   type ShopSummary,
 } from '@lemonfizz/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Crown, Lock, Pencil, Plus, Search, ShieldCheck, Trash, UserPlus, X } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -45,7 +46,8 @@ const errorMessage = (err: unknown, fallback: string) =>
 export function AdminPage() {
   const me = useMe();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'roles' ? 'roles' : 'people';
+  const requested = params.get('tab');
+  const tab = requested === 'roles' || requested === 'activity' ? requested : 'people';
 
   if (!canManageAdmins(me)) {
     return (
@@ -81,8 +83,16 @@ export function AdminPage() {
         >
           Roles
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'activity'}
+          onClick={() => setParams({ tab: 'activity' }, { replace: true })}
+        >
+          Activity
+        </button>
       </div>
-      {tab === 'people' ? <PeopleTab /> : <RolesTab />}
+      {tab === 'people' ? <PeopleTab /> : tab === 'roles' ? <RolesTab /> : <ActivityTab />}
     </div>
   );
 }
@@ -813,5 +823,87 @@ function RoleDialog({ role, onClose }: { role: AdminRoleDto | 'new' | null; onCl
         ) : null}
       </form>
     </Dialog>
+  );
+}
+
+// ─── Activity ────────────────────────────────────────────────────────────────
+
+/** The audit log: access changes, confidential details seen or changed, exports and hours overrides. */
+function ActivityTab() {
+  const [action, setAction] = useState('');
+  const log = useInfiniteQuery({
+    queryKey: ['admin', 'audit', action],
+    queryFn: ({ pageParam }) =>
+      api.admin.audit({ action: action || undefined, before: pageParam ?? undefined }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextBefore,
+  });
+  const events = log.data?.pages.flatMap((p) => p.events) ?? [];
+
+  return (
+    <section className="stack" aria-label="Activity">
+      <div className="row wrap spread" style={{ alignItems: 'flex-end' }}>
+        <p className="muted" style={{ margin: 0, maxWidth: '40rem' }}>
+          A record of admin access changes, confidential details seen or changed, exports and hours overrides.
+          Kept for two years.
+        </p>
+        <div className="field">
+          <label htmlFor="audit-action">Show</label>
+          <select
+            id="audit-action"
+            className="select"
+            value={action}
+            onChange={(e) => setAction(e.target.value)}
+          >
+            <option value="">Everything</option>
+            {Object.entries(AUDIT_ACTIONS).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {log.isPending ? (
+        <Spinner />
+      ) : events.length === 0 ? (
+        <div className="card">
+          <EmptyState icon={<ShieldCheck />} title="Nothing recorded yet" />
+        </div>
+      ) : (
+        <div className="card table-scroll">
+          <table className="table">
+            <caption className="visually-hidden">Activity, newest first</caption>
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Who</th>
+                <th scope="col">What</th>
+                <th scope="col">Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((e) => (
+                <tr key={e.id}>
+                  <td className="small" title={new Date(e.at).toLocaleString('en-AU')}>
+                    {relative(e.at)}
+                  </td>
+                  <td>{e.actor.name}</td>
+                  <td>{e.actionLabel}</td>
+                  <td>{e.summary}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {log.hasNextPage ? (
+        <div>
+          <Button busy={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
+            Show older
+          </Button>
+        </div>
+      ) : null}
+    </section>
   );
 }

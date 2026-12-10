@@ -1,6 +1,7 @@
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { sendDueAnnouncements } from './announcements/routes';
+import { pruneAudit } from './audit/log';
 import { loadConfig } from './config';
 import { createDb } from './db/client';
 import { removeStaleUploads } from './files/routes';
@@ -43,7 +44,8 @@ worker.on('ready', () => log.info('worker ready'));
 /**
  * Every minute: send scheduled announcements and forms that are due. Every five: cover requests
  * past their deadline go to the admins, and forms closing (or tasks due) within a day remind
- * whoever hasn't finished. Every hour: remove uploads nobody sent.
+ * whoever hasn't finished. Every hour: remove uploads nobody sent. Every day: drop audit events
+ * over two years old.
  */
 let checking = false;
 let tick = 0;
@@ -66,6 +68,10 @@ const scheduled = async () => {
     if (tick % 60 === 0) {
       const removed = await removeStaleUploads({ db, files });
       if (removed) log.info({ removed }, 'unsent uploads removed');
+    }
+    if (tick % 1440 === 0) {
+      const pruned = await pruneAudit(db);
+      if (pruned) log.info({ pruned }, 'old audit events removed');
     }
     tick++;
   } catch (err) {

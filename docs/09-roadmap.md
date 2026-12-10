@@ -147,6 +147,18 @@ Next in M2: soft preferences, background runs with live progress, and conversati
 
 M3 is complete apart from onboarding checklists, which wait for agreements (M4).
 
+### M4 progress
+
+- **Audit log:** admin roles and access changes, people added, confidential business details seen or
+  changed, businesses deleted, logins added, removed or changed, required hours and credited-shop
+  overrides, and exports are recorded with who, when and what. The owner and access managers read it,
+  filtered by kind, under Team & access → _Activity_. Events are kept for two years.
+- **Exports:** hours for a shop's block as CSV (required, worked, still to come, in drafts, short by),
+  alongside form answers. Both are recorded in the audit log.
+
+Next in M4: the vendor home ("things I need to do"), the admin dashboard and a spreadsheet import from
+Connecteam.
+
 ### Effect of Claire's clarifications
 
 Compared with the scope before her email:

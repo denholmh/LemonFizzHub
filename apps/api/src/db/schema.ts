@@ -937,6 +937,38 @@ export const taskAssignments = pgTable(
   ],
 );
 
+// ─── Audit log ───────────────────────────────────────────────────────────────
+
+/**
+ * Who did what, for the things that need a record: admin access changes, confidential business
+ * details seen or changed, exports and hours overrides. Written alongside the change; never edited.
+ * Names are copied in, so the record still reads properly after someone leaves.
+ */
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: uuid().primaryKey(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    actorId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    actorName: text().notNull(),
+    /** e.g. admin.access_changed, business.confidential_viewed, export.hours. */
+    action: text().notNull(),
+    /** What it was about: a business, a person, a role, a form… and its name at the time. */
+    targetType: text(),
+    targetId: uuid(),
+    targetName: text(),
+    /** One line in plain words. */
+    summary: text().notNull(),
+    details: jsonb().$type<Record<string, unknown>>(),
+    ip: text(),
+  },
+  (t) => [
+    index('audit_events_at_idx').on(t.at),
+    index('audit_events_actor_idx').on(t.actorId, t.at),
+    index('audit_events_target_idx').on(t.targetId, t.at),
+  ],
+);
+
 // ─── Calendar feeds ──────────────────────────────────────────────────────────
 
 /**

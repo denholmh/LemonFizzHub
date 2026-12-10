@@ -4,6 +4,7 @@ import { asc, eq, inArray, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { computeEffectivePermissions } from '../access/actor';
+import { audit } from '../audit/log';
 import { requirePermission } from '../auth/plugin';
 import { requestMagicLink } from '../auth/service';
 import { syncAllDerivedConversations } from '../chat/membership';
@@ -82,6 +83,16 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: Rea
       .onConflictDoNothing()
       .returning();
     if (!row) throw conflict('A role with that name already exists');
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'admin.role_created',
+        summary: `Created the role ${row.name}: ${row.permissions.join(', ') || 'no permissions'}`,
+        target: { type: 'role', id: row.id, name: row.name },
+      },
+      req,
+    );
     return reply.code(201).send(toRoleDto(row));
   });
 
@@ -100,6 +111,24 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: Rea
       .set({ ...input, updatedAt: new Date() })
       .where(eq(adminRoles.id, id))
       .returning();
+    const added = input.permissions.filter((p) => !existing.permissions.includes(p));
+    const removed = existing.permissions.filter((p) => !(input.permissions as string[]).includes(p));
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'admin.role_changed',
+        summary: [
+          `Changed the role ${input.name}`,
+          added.length ? `added ${added.join(', ')}` : null,
+          removed.length ? `removed ${removed.join(', ')}` : null,
+        ]
+          .filter(Boolean)
+          .join('; '),
+        target: { type: 'role', id, name: input.name },
+      },
+      req,
+    );
     await resyncChats();
     return toRoleDto(row ?? existing);
   });
@@ -111,6 +140,16 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: Rea
     if (!existing) throw notFound('Role not found');
     if (existing.permissions.includes('admins.manage') && !actor.isOwner) throw forbidden();
     await ctx.db.delete(adminRoles).where(eq(adminRoles.id, id));
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'admin.role_deleted',
+        summary: `Deleted the role ${existing.name}`,
+        target: { type: 'role', id, name: existing.name },
+      },
+      req,
+    );
     await resyncChats();
     return reply.code(204).send();
   });
@@ -147,7 +186,7 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: Rea
 
   /** Adds a person (typically staff who will become an admin) and optionally emails them a sign-in link. */
   app.post('/admin/people', async (req, reply) => {
-    requirePermission(req, 'admins.manage');
+    const actor = requirePermission(req, 'admins.manage');
     const input = parse(invitePersonSchema, req.body);
     const [row] = await ctx.db
       .insert(users)
@@ -155,6 +194,16 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: Rea
       .onConflictDoNothing()
       .returning({ id: users.id });
     if (!row) throw conflict('Someone with that email already has a login');
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'admin.person_added',
+        summary: `Added ${input.name} (${input.email})`,
+        target: { type: 'person', id: row.id, name: input.name },
+      },
+      req,
+    );
     if (input.sendInvite) await requestMagicLink(ctx, input.email);
     const person = (await listPeople()).find((p) => p.id === row.id);
     return reply.code(201).send(person);
@@ -190,7 +239,35 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext, realtime: Rea
       if (found.length !== shopIds.length) throw badRequest('Unknown shop');
     }
 
+    const shopNames = new Map(
+      (shopIds.length
+        ? await ctx.db
+            .select({ id: shops.id, name: shops.name })
+            .from(shops)
+            .where(inArray(shops.id, shopIds))
+        : []
+      ).map((s) => [s.id, s.name]),
+    );
+    const describe = assignments
+      .map(
+        (a) =>
+          `${roles.find((r) => r.id === a.roleId)?.name ?? 'a role'} at ${a.shopId ? (shopNames.get(a.shopId) ?? 'a shop') : 'all shops'}`,
+      )
+      .join(', ');
     await ctx.db.transaction(async (tx) => {
+      await audit(
+        tx,
+        actor,
+        {
+          action: 'admin.access_changed',
+          summary: assignments.length
+            ? `${target.name} is now ${describe}`
+            : `Removed ${target.name}'s admin access`,
+          target: { type: 'person', id: userId, name: target.name },
+          details: { assignments },
+        },
+        req,
+      );
       await tx.delete(adminAssignments).where(eq(adminAssignments.userId, userId));
       if (assignments.length) {
         await tx

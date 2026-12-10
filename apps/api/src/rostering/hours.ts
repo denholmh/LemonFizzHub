@@ -11,10 +11,12 @@ import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Actor } from '../access/actor';
+import { audit } from '../audit/log';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
 import type { DbOrTx } from '../db/client';
 import { blocks, businesses, businessShops, hourCommitments, shiftAssignments, shops } from '../db/schema';
+import { toCsv } from '../lib/csv';
 import { badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { governingShop } from './access';
@@ -218,6 +220,47 @@ export function hoursRoutes(app: FastifyInstance, ctx: AppContext) {
     return hoursReport(ctx.db, block);
   });
 
+  /** The same report as a CSV for Excel. Recorded in the audit log. */
+  app.get('/hours/export', async (req) => {
+    const actor = requireActor(req);
+    const { blockId } = parse(blockQuery, req.query);
+    const [block] = await ctx.db.select().from(blocks).where(eq(blocks.id, blockId)).limit(1);
+    if (!block) throw notFound('Block not found');
+    if (!canSeeHours(actor, block.shopId)) throw forbidden();
+    const report = await hoursReport(ctx.db, block);
+    const h = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
+    const rows: (string | number)[][] = [
+      ['Business', 'Required hours', 'Worked', 'Still to come', 'In drafts', 'Short by', 'Note'],
+      ...report.rows.map((r) => {
+        const booked = r.completedMinutes + r.allocatedMinutes;
+        return [
+          r.business.name,
+          r.requiredMinutes === null ? '' : h(r.requiredMinutes),
+          h(r.completedMinutes),
+          h(r.allocatedMinutes),
+          h(r.draftMinutes),
+          r.requiredMinutes === null ? '' : h(Math.max(0, r.requiredMinutes - booked)),
+          r.note ?? '',
+        ];
+      }),
+    ];
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'export.hours',
+        summary: `Exported hours for ${report.shop.name}, ${block.name}`,
+        target: { type: 'block', id: block.id, name: `${report.shop.name}, ${block.name}` },
+      },
+      req,
+    );
+    const slug = `${report.shop.name} ${block.name}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    return { fileName: `hours-${slug}.csv`, csv: toCsv(rows) };
+  });
+
   /** A vendor's own hours in the current block at each shop they trade at. */
   app.get('/me/hours', async (req): Promise<MyHoursDto[]> => {
     const actor = requireActor(req);
@@ -232,7 +275,7 @@ export function hoursRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!block) throw notFound('Block not found');
     if (!actor.can('hours.manage', block.shopId)) throw forbidden();
     const [business] = await ctx.db
-      .select({ id: businesses.id })
+      .select({ id: businesses.id, name: businesses.name })
       .from(businesses)
       .where(eq(businesses.id, input.businessId))
       .limit(1);
@@ -252,6 +295,17 @@ export function hoursRoutes(app: FastifyInstance, ctx: AppContext) {
         target: [hourCommitments.businessId, hourCommitments.blockId],
         set: { requiredMinutes, note: input.note, updatedBy: actor.id, updatedAt: new Date() },
       });
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'hours.required_changed',
+        summary: `Set ${business.name}'s required hours for ${block.name} to ${requiredMinutes / 60}${input.note ? ` (${input.note})` : ''}`,
+        target: { type: 'business', id: business.id, name: business.name },
+        details: { blockId: block.id, requiredMinutes },
+      },
+      req,
+    );
     return hoursReport(ctx.db, block);
   });
 
@@ -290,6 +344,20 @@ export function hoursRoutes(app: FastifyInstance, ctx: AppContext) {
         action: 'credited',
         detail: { from: a.creditedShopId, to: credited, note: input.note },
       });
+      const names = new Map(
+        (await tx.select({ id: shops.id, name: shops.name }).from(shops)).map((s) => [s.id, s.name]),
+      );
+      await audit(
+        tx,
+        actor,
+        {
+          action: 'hours.credit_changed',
+          summary: `A ${target.dto.date} shift at ${names.get(worked ?? '') ?? 'a shop'} now counts towards ${names.get(credited ?? '') ?? 'its own shop'}${input.note ? ` (${input.note})` : ''}`,
+          target: { type: 'shift', id: a.shiftId, name: null },
+          details: { assignmentId: a.id, from: a.creditedShopId, to: credited },
+        },
+        req,
+      );
     });
     const [fresh] = await withWarnings(ctx.db, [(await loadShift(ctx.db, a.shiftId)).dto]);
     return fresh;

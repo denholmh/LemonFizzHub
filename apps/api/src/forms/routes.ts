@@ -15,6 +15,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Actor } from '../access/actor';
 import { recipientsOf } from '../announcements/routes';
+import { audit } from '../audit/log';
 import { requireActor, requirePermission } from '../auth/plugin';
 import type { AppContext } from '../context';
 import type { DbOrTx } from '../db/client';
@@ -27,6 +28,7 @@ import {
   users,
 } from '../db/schema';
 import { audienceNames, businessesOf, membersOf, type Target } from '../lib/audience';
+import { toCsv } from '../lib/csv';
 import { badRequest, conflict, HttpError, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import type { NotifyQueue } from '../notifications/queue';
@@ -145,16 +147,6 @@ export async function remindDueForms(deps: Deps, now = new Date()): Promise<numb
     });
   }
   return closing.length;
-}
-
-/** CSV with a byte-order mark so Excel reads it as UTF-8, and no cell that Excel would run as a formula. */
-export function toCsv(rows: (string | number)[][]): string {
-  const cell = (v: string | number) => {
-    let s = String(v);
-    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
-    return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return `﻿${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }
 
 export function formRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -390,7 +382,7 @@ export function formRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.get('/forms/assignments/:id/export', async (req) => {
-    requirePermission(req, MANAGE);
+    const actor = requirePermission(req, MANAGE);
     const a = await assignment(parse(idParams, req.params).id);
     const data = await responsesOf(a);
     const header = [
@@ -414,6 +406,16 @@ export function formRoutes(app: FastifyInstance, ctx: AppContext) {
         return typeof v === 'number' ? v : answerText(q, v);
       }),
     ]);
+    await audit(
+      db,
+      actor,
+      {
+        action: 'export.form_responses',
+        summary: `Exported the answers to ${a.title} (${data.responses.filter((r) => r.submittedAt).length} answered)`,
+        target: { type: 'form', id: a.id, name: a.title },
+      },
+      req,
+    );
     const slug =
       a.title
         .toLowerCase()

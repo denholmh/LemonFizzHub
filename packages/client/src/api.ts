@@ -12,6 +12,8 @@ import type {
   ArticleRequest,
   AssignRequest,
   AttachmentDto,
+  AuditPageDto,
+  AuditQuery,
   AuthResponse,
   AvailabilityDto,
   AvailabilityRequest,
@@ -286,6 +288,11 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     admin: {
+      audit: (query: AuditQuery = {}) =>
+        request<AuditPageDto>(
+          'GET',
+          `/admin/audit${qs({ before: query.before, action: query.action, actorId: query.actorId, targetId: query.targetId, limit: query.limit })}`,
+        ),
       roles: () => request<AdminRoleDto[]>('GET', '/admin/roles'),
       createRole: (role: AdminRoleRequest) => request<AdminRoleDto>('POST', '/admin/roles', role),
       updateRole: (id: string, role: AdminRoleRequest) =>
@@ -456,6 +463,9 @@ export function createApiClient(options: ApiClientOptions) {
         request<HoursReportDto>('PUT', '/hours/commitments', commitment),
       credit: (assignmentId: string, credit: CreditRequest) =>
         request<ShiftDto>('PATCH', `/assignments/${assignmentId}/credit`, credit),
+      /** The report as a CSV for Excel. */
+      export: (blockId: string) =>
+        request<{ fileName: string; csv: string }>('GET', `/hours/export${qs({ blockId })}`),
     },
 
     settings: {

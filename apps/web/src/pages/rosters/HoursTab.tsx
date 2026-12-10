@@ -1,9 +1,10 @@
 import { type BlockDto, dayLabel, type HoursRowDto, hoursLabel, type RosterDto } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, Clock, Pencil } from 'lucide-react';
+import { CircleAlert, Clock, Download, Pencil } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Button, Dialog, EmptyState, Spinner, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
+import { downloadText } from '../../lib/download';
 import { can, errorMessage, percent, rosterKeys, today, useBlocks } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
 
@@ -32,6 +33,21 @@ export function HoursTab({ roster }: { roster: RosterDto }) {
     enabled: !!block,
   });
   const canEdit = can(me, 'hours.manage', shopId ?? null);
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+
+  async function exportHours() {
+    if (!block) return;
+    setExporting(true);
+    try {
+      const { fileName, csv } = await api.hours.export(block.id);
+      downloadText(fileName, csv);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not export the hours.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   if (!shopId) {
     return (
@@ -88,9 +104,14 @@ export function HoursTab({ roster }: { roster: RosterDto }) {
             ))}
           </select>
         </div>
-        {block.renewalDeadline ? (
-          <span className="pill pill-lemon">Renewal decisions due {dayLabel(block.renewalDeadline)}</span>
-        ) : null}
+        <span className="row wrap" style={{ alignItems: 'center' }}>
+          {block.renewalDeadline ? (
+            <span className="pill pill-lemon">Renewal decisions due {dayLabel(block.renewalDeadline)}</span>
+          ) : null}
+          <Button icon={<Download />} busy={exporting} onClick={() => void exportHours()}>
+            Export CSV
+          </Button>
+        </span>
       </div>
 
       <div className="grid stats">

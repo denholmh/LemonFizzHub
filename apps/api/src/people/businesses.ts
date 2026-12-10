@@ -13,6 +13,7 @@ import { and, asc, count, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Actor } from '../access/actor';
+import { audit } from '../audit/log';
 import { requireActor } from '../auth/plugin';
 import { requestMagicLink } from '../auth/service';
 import { syncAllDerivedConversations } from '../chat/membership';
@@ -272,7 +273,21 @@ export function businessRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
   app.get('/businesses/:id', async (req): Promise<BusinessDetailDto> => {
     const actor = requireActor(req);
     const { id } = parse(idParams, req.params);
-    return detail(ctx.db, actor, id);
+    const dto = await detail(ctx.db, actor, id);
+    // Seeing confidential details is recorded, when there are any to see.
+    if (dto.confidential && (dto.confidential.planTier || dto.confidential.privateNotes)) {
+      await audit(
+        ctx.db,
+        actor,
+        {
+          action: 'business.confidential_viewed',
+          summary: `Viewed ${dto.name}'s confidential details`,
+          target: { type: 'business', id, name: dto.name },
+        },
+        req,
+      );
+    }
+    return dto;
   });
 
   app.post('/businesses', async (req, reply) => {
@@ -324,6 +339,22 @@ export function businessRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
         .update(businesses)
         .set({ ...set, updatedAt: new Date() })
         .where(eq(businesses.id, id));
+    }
+    if (touchesConfidential) {
+      const fields = [
+        changes.planTier !== undefined ? 'plan tier' : null,
+        changes.privateNotes !== undefined ? 'private notes' : null,
+      ].filter(Boolean);
+      await audit(
+        ctx.db,
+        actor,
+        {
+          action: 'business.confidential_changed',
+          summary: `Changed ${row.name}'s ${fields.join(' and ')}`,
+          target: { type: 'business', id, name: changes.name ?? row.name },
+        },
+        req,
+      );
     }
     if (changes.status && changes.status !== row.status) await resyncChats();
     return detail(ctx.db, actor, id);
@@ -381,6 +412,16 @@ export function businessRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
       .innerJoin(conversations, eq(conversations.id, conversationMembers.conversationId))
       .where(and(eq(conversations.kind, 'business'), eq(conversations.businessId, id)));
     await ctx.db.delete(businesses).where(eq(businesses.id, id));
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'business.deleted',
+        summary: `Deleted ${row.name}`,
+        target: { type: 'business', id, name: row.name },
+      },
+      req,
+    );
     const conversationId = members[0]?.conversationId;
     if (conversationId) {
       realtime.toUsers(
@@ -426,6 +467,17 @@ export function businessRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
       .onConflictDoNothing()
       .returning();
     if (!inserted) throw conflict(`${person.name} is already part of ${row.name}`);
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'business.login_added',
+        summary: `Added ${person.name} (${person.email}) to ${row.name}`,
+        target: { type: 'business', id, name: row.name },
+        details: { userId: person.id },
+      },
+      req,
+    );
 
     if (input.sendInvite && person.status === 'invited') await requestMagicLink(ctx, person.email);
     await resyncChats();
@@ -450,12 +502,24 @@ export function businessRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
   app.delete('/businesses/:id/people/:userId', async (req): Promise<BusinessDetailDto> => {
     const actor = requireActor(req);
     const { id, userId } = parse(personParams, req.params);
-    await managed(ctx.db, actor, id);
+    const { row } = await managed(ctx.db, actor, id);
     const [removed] = await ctx.db
       .delete(businessMembers)
       .where(and(eq(businessMembers.businessId, id), eq(businessMembers.userId, userId)))
       .returning();
     if (!removed) throw notFound('That person is not part of this business');
+    const [who] = await ctx.db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'business.login_removed',
+        summary: `Took ${who?.name ?? 'a login'} off ${row.name}`,
+        target: { type: 'business', id, name: row.name },
+        details: { userId },
+      },
+      req,
+    );
     await resyncChats();
     return detail(ctx.db, actor, id);
   });
@@ -533,6 +597,24 @@ export function businessRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
           .update(devices)
           .set({ disabledAt: new Date() })
           .where(and(eq(devices.userId, userId), isNull(devices.disabledAt)));
+      }
+      const what = [
+        changes.name !== undefined && changes.name !== person.name ? 'name' : null,
+        changes.email !== undefined && changes.email !== person.email ? `email (was ${person.email})` : null,
+        changes.phone !== undefined && changes.phone !== person.phone ? 'phone' : null,
+        status === 'disabled' ? 'turned sign-in off' : status ? 'turned sign-in back on' : null,
+      ].filter(Boolean);
+      if (what.length) {
+        await audit(
+          tx,
+          actor,
+          {
+            action: 'login.changed',
+            summary: `${person.name}: ${what.join(', ')}`,
+            target: { type: 'person', id: userId, name: changes.name ?? person.name },
+          },
+          req,
+        );
       }
     });
     if (status) await resyncChats();
