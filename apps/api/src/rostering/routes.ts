@@ -27,6 +27,7 @@ import { canViewRoster, vendorRosterAccess } from './access';
 import { availabilityRoutes, fitFor, loadAvailability } from './availability';
 import { logChange, notifyUsers, rangeBounds, shiftInstants, tzOr } from './common';
 import { hoursLookup, hoursRoutes } from './hours';
+import { locationRoutes } from './locations';
 import { loadRoster, settingsRoutes } from './settings';
 import { findClashes, listShifts, loadShift, ShiftService, shiftLabel, withWarnings } from './shifts';
 
@@ -53,6 +54,7 @@ async function shopTimezone(ctx: AppContext, shopId: string | null): Promise<str
 export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime: RealtimeApi) {
   const service = new ShiftService(ctx);
   settingsRoutes(app, ctx, realtime);
+  locationRoutes(app, ctx, realtime);
   availabilityRoutes(app, ctx);
   hoursRoutes(app, ctx);
 

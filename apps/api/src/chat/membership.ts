@@ -71,6 +71,12 @@ export async function desiredMembers(
   conversation: { kind: string; shopId: string | null; businessId: string | null },
 ): Promise<string[] | null> {
   if (conversation.kind === 'location' && conversation.shopId) {
+    const [shop] = await db
+      .select({ active: shops.active })
+      .from(shops)
+      .where(eq(shops.id, conversation.shopId))
+      .limit(1);
+    if (!shop?.active) return participatingAdmins(db, [conversation.shopId]);
     const atShop = await db
       .select({ businessId: businessShops.businessId })
       .from(businessShops)

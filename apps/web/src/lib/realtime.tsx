@@ -39,7 +39,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
     s.on('conversation.read', () => queryClient.invalidateQueries({ queryKey: ['conversations'] }));
     s.on('conversation.updated', () => queryClient.invalidateQueries({ queryKey: ['conversations'] }));
-    s.on('notification.created', () => queryClient.invalidateQueries({ queryKey: ['notifications'] }));
+    s.on('notification.created', (n) => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      // Shift notifications mean the person's shifts, or a roster they manage, changed.
+      if (n.type.startsWith('shift.')) {
+        queryClient.invalidateQueries({ queryKey: ['my-shifts'] });
+        queryClient.invalidateQueries({ queryKey: ['rosters'] });
+      }
+    });
 
     // A hidden tab isn't "looking" at anything, so let pushes through.
     const onVisibility = () => {

@@ -178,7 +178,13 @@ export function hoursRoutes(app: FastifyInstance, ctx: AppContext) {
       .from(businessShops)
       .innerJoin(businesses, eq(businesses.id, businessShops.businessId))
       .innerJoin(shops, eq(shops.id, businessShops.shopId))
-      .where(and(inArray(businessShops.businessId, actor.businessIds), ne(businesses.status, 'former')))
+      .where(
+        and(
+          inArray(businessShops.businessId, actor.businessIds),
+          ne(businesses.status, 'former'),
+          eq(shops.active, true),
+        ),
+      )
       .orderBy(asc(businesses.name), asc(shops.name));
 
     const out: MyHoursDto[] = [];

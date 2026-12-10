@@ -5,10 +5,13 @@ import { useSession } from './lib/session';
 import { AdminPage } from './pages/Admin';
 import { DirectoryPage } from './pages/Directory';
 import { HomePage } from './pages/Home';
+import { LocationsPage } from './pages/Locations';
 import { MessagesPage } from './pages/Messages';
+import { MyShiftsPage } from './pages/MyShifts';
 import { NotificationsPage } from './pages/Notifications';
 import { PlannedPage } from './pages/Planned';
 import { ProfilePage } from './pages/Profile';
+import { RostersPage } from './pages/rosters/RostersPage';
 import { SearchPage } from './pages/Search';
 import { SignInPage } from './pages/SignIn';
 import { VerifyPage } from './pages/Verify';
@@ -47,8 +50,9 @@ const router = createBrowserRouter([
       { path: '/directory', element: <DirectoryPage /> },
       { path: '/profile', element: <ProfilePage /> },
       { path: '/admin', element: <AdminPage /> },
-      { path: '/shifts', element: <PlannedPage area="shifts" /> },
-      { path: '/rosters', element: <PlannedPage area="rosters" /> },
+      { path: '/shifts', element: <MyShiftsPage /> },
+      { path: '/rosters', element: <RostersPage /> },
+      { path: '/locations', element: <LocationsPage /> },
       { path: '/announcements', element: <PlannedPage area="announcements" /> },
       { path: '/knowledge', element: <PlannedPage area="knowledge" /> },
       { path: '*', element: <Navigate to="/" replace /> },

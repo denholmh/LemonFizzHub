@@ -1,17 +1,11 @@
-import {
-  Bell,
-  CalendarDays,
-  MessagesSquare,
-  ShieldCheck,
-  Sparkles,
-  Store,
-  UserPlus,
-  Users,
-} from 'lucide-react';
+import { dayLabel, timeRangeLabel } from '@lemonfizz/shared';
+import { useQuery } from '@tanstack/react-query';
+import { Bell, CalendarDays, MessagesSquare, ShieldCheck, Store, UserPlus, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { canManageAdmins, notificationTarget } from '../components/Layout';
 import { Avatar, Badge, EmptyState } from '../components/ui';
+import { api } from '../lib/api';
 import { greeting, plural, relative, shortTime } from '../lib/format';
 import {
   KIND_LABEL,
@@ -22,6 +16,7 @@ import {
   useUnreadMessages,
   useUnreadNotifications,
 } from '../lib/queries';
+import { can, myShiftKeys, today as todayDate } from '../lib/rostering';
 import { useMe } from '../lib/session';
 
 function Stat({
@@ -141,24 +136,7 @@ export function HomePage() {
             )}
           </section>
 
-          <section className="card" aria-labelledby="shift-heading">
-            <div className="card-header">
-              <h2 id="shift-heading">{me.isAdmin ? "Today's rosters" : 'Your next shift'}</h2>
-              <span className="pill pill-lemon">
-                <Sparkles aria-hidden /> Coming next
-              </span>
-            </div>
-            <div className="row" style={{ alignItems: 'flex-start' }}>
-              <span className="stat-icon leaf" aria-hidden="true">
-                <CalendarDays />
-              </span>
-              <p className="muted">
-                {me.isAdmin
-                  ? 'Gaps, conflicts and hours per shop will show here, with AI-suggested drafts ready to review.'
-                  : 'Your shifts across every shop will show here, with open shifts to claim and swap requests.'}
-              </p>
-            </div>
-          </section>
+          <ShiftsCard />
         </div>
 
         <div className="stack">
@@ -230,5 +208,110 @@ export function HomePage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Vendors: their next shift and anything to act on. Admins: who's on today across their shops. */
+function ShiftsCard() {
+  const me = useMe();
+  const isVendor = me.businesses.length > 0;
+  const seesRosters = can(me, 'roster.view') || can(me, 'roster.manage');
+  const t = todayDate();
+  const mine = useQuery({
+    queryKey: [...myShiftKeys.all, 'next'],
+    queryFn: () => api.myShifts.list(),
+    enabled: isVendor,
+  });
+  const open = useQuery({ queryKey: myShiftKeys.open(), queryFn: api.myShifts.open, enabled: isVendor });
+  const todays = useQuery({
+    queryKey: ['rosters', 'today', t],
+    queryFn: () => api.shifts.list({ from: t, to: t }),
+    enabled: !isVendor && seesRosters,
+  });
+
+  if (isVendor) {
+    const now = Date.now();
+    const upcoming = (mine.data ?? []).filter((s) => new Date(s.endsAt).getTime() > now);
+    const next = upcoming[0];
+    const toAck = upcoming.filter((s) => !s.assignee?.acknowledgedAt).length;
+    return (
+      <section className="card" aria-labelledby="shift-heading">
+        <div className="card-header">
+          <h2 id="shift-heading">Your next shift</h2>
+          <Link to="/shifts" className="small">
+            All shifts
+          </Link>
+        </div>
+        {next ? (
+          <Link to="/shifts" className="list-row">
+            <span className="stat-icon leaf" aria-hidden="true">
+              <CalendarDays />
+            </span>
+            <span className="grow">
+              <strong style={{ display: 'block' }}>
+                {next.date === t ? 'Today' : dayLabel(next.date)}, {timeRangeLabel(next.start, next.end)}
+              </strong>
+              <span className="small muted">
+                {next.roster.name}
+                {next.shop && next.shop.name !== next.roster.name ? ` · ${next.shop.name}` : ''}
+              </span>
+            </span>
+          </Link>
+        ) : (
+          <p className="muted">{mine.isPending ? 'Loading…' : 'No shifts coming up.'}</p>
+        )}
+        <div className="row wrap" style={{ '--gap': '0.4rem', marginTop: '0.5rem' } as React.CSSProperties}>
+          {toAck ? (
+            <Link to="/shifts" className="pill pill-lemon">
+              {plural(toAck, 'shift')} to acknowledge
+            </Link>
+          ) : null}
+          {open.data?.length ? (
+            <Link to="/shifts?tab=open" className="pill pill-fizz">
+              {plural(open.data.length, 'open shift')} to claim
+            </Link>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
+
+  if (!seesRosters) return null;
+  const list = todays.data ?? [];
+  const unfilled = list.filter((s) => !s.assignee).length;
+  return (
+    <section className="card" aria-labelledby="shift-heading">
+      <div className="card-header">
+        <h2 id="shift-heading">On today</h2>
+        <Link to="/rosters" className="small">
+          Rosters
+        </Link>
+      </div>
+      {todays.isPending ? (
+        <p className="muted">Loading…</p>
+      ) : list.length === 0 ? (
+        <p className="muted">No shifts today.</p>
+      ) : (
+        <>
+          {unfilled ? (
+            <p className="pill pill-fizz" style={{ marginBottom: '0.5rem' }}>
+              {plural(unfilled, 'shift')} with nobody on
+            </p>
+          ) : null}
+          <ul className="list">
+            {list.slice(0, 6).map((s) => (
+              <li key={s.id} className="row spread" style={{ padding: '0.45rem 0' }}>
+                <span className="truncate">
+                  <strong>{s.assignee?.user.name ?? 'Nobody yet'}</strong>
+                  <span className="small muted"> · {s.shop?.name ?? s.roster.name}</span>
+                </span>
+                <span className="small muted">{timeRangeLabel(s.start, s.end)}</span>
+              </li>
+            ))}
+          </ul>
+          {list.length > 6 ? <p className="small muted">and {list.length - 6} more</p> : null}
+        </>
+      )}
+    </section>
   );
 }

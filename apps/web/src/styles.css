@@ -760,6 +760,21 @@ dialog.dialog::backdrop {
   flex-direction: column;
   gap: 0.5rem;
 }
+/* As a popover it keeps the same place; empty, it stays out of the way. */
+.toasts[popover] {
+  inset: auto 1.25rem 1.25rem auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.toasts[popover]:not(:popover-open) {
+  display: flex;
+}
+.toasts:empty {
+  pointer-events: none;
+}
 .toast {
   display: flex;
   align-items: center;
@@ -1521,6 +1536,303 @@ mark {
   }
   .assignment {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Rosters ---------- */
+
+.week-label {
+  font-size: 1.15rem;
+  min-width: 11rem;
+  text-align: center;
+}
+
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+}
+.roster-day {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.6rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+}
+.roster-day.today {
+  border-color: var(--lemon-strong);
+  background: var(--lemon-soft);
+}
+.roster-day > header {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0 0.2rem;
+}
+.roster-shifts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+.shift-card {
+  width: 100%;
+  display: grid;
+  gap: 0.15rem;
+  text-align: left;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--leaf);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color 0.15s,
+    transform 0.1s;
+}
+.shift-card:hover {
+  border-color: var(--border-strong);
+}
+.shift-card:active {
+  transform: scale(0.99);
+}
+.shift-card.draft {
+  border-style: dashed;
+  border-left-style: solid;
+}
+.shift-card.open {
+  border-left-color: var(--fizz);
+}
+.shift-card.unfilled {
+  border-left-color: var(--border-strong);
+}
+.shift-card .who {
+  font-weight: 650;
+}
+.shift-card.open .who,
+.shift-card.unfilled .who {
+  color: var(--muted);
+  font-style: italic;
+}
+.add-shift {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 2.25rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.add-shift:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.add-shift svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.74rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.tag svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+.tag.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.tag.leaf {
+  background: var(--leaf-soft);
+  color: var(--leaf);
+}
+
+.shift-dialog {
+  display: grid;
+  gap: 1.5rem;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+.assignee-card {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.credit-form {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.candidates {
+  max-height: 22rem;
+  overflow-y: auto;
+}
+.candidate.blocked {
+  opacity: 0.7;
+}
+
+.progress {
+  display: flex;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.progress.large {
+  height: 0.8rem;
+}
+.progress .done {
+  background: var(--leaf);
+}
+.progress .ahead {
+  background: var(--lemon-strong);
+}
+.progress .draft {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--lemon),
+    var(--lemon) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(26rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+.details dt {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.details dd {
+  margin: 0;
+}
+.details.compact dd {
+  text-align: right;
+  font-weight: 650;
+}
+.table.compact td {
+  padding: 0.35rem 0.5rem;
+}
+.table.compact .input {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.5rem;
+}
+.hours-list li {
+  padding: 0.35rem 0;
+}
+.member-picker {
+  max-height: 16rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.25rem;
+}
+
+.segmented .count {
+  min-width: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--fizz);
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
+.settings-grid .list > li {
+  padding: 0.55rem 0;
+}
+
+/* ---------- My shifts ---------- */
+
+.day-heading {
+  font-size: 1rem;
+  color: var(--text-2);
+  margin-top: 0.5rem;
+}
+.my-shift {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  border-left: 4px solid var(--leaf);
+}
+.my-shift.needs-ack {
+  border-left-color: var(--lemon-strong);
+}
+.my-shift.past {
+  opacity: 0.7;
+  border-left-color: var(--border-strong);
+}
+.my-shift-time {
+  display: grid;
+  min-width: 7.5rem;
+}
+.availability-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.6rem 0;
+}
+.availability-list .day-name {
+  width: 7rem;
+  font-weight: 650;
+}
+
+@media (max-width: 960px) {
+  .roster-grid {
+    grid-template-columns: repeat(7, minmax(11rem, 1fr));
+    scroll-snap-type: x mandatory;
+  }
+  .roster-day {
+    scroll-snap-align: start;
+  }
+  .my-shift {
+    flex-wrap: wrap;
+  }
+  .my-shift-time {
+    min-width: 0;
   }
 }
 

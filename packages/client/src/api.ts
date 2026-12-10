@@ -5,20 +5,48 @@ import type {
   AdminRoleDto,
   AdminRoleRequest,
   ApiErrorBody,
+  AssignRequest,
   AuthResponse,
+  AvailabilityDto,
+  AvailabilityRequest,
+  BlockDto,
+  BlockRequest,
+  CandidateDto,
+  CommitmentRequest,
   ConversationDto,
   ConversationMemberDto,
   CreateGroupRequest,
+  CreateShiftRequest,
+  CreateShopRequest,
+  CreditRequest,
   DevicePlatform,
   DirectoryBusinessDto,
+  FillResultDto,
+  GroupDto,
+  GroupRequest,
+  HoursReportDto,
   InvitePersonRequest,
+  LocationDto,
   MeDto,
   MessageDto,
   MessagePage,
+  MyHoursDto,
   NotificationDto,
+  OpeningHoursDto,
+  OpeningHoursRequest,
+  OpeningOverrideRequest,
+  OpenShiftDto,
   PersonSummaryDto,
+  PublishResultDto,
+  RemoveLocationResultDto,
+  RosterAccessRequest,
+  RosterDto,
+  RosterRequest,
+  ShiftDto,
   ShopSummary,
   UpdateMeRequest,
+  UpdateShiftRequest,
+  UpdateShopRequest,
 } from '@lemonfizz/shared';
 
 export class ApiError extends Error {
@@ -211,6 +239,85 @@ export function createApiClient(options: ApiClientOptions) {
       invite: (person: InvitePersonRequest) => request<AdminPersonDto>('POST', '/admin/people', person),
       setAssignments: (userId: string, assignments: AdminAssignmentDto[]) =>
         request<AdminDto>('PUT', `/admin/admins/${userId}`, { assignments }),
+    },
+
+    rosters: {
+      list: () => request<RosterDto[]>('GET', '/rosters'),
+      create: (roster: RosterRequest) => request<RosterDto>('POST', '/rosters', roster),
+      update: (id: string, roster: RosterRequest) => request<RosterDto>('PUT', `/rosters/${id}`, roster),
+      remove: (id: string) => request<void>('DELETE', `/rosters/${id}`),
+      setAccess: (id: string, access: RosterAccessRequest) =>
+        request<RosterDto>('PUT', `/rosters/${id}/access`, access),
+      shifts: (id: string, from: string, to: string) =>
+        request<ShiftDto[]>('GET', `/rosters/${id}/shifts${qs({ from, to })}`),
+      createShift: (id: string, shift: CreateShiftRequest) =>
+        request<ShiftDto>('POST', `/rosters/${id}/shifts`, shift),
+      publish: (id: string, from: string, to: string) =>
+        request<PublishResultDto>('POST', `/rosters/${id}/publish`, { from, to }),
+      fill: (id: string, from: string, to: string) =>
+        request<FillResultDto>('POST', `/rosters/${id}/fill`, { from, to }),
+    },
+
+    shifts: {
+      /** Every roster's shifts in a range that the admin can see. */
+      list: (params: { from: string; to: string; shopId?: string }) =>
+        request<ShiftDto[]>('GET', `/shifts${qs(params)}`),
+      update: (id: string, changes: UpdateShiftRequest) =>
+        request<ShiftDto>('PATCH', `/shifts/${id}`, changes),
+      remove: (id: string) => request<void>('DELETE', `/shifts/${id}`),
+      assign: (id: string, assignment: AssignRequest) =>
+        request<ShiftDto>('PUT', `/shifts/${id}/assignment`, assignment),
+      unassign: (id: string, reopen = false) =>
+        request<ShiftDto>('DELETE', `/shifts/${id}/assignment${qs({ reopen: String(reopen) })}`),
+      candidates: (id: string) => request<CandidateDto[]>('GET', `/shifts/${id}/candidates`),
+      claim: (id: string) => request<ShiftDto>('POST', `/shifts/${id}/claim`),
+    },
+
+    myShifts: {
+      list: (params: { from?: string; to?: string } = {}) =>
+        request<ShiftDto[]>('GET', `/me/shifts${qs(params)}`),
+      acknowledge: (shiftIds: string[]) => request<void>('POST', '/me/shifts/acknowledge', { shiftIds }),
+      open: () => request<OpenShiftDto[]>('GET', '/me/open-shifts'),
+      hours: () => request<MyHoursDto[]>('GET', '/me/hours'),
+    },
+
+    availability: {
+      mine: () => request<AvailabilityDto>('GET', '/me/availability'),
+      save: (availability: AvailabilityRequest) =>
+        request<AvailabilityDto>('PUT', '/me/availability', availability),
+      of: (userId: string) => request<AvailabilityDto>('GET', `/people/${userId}/availability`),
+    },
+
+    hours: {
+      report: (blockId: string) => request<HoursReportDto>('GET', `/hours${qs({ blockId })}`),
+      setCommitment: (commitment: CommitmentRequest) =>
+        request<HoursReportDto>('PUT', '/hours/commitments', commitment),
+      credit: (assignmentId: string, credit: CreditRequest) =>
+        request<ShiftDto>('PATCH', `/assignments/${assignmentId}/credit`, credit),
+    },
+
+    settings: {
+      locations: () => request<LocationDto[]>('GET', '/locations'),
+      createShop: (shop: CreateShopRequest) => request<ShopSummary>('POST', '/shops', shop),
+      updateShop: (id: string, changes: UpdateShopRequest) =>
+        request<LocationDto>('PATCH', `/shops/${id}`, changes),
+      /** Deletes an unused location, or closes one with history. */
+      removeShop: (id: string) => request<RemoveLocationResultDto>('DELETE', `/shops/${id}`),
+      groups: () => request<GroupDto[]>('GET', '/groups'),
+      createGroup: (group: GroupRequest) => request<GroupDto>('POST', '/groups', group),
+      updateGroup: (id: string, group: GroupRequest) => request<GroupDto>('PUT', `/groups/${id}`, group),
+      deleteGroup: (id: string) => request<void>('DELETE', `/groups/${id}`),
+      blocks: (shopId?: string) => request<BlockDto[]>('GET', `/blocks${qs({ shopId })}`),
+      createBlock: (block: BlockRequest) => request<BlockDto>('POST', '/blocks', block),
+      updateBlock: (id: string, block: BlockRequest) => request<BlockDto>('PUT', `/blocks/${id}`, block),
+      deleteBlock: (id: string) => request<void>('DELETE', `/blocks/${id}`),
+      openingHours: (shopId: string) => request<OpeningHoursDto>('GET', `/shops/${shopId}/opening-hours`),
+      saveOpeningHours: (shopId: string, hours: OpeningHoursRequest) =>
+        request<OpeningHoursDto>('PUT', `/shops/${shopId}/opening-hours`, hours),
+      setOverride: (shopId: string, override: OpeningOverrideRequest) =>
+        request<OpeningHoursDto>('PUT', `/shops/${shopId}/opening-hours/overrides`, override),
+      removeOverride: (shopId: string, date: string) =>
+        request<OpeningHoursDto>('DELETE', `/shops/${shopId}/opening-hours/overrides/${date}`),
     },
 
     devices: {

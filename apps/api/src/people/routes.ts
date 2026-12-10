@@ -1,6 +1,6 @@
 import type { DirectoryBusinessDto, PersonSummaryDto } from '@lemonfizz/shared';
 import { updateMeSchema } from '@lemonfizz/shared';
-import { asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { loadActor } from '../access/actor';
 import { requireActor } from '../auth/plugin';
@@ -87,7 +87,7 @@ export function peopleRoutes(app: FastifyInstance, ctx: AppContext) {
       .select({ businessId: businessShops.businessId, id: shops.id, name: shops.name })
       .from(businessShops)
       .innerJoin(shops, eq(shops.id, businessShops.shopId))
-      .where(inArray(businessShops.businessId, ids))
+      .where(and(inArray(businessShops.businessId, ids), eq(shops.active, true)))
       .orderBy(asc(shops.name));
 
     const people = await ctx.db

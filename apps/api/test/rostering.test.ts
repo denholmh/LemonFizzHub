@@ -7,10 +7,12 @@ import {
   type CandidateDto,
   type FillResultDto,
   type HoursReportDto,
+  type LocationDto,
   type MyHoursDto,
   type NotificationDto,
   type OpenShiftDto,
   type PublishResultDto,
+  type RemoveLocationResultDto,
   type RosterDto,
   type ShiftDto,
   type ShopSummary,
@@ -536,6 +538,112 @@ describe('rostering', () => {
         body: { from: mon, to: addDays(mon, 6) },
       });
       expect(custom.status).toBe(400);
+    });
+  });
+
+  describe('locations', () => {
+    it('adds a location with its own roster and chat, and deletes it while unused', async () => {
+      expect((await api(env, 'POST', '/shops', { ...as(jane), body: { name: 'Hahndorf' } })).status).toBe(
+        403,
+      );
+      const bad = await api(env, 'POST', '/shops', {
+        ...as(claire),
+        body: { name: 'Nowhere', timezone: 'Mars/Base' },
+      });
+      expect(bad.status).toBe(400);
+
+      const created = await api<ShopSummary>(env, 'POST', '/shops', {
+        ...as(claire),
+        body: { name: 'Hahndorf', address: '1 Main St, Hahndorf SA' },
+      });
+      expect(created.status).toBe(201);
+      const id = created.body.id;
+      const list = await api<LocationDto[]>(env, 'GET', '/locations', as(claire));
+      expect(list.body.find((l) => l.id === id)).toMatchObject({
+        name: 'Hahndorf',
+        address: '1 Main St, Hahndorf SA',
+        active: true,
+        totalShifts: 0,
+      });
+      expect((await api(env, 'GET', '/locations', as(jane))).status).toBe(403);
+      const withRoster = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body;
+      expect(withRoster.some((r) => r.name === 'Hahndorf' && r.kind === 'shop')).toBe(true);
+
+      const renamed = await api<LocationDto>(env, 'PATCH', `/shops/${id}`, {
+        ...as(claire),
+        body: { name: 'Hahndorf Village' },
+      });
+      expect(renamed.body.name).toBe('Hahndorf Village');
+      const rostersAfter = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body;
+      expect(rostersAfter.some((r) => r.name === 'Hahndorf Village')).toBe(true);
+
+      const removed = await api<RemoveLocationResultDto>(env, 'DELETE', `/shops/${id}`, as(claire));
+      expect(removed.body).toEqual({ outcome: 'deleted', draftsRemoved: 0 });
+      const after = await api<LocationDto[]>(env, 'GET', '/locations', as(claire));
+      expect(after.body.some((l) => l.id === id)).toBe(false);
+    });
+
+    it('closes a location with history instead of deleting it, and can reopen it', async () => {
+      const created = await api<ShopSummary>(env, 'POST', '/shops', {
+        ...as(claire),
+        body: { name: 'Stirling' },
+      });
+      const id = created.body.id;
+      // Business-shop links are managed with business records; set one directly for now.
+      await env.ctx.db.execute(sql`
+        insert into business_shops (business_id, shop_id)
+        select bm.business_id, ${id}::uuid from business_members bm where bm.user_id = ${bec.user.id}`);
+      const becBefore = await api<{ shops: ShopSummary[] }>(env, 'GET', '/me', as(bec));
+      expect(becBefore.body.shops.some((s) => s.id === id)).toBe(true);
+      const roster = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body.find(
+        (r) => r.shop?.id === id,
+      );
+      const date = addDays(FILL_WEEK, 1);
+      const published = await api<ShiftDto>(env, 'POST', `/rosters/${roster?.id}/shifts`, {
+        ...as(claire),
+        body: { date, start: '09:00', end: '12:00', assignee: { userId: bec.user.id } },
+      });
+      expect(published.status).toBe(201);
+      await api(env, 'POST', `/rosters/${roster?.id}/publish`, {
+        ...as(claire),
+        body: { from: date, to: date },
+      });
+      await api(env, 'POST', `/rosters/${roster?.id}/shifts`, {
+        ...as(claire),
+        body: { date: addDays(date, 1), start: '09:00', end: '12:00' },
+      });
+
+      // People have been told about the published shift, so it has to go first.
+      const refused = await api<ApiErrorBody>(env, 'DELETE', `/shops/${id}`, as(claire));
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toMatch(/1 published shift still to come/);
+      expect((await api(env, 'DELETE', `/shifts/${published.body.id}`, as(claire))).status).toBe(204);
+
+      const closed = await api<RemoveLocationResultDto>(env, 'DELETE', `/shops/${id}`, as(claire));
+      expect(closed.body).toEqual({ outcome: 'closed', draftsRemoved: 1 });
+      const shopsNow = (await api<ShopSummary[]>(env, 'GET', '/shops', as(claire))).body;
+      expect(shopsNow.some((s) => s.id === id)).toBe(false);
+      const rostersNow = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body;
+      expect(rostersNow.some((r) => r.id === roster?.id)).toBe(false);
+      const loc = (await api<LocationDto[]>(env, 'GET', '/locations', as(claire))).body.find(
+        (l) => l.id === id,
+      );
+      expect(loc).toMatchObject({ active: false, upcomingShifts: 0, totalShifts: 1 });
+
+      // Bec's business traded there: she no longer sees it, but the link is kept for reopening.
+      const becMe = await api<{ shops: ShopSummary[] }>(env, 'GET', '/me', as(bec));
+      expect(becMe.body.shops.some((s) => s.id === id)).toBe(false);
+
+      const reopened = await api<LocationDto>(env, 'PATCH', `/shops/${id}`, {
+        ...as(claire),
+        body: { active: true },
+      });
+      expect(reopened.body.active).toBe(true);
+      const rostersBack = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body;
+      expect(rostersBack.some((r) => r.id === roster?.id)).toBe(true);
+      const becAgain = await api<{ shops: ShopSummary[] }>(env, 'GET', '/me', as(bec));
+      expect(becAgain.body.shops.some((s) => s.id === id)).toBe(true);
+      expect(reopened.body.businessCount).toBe(1);
     });
   });
 

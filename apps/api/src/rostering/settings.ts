@@ -41,6 +41,7 @@ import { newId } from '../lib/ids';
 import { canViewRoster, type RosterRow, vendorRosterAccess } from './access';
 import { EXCLUSION_VIOLATION, pgCode, tzOr, UNIQUE_VIOLATION } from './common';
 import { toBlockDto } from './hours';
+import { validTimezone } from './locations';
 
 const idParams = z.object({ id: z.uuid() });
 const overrideParams = z.object({ id: z.uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
@@ -254,11 +255,7 @@ export function settingsRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
   app.post('/shops', async (req, reply): Promise<ShopSummary> => {
     requirePermission(req, 'settings.manage');
     const input = parse(createShopSchema, req.body);
-    try {
-      Intl.DateTimeFormat('en-AU', { timeZone: input.timezone });
-    } catch {
-      throw badRequest('Unknown time zone');
-    }
+    if (!validTimezone(input.timezone)) throw badRequest('Unknown time zone');
     const id = newId();
     try {
       await ctx.db.transaction(async (tx) => {

@@ -201,10 +201,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
   }, []);
   const value = useMemo(() => show, [show]);
+  // Modal dialogs sit in the browser's top layer, above any z-index. Re-opening the toast
+  // container as a popover each time a toast arrives puts it above whatever is open.
+  const region = useRef<HTMLDivElement>(null);
+  const latest = toasts[toasts.length - 1]?.id;
+  useEffect(() => {
+    const el = region.current;
+    if (!el || typeof el.showPopover !== 'function') return;
+    if (el.matches(':popover-open')) el.hidePopover();
+    if (latest !== undefined) el.showPopover();
+  }, [latest]);
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="toasts" role="status" aria-live="polite">
+      <div ref={region} popover="manual" className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={t.tone === 'error' ? 'toast error' : 'toast'}>
             {t.tone === 'error' ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}

@@ -197,6 +197,30 @@ export interface MyHoursDto {
   completedMinutes: number;
 }
 
+/** A shop as the Locations screen shows it, closed ones included. */
+export interface LocationDto {
+  id: string;
+  name: string;
+  slug: string;
+  address: string | null;
+  timezone: string;
+  active: boolean;
+  /** Businesses currently trading there. */
+  businessCount: number;
+  /** Shifts not yet started (drafts and published). */
+  upcomingShifts: number;
+  /** Shifts ever rostered there; a location with none can be deleted outright. */
+  totalShifts: number;
+  createdAt: string;
+}
+
+/** Locations with history are closed rather than deleted. */
+export interface RemoveLocationResultDto {
+  outcome: 'deleted' | 'closed';
+  /** Future draft shifts removed when closing. */
+  draftsRemoved: number;
+}
+
 export interface PublishResultDto {
   published: number;
   notified: number;
@@ -238,6 +262,15 @@ export const createShopSchema = z.object({
   timezone: z.string().trim().min(1).max(64).default('Australia/Adelaide'),
 });
 export type CreateShopRequest = z.input<typeof createShopSchema>;
+
+export const updateShopSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  address: optionalText(300).optional(),
+  timezone: z.string().trim().min(1).max(64).optional(),
+  /** true reopens a closed location. Closing goes through DELETE so its checks run. */
+  active: z.literal(true).optional(),
+});
+export type UpdateShopRequest = z.input<typeof updateShopSchema>;
 
 export const blockSchema = z
   .object({

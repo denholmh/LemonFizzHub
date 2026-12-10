@@ -5,9 +5,9 @@ import {
   type Permission,
   type PermissionScope,
 } from '@lemonfizz/shared';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { DbOrTx } from '../db/client';
-import { adminAssignments, adminRoles, businessMembers, businessShops, users } from '../db/schema';
+import { adminAssignments, adminRoles, businessMembers, businessShops, shops, users } from '../db/schema';
 
 /** The signed-in user, with everything needed for permission checks. Loaded once per request. */
 export interface Actor {
@@ -73,7 +73,8 @@ export async function loadActor(db: DbOrTx, userId: string): Promise<Actor | nul
     ? await db
         .selectDistinct({ shopId: businessShops.shopId })
         .from(businessShops)
-        .where(inArray(businessShops.businessId, businessIds))
+        .innerJoin(shops, eq(shops.id, businessShops.shopId))
+        .where(and(inArray(businessShops.businessId, businessIds), eq(shops.active, true)))
     : [];
 
   const permissions = computeEffectivePermissions(assignments);

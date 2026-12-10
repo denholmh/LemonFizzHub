@@ -1,4 +1,4 @@
-import type { NotificationDto } from '@lemonfizz/shared';
+import { hasPermission, type NotificationDto } from '@lemonfizz/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
@@ -15,6 +15,7 @@ import {
   Moon,
   Search,
   ShieldCheck,
+  Store,
   Sun,
   Users,
 } from 'lucide-react';
@@ -47,16 +48,17 @@ export function Layout({ children }: { children: ReactNode }) {
   const workspace: NavItem[] = [
     { to: '/', label: me.isAdmin ? 'Today' : 'Home', icon: <House /> },
     { to: '/messages', label: 'Messages', icon: <MessagesSquare />, badge: unread },
-    ...(me.businesses.length
-      ? [{ to: '/shifts', label: 'My shifts', icon: <CalendarDays />, soon: true }]
-      : []),
+    ...(me.businesses.length ? [{ to: '/shifts', label: 'My shifts', icon: <CalendarDays /> }] : []),
     { to: '/directory', label: 'Directory', icon: <Users /> },
     { to: '/knowledge', label: 'Knowledge Hub', icon: <BookOpen />, soon: true },
   ];
   const manage: NavItem[] = me.isAdmin
     ? [
-        { to: '/rosters', label: 'Rosters', icon: <CalendarRange />, soon: true },
+        { to: '/rosters', label: 'Rosters', icon: <CalendarRange /> },
         { to: '/announcements', label: 'Announcements', icon: <Megaphone />, soon: true },
+        ...(hasPermission(me.permissions, me.isOwner, 'settings.manage')
+          ? [{ to: '/locations', label: 'Locations', icon: <Store /> }]
+          : []),
         ...(canManageAdmins(me) ? [{ to: '/admin', label: 'Team & access', icon: <ShieldCheck /> }] : []),
       ]
     : [];
