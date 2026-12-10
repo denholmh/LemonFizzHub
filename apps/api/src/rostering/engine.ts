@@ -35,6 +35,11 @@ export interface EnginePerson {
   busyDates?: string[];
   /** Per week: what's left of their weekly limits after shifts already booked. */
   weeks?: { dates: string[]; maxShifts?: number; maxMinutes?: number }[];
+  /** Preferences: dates they'd rather not work or like to, and times they'd rather not start before or finish after. */
+  avoidDates?: string[];
+  preferDates?: string[];
+  softStart?: number;
+  softFinish?: number;
 }
 
 export interface EngineProblem {

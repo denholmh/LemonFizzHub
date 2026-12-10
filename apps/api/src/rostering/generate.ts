@@ -1,6 +1,7 @@
 import {
   addDays,
   dateRange,
+  describeRule,
   type generateSchema,
   minutesOf,
   type RosterRunDto,
@@ -12,6 +13,7 @@ import {
   timeOf,
   todayIn,
   utcToZoned,
+  weekdayOf,
 } from '@lemonfizz/shared';
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne, notInArray } from 'drizzle-orm';
 import type { PgInsertValue } from 'drizzle-orm/pg-core';
@@ -317,6 +319,16 @@ export async function generateDraft(
       person.restDays = rules.restDays;
       person.busyDates = [...(busyDates.get(id) ?? [])];
     }
+    // Preferences: kept when possible.
+    const dates = engineDays.map((d) => d.date);
+    if (rules.avoidDays?.length) {
+      person.avoidDates = dates.filter((d) => rules.avoidDays?.includes(weekdayOf(d)));
+    }
+    if (rules.preferDays?.length) {
+      person.preferDates = dates.filter((d) => rules.preferDays?.includes(weekdayOf(d)));
+    }
+    if (rules.softStart !== undefined) person.softStart = rules.softStart;
+    if (rules.softFinish !== undefined) person.softFinish = rules.softFinish;
     if (rules.maxShiftsPerWeek !== undefined || rules.maxMinutesPerWeek !== undefined) {
       person.weeks = weeks.map((week) => {
         const already = booked.get(`${id}:${week}`) ?? { shifts: 0, minutes: 0 };
@@ -396,6 +408,34 @@ export async function generateDraft(
     }
   }
 
+  // ─── Preferences the draft couldn't keep ────────────────────────────────
+  const missed: { personId: string; date: string; start: number; end: number; preference: string }[] = [];
+  for (const a of result.assignments) {
+    const rules = personRules.get(a.person);
+    if (!rules) continue;
+    const day = weekdayOf(a.date);
+    const words: string[] = [];
+    if (rules.avoidDays?.includes(day)) words.push(describeRule('avoid_day', day));
+    if (rules.softStart !== undefined && a.start < rules.softStart) {
+      words.push(describeRule('avoid_start_before', rules.softStart));
+    }
+    if (rules.softFinish !== undefined && a.end > rules.softFinish) {
+      words.push(describeRule('avoid_finish_after', rules.softFinish));
+    }
+    for (const preference of words)
+      missed.push({ personId: a.person, date: a.date, start: a.start, end: a.end, preference });
+  }
+  const missedNames = missed.length
+    ? new Map(
+        (
+          await db
+            .select({ id: users.id, name: users.name })
+            .from(users)
+            .where(inArray(users.id, [...new Set(missed.map((m) => m.personId))]))
+        ).map((u) => [u.id, u.name]),
+      )
+    : new Map<string, string>();
+
   // ─── Summary ────────────────────────────────────────────────────────────
   const assignedBy = new Map(result.businesses.map((b) => [b.id, b]));
   const names = businessIds.size
@@ -424,6 +464,13 @@ export async function generateDraft(
       start: timeOf(g.start),
       end: timeOf(g.end),
       missing: g.missing,
+    })),
+    preferencesMissed: missed.map((m) => ({
+      person: { id: m.personId, name: missedNames.get(m.personId) ?? '' },
+      date: m.date,
+      start: timeOf(m.start),
+      end: timeOf(m.end),
+      preference: m.preference,
     })),
     businesses: names
       .map((b): RunBusinessDto => {

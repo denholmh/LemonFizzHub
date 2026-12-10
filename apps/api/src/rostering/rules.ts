@@ -28,9 +28,19 @@ export interface PersonRules {
   restDays?: number;
   earliestStart?: number;
   latestFinish?: number;
+  /** Preferences, kept when possible. Days are 1 (Monday) to 7 (Sunday). */
+  avoidDays?: number[];
+  preferDays?: number[];
+  softStart?: number;
+  softFinish?: number;
 }
 
-const STRICTEST: Record<RuleKind, [keyof PersonRules, (a: number, b: number) => number]> = {
+type HardKey = Exclude<keyof PersonRules, 'avoidDays' | 'preferDays'>;
+
+const STRICTEST: Record<
+  Exclude<RuleKind, 'avoid_day' | 'prefer_day'>,
+  [HardKey, (a: number, b: number) => number]
+> = {
   max_shift: ['maxShift', Math.min],
   min_shift: ['minShift', Math.max],
   max_shifts_per_week: ['maxShiftsPerWeek', Math.min],
@@ -38,6 +48,8 @@ const STRICTEST: Record<RuleKind, [keyof PersonRules, (a: number, b: number) => 
   rest_days: ['restDays', Math.max],
   earliest_start: ['earliestStart', Math.max],
   latest_finish: ['latestFinish', Math.min],
+  avoid_start_before: ['softStart', Math.max],
+  avoid_finish_after: ['softFinish', Math.min],
 };
 
 /**
@@ -76,6 +88,11 @@ export function combineRules(
         ? r.businessId === person.businessId
         : true;
     if (!applies) continue;
+    if (r.kind === 'avoid_day' || r.kind === 'prefer_day') {
+      const key = r.kind === 'avoid_day' ? 'avoidDays' : 'preferDays';
+      mine[key] = [...new Set([...(mine[key] ?? []), r.value])].sort();
+      continue;
+    }
     const [key, pick] = STRICTEST[r.kind];
     const current = mine[key];
     mine[key] = current === undefined ? r.value : pick(current, r.value);

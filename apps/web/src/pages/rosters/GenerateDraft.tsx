@@ -309,6 +309,23 @@ export function RunPanel({ run, onDismiss }: { run: RosterRunDto; onDismiss: () 
         </details>
       ) : null}
 
+      {run.preferencesMissed?.length ? (
+        <details>
+          <summary>
+            {plural(run.preferencesMissed.length, 'shift')} against someone's preference, because nobody else
+            could do {run.preferencesMissed.length === 1 ? 'it' : 'them'}
+          </summary>
+          <ul className="plain-list">
+            {run.preferencesMissed.map((m) => (
+              <li key={`${m.person.id}-${m.date}-${m.start}-${m.preference}`}>
+                {m.person.name}, {dayLabel(m.date)} {timeRangeLabel(m.start, m.end)}:{' '}
+                <span className="muted">{m.preference.charAt(0).toLowerCase() + m.preference.slice(1)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
       {run.businesses.length ? (
         <div className="table-wrap">
           <table className="table">

@@ -44,6 +44,12 @@ the web roster builder):
   latest finish. Several rules of a kind combine to the strictest. A personal longest shift below the
   roster's shortest brings that person's shortest down with it. Rules are admin-only, reasons
   included; a rule for every shop needs roster permission at every shop.
+- **Preferences** (also on the _Rules_ tab, marked _Preference_): days someone would rather not work
+  or likes working, and times they'd rather not start before or finish after. The engine prices them
+  just below fairness and far below coverage, so they mostly decide who works which day (swapping days
+  between people costs no fairness). The draft summary lists any shift that goes against a preference
+  because nobody else could do it, and a shift placed by hand on such a day shows a gentle note rather
+  than a rule warning.
 - **Warnings for hand-made changes:** a shift added or changed by hand that breaks someone's rules
   shows _Against a rule_ in the roster builder, with which rules, counting their other shifts that
   week and nearby at any shop. Like availability warnings, it doesn't block the change.
@@ -67,9 +73,8 @@ The first two AI features are built too, and stay off until a Claude API key is 
   businesses as references, turned into a few plain sentences; kept with the draft so it's asked for
   once.
 
-Not built yet: soft preferences (preferred times and shops, full days), requiring _Override
-allocations_ to break a rule by hand, background runs with live progress, stability between runs, and
-conversational adjustments.
+Not built yet: preferred shops, requiring _Override allocations_ to break a rule by hand, background
+runs with live progress, stability between runs, and conversational adjustments.
 
 ## Answers to the meeting-notes questions
 

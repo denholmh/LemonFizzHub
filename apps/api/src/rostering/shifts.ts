@@ -13,6 +13,7 @@ import {
   startOfWeek,
   timeRangeLabel,
   utcToZoned,
+  weekdayOf,
 } from '@lemonfizz/shared';
 import { and, asc, eq, gte, inArray, lt, ne, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -133,11 +134,17 @@ export async function withWarnings(db: DbOrTx, dtos: ShiftDto[]): Promise<ShiftD
       fit === 'available'
         ? []
         : [{ kind: fit === 'unavailable' ? 'unavailable' : 'outside_window', message: note ?? '' }];
-    const rules = broken.get(d.id);
-    if (rules?.length) {
+    const found = broken.get(d.id);
+    if (found?.rules.length) {
       warnings.push({
         kind: 'rule',
-        message: `Breaks ${d.assignee.user.name}'s rule${rules.length === 1 ? '' : 's'}: ${rules.join('; ')}`,
+        message: `Breaks ${d.assignee.user.name}'s rule${found.rules.length === 1 ? '' : 's'}: ${found.rules.join('; ')}`,
+      });
+    }
+    if (found?.preferences.length) {
+      warnings.push({
+        kind: 'preference',
+        message: `${d.assignee.user.name.split(' ')[0]} ${found.preferences.join('; ')}`,
       });
     }
     return { ...d, warnings };
@@ -148,8 +155,11 @@ export async function withWarnings(db: DbOrTx, dtos: ShiftDto[]): Promise<ShiftD
  * Which roster rules each assigned shift breaks, counting the person's other shifts that week
  * and nearby, at any shop. The engine never breaks them; hand-made changes can.
  */
-async function ruleBreaches(db: DbOrTx, assigned: ShiftDto[]): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
+async function ruleBreaches(
+  db: DbOrTx,
+  assigned: ShiftDto[],
+): Promise<Map<string, { rules: string[]; preferences: string[] }>> {
+  const out = new Map<string, { rules: string[]; preferences: string[] }>();
   if (assigned.length === 0) return out;
   const rows = await db.select().from(rosterRules);
   if (rows.length === 0) return out;
@@ -203,11 +213,21 @@ async function ruleBreaches(db: DbOrTx, assigned: ShiftDto[]): Promise<Map<strin
     ) {
       breaks.push(['rest_days', restDays]);
     }
-    if (breaks.length)
-      out.set(
-        d.id,
-        breaks.map(([kind, value]) => describeRule(kind, value).toLowerCase()),
-      );
+    // Preferences: worth knowing, not a problem.
+    const soft: [RuleKind, number][] = [];
+    const day = weekdayOf(d.date);
+    if (r.avoidDays?.includes(day)) soft.push(['avoid_day', day]);
+    if (r.softStart !== undefined && start < r.softStart) soft.push(['avoid_start_before', r.softStart]);
+    if (r.softFinish !== undefined && end > r.softFinish) soft.push(['avoid_finish_after', r.softFinish]);
+    if (breaks.length || soft.length)
+      out.set(d.id, {
+        rules: breaks.map(([kind, value]) => describeRule(kind, value).toLowerCase()),
+        // "would rather not work on Saturdays": lower-case the first letter only.
+        preferences: soft.map(([kind, value]) => {
+          const words = describeRule(kind, value);
+          return words.charAt(0).toLowerCase() + words.slice(1);
+        }),
+      });
   }
   return out;
 }

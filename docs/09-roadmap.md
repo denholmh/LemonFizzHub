@@ -92,8 +92,12 @@ engine, and a browser check):
   suggestions to check and add, and each automatic draft can be explained in a few sentences. Names
   are replaced with codes before anything is sent.
 
-Next in M2: soft preferences, background runs with live progress, and conversational adjustments
-("give Sam fewer Saturdays") through the assistant's tools.
+- **Preferences:** days someone would rather not work or likes working, and times they'd rather not
+  start before or finish after. The draft keeps them when it can, after coverage and fair shares, and
+  lists any it couldn't; the AI assistant turns "fewer Saturdays for Sam" into one.
+
+Next in M2: background runs with live progress, and conversational adjustments ("give Sam fewer
+Saturdays") straight from a draft.
 
 ### M3 progress
 

@@ -2515,3 +2515,8 @@ a.attention > span:last-child {
 .import-preview .table td:first-child {
   width: 3rem;
 }
+
+.soft-tag {
+  margin-left: 0.5rem;
+  background: var(--leaf-soft);
+}

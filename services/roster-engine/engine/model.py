@@ -16,7 +16,9 @@ Times are minutes after local midnight on each date. Hard rules (never broken):
 
 Everything else is weighted in the objective, in this order: covering the opening hours,
 then keeping every business close to its target (shortfalls spread in proportion, so nobody
-lands far from the rest), then fewer, longer shifts.
+lands far from the rest), then people's preferences (days they'd rather not or like to work,
+times they'd rather not start before or finish after), then fewer, longer shifts. Preferences
+mostly decide who works which day: swapping days between people costs no fairness at all.
 """
 
 from __future__ import annotations
@@ -37,6 +39,11 @@ UNDER_TIERS = ((0.10, 1), (0.25, 3), (0.50, 6), (None, 10))
 OVER_TIERS = ((0.10, 2), (0.25, 4), (0.50, 6), (1.00, 8), (2.00, 11), (None, 14))
 NO_TARGET_WEIGHT = 15
 SHIFT_WEIGHT = 1
+# Preferences, per minute: a day they'd rather not work, time before or after their preferred
+# hours, and a small pull towards days they like. Well below coverage; about the first fairness tier.
+AVOID_WEIGHT = 2
+SOFT_TIME_WEIGHT = 2
+PREFER_WEIGHT = 1
 
 
 @dataclass(frozen=True)
@@ -154,9 +161,14 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
     x: dict[tuple[str, Candidate], cp_model.IntVar] = {}
     on_date: dict[str, list[tuple[str, Candidate, cp_model.IntVar]]] = {d.date: [] for d in days}
     capacity: dict[str, int] = {}
+    soft_terms = []
     for p in people:
         pid = p["id"]
         lo, hi = bounds(p)
+        avoid = set(p.get("avoidDates", []))
+        prefer = set(p.get("preferDates", []))
+        soft_start = p.get("softStart")
+        soft_finish = p.get("softFinish")
         rest = int(p.get("restDays", 0))
         elsewhere = list(p.get("busyDates", []))
         per_date: dict[str, list[tuple[Candidate, cp_model.IntVar]]] = {}
@@ -185,6 +197,9 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
                     continue
                 v = model.new_bool_var(f"x_{pid}_{c.date}_{c.start}_{c.end}")
                 x[(pid, c)] = v
+                cost = _preference_cost(c, avoid, prefer, soft_start, soft_finish)
+                if cost:
+                    soft_terms.append(cost * v)
                 on_date[d.date].append((pid, c, v))
                 per_date.setdefault(d.date, []).append((c, v))
                 chosen.append(v)
@@ -273,7 +288,7 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
         if not business_of.get(pid):
             fair_terms.append(NO_TARGET_WEIGHT * c.minutes * v)
 
-    model.minimize(sum(gap_terms) + sum(fair_terms) + SHIFT_WEIGHT * sum(x.values()))
+    model.minimize(sum(gap_terms) + sum(fair_terms) + sum(soft_terms) + SHIFT_WEIGHT * sum(x.values()))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = float(problem.get("timeLimitSeconds", 10))
@@ -324,6 +339,22 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
             for p in people
         ],
     }
+
+
+def _preference_cost(
+    c: Candidate, avoid: set[str], prefer: set[str], soft_start: int | None, soft_finish: int | None
+) -> int:
+    """What a shift costs against someone's preferences (negative: a day they like)."""
+    cost = 0
+    if c.date in avoid:
+        cost += AVOID_WEIGHT * c.minutes
+    if c.date in prefer:
+        cost -= PREFER_WEIGHT * c.minutes
+    if soft_start is not None and c.start < int(soft_start):
+        cost += SOFT_TIME_WEIGHT * (min(c.end, int(soft_start)) - c.start)
+    if soft_finish is not None and c.end > int(soft_finish):
+        cost += SOFT_TIME_WEIGHT * (c.end - max(c.start, int(soft_finish)))
+    return cost
 
 
 class _Progress(cp_model.CpSolverSolutionCallback):

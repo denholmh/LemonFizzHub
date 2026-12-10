@@ -219,6 +219,40 @@ describe.skipIf(!engine)('automatic drafts', () => {
     }
   });
 
+  it('keeps preferences where it can, and says where it could not', async () => {
+    const [first] = await mountBarkerVendors();
+    const shop = (await env.ctx.db.select().from(shops).where(eq(shops.slug, 'mount-barker')))[0]?.id;
+    // Every day of the week: any shift they get in this draft goes against a preference.
+    for (let day = 1; day <= 7; day++) {
+      const made = await api(env, 'POST', '/rules', {
+        ...as(claire),
+        body: { shopId: shop, kind: 'avoid_day', value: day, userId: first?.userId },
+      });
+      expect(made.status).toBe(201);
+    }
+    const res = await generate(claire, { from: WEEK, to: WEEK_END });
+    expect(res.status).toBe(201);
+    const theirs = (await weekShifts()).filter((s) => s.assignee?.user.id === first?.userId && !s.locked);
+    const missed = (res.body.preferencesMissed ?? []).filter((m) => m.person.id === first?.userId);
+    expect(missed.map((m) => m.date).sort()).toEqual(theirs.map((s) => s.date).sort());
+    for (const m of missed) expect(m.preference).toMatch(/^Would rather not work on \w+days$/);
+
+    // A shift put on by hand on such a day carries a gentle warning, not a broken rule.
+    const date = [0, 1, 2, 3, 4, 5, 6]
+      .map((i) => addDays(WEEK, i))
+      .find((d) => !theirs.some((t) => t.date === d));
+    if (!date) throw new Error('no free day this week');
+    const byHand = await api<ShiftDto>(env, 'POST', `/rosters/${mountBarker()}/shifts`, {
+      ...as(claire),
+      body: { date, start: '10:00', end: '12:00', assignee: { userId: first?.userId, override: true } },
+    });
+    expect(byHand.status).toBe(201);
+    const seen = (await weekShifts()).find((s) => s.id === byHand.body.id);
+    const preference = seen?.warnings?.find((w) => w.kind === 'preference');
+    expect(preference?.message).toMatch(/would rather not work on \w+days/);
+    expect(seen?.warnings?.some((w) => w.kind === 'rule' && /rather/.test(w.message))).toBe(false);
+  });
+
   it("says so when the engine isn't there, and changes nothing", async () => {
     const before = await weekShifts();
     const real = env.ctx.engine;

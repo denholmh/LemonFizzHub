@@ -1,6 +1,7 @@
 import {
   describeRule,
   hoursLabel,
+  isSoftRule,
   minutesOf,
   type RosterDto,
   type RosterRuleDto,
@@ -10,6 +11,7 @@ import {
   type RuleKind,
   type RuleSuggestionDto,
   timeOf,
+  WEEKDAY_NAMES,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Pencil, Plus, ShieldCheck, Sparkles, Trash } from 'lucide-react';
@@ -55,8 +57,9 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
     <section className="stack" aria-label="Rules">
       <div className="row wrap spread">
         <p className="muted" style={{ maxWidth: '46rem' }}>
-          Limits the automatic draft never breaks, for one person, a business or everyone, at{' '}
-          {roster.shop?.name} or every shop. Only admins see them, including the reason.
+          Limits the automatic draft never breaks, and preferences it keeps when it can, for one person, a
+          business or everyone, at {roster.shop?.name} or every shop. Only admins see them, including the
+          reason.
         </p>
         <Button variant="primary" icon={<Plus />} onClick={() => setEditing('new')}>
           Add rule
@@ -98,7 +101,10 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
                     <strong>{r.user?.name ?? r.business?.name ?? 'Everyone'}</strong>
                     {r.business ? <span className="small muted"> (business)</span> : null}
                   </td>
-                  <td>{describeRule(r.kind, r.value)}</td>
+                  <td>
+                    {describeRule(r.kind, r.value)}
+                    {isSoftRule(r.kind) ? <span className="tag soft-tag">Preference</span> : null}
+                  </td>
                   <td>{r.shop ? r.shop.name : 'Every shop'}</td>
                   <td>{r.reason ?? <span className="muted">–</span>}</td>
                   <td className="small muted">
@@ -135,8 +141,9 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
         )}
       </div>
       <p className="hint">
-        The automatic draft follows these rules. Shifts you add or change by hand aren't checked against them
-        yet.
+        The automatic draft never breaks a rule. Preferences it keeps when it can, after covering the shop and
+        keeping shares fair, and it says when it couldn't. Shifts you add or change by hand show a warning
+        when they go against either.
       </p>
 
       <RuleDialog roster={roster} rule={editing} onClose={() => setEditing(null)} />
@@ -393,6 +400,10 @@ const DEFAULT_VALUES: Record<RuleKind, number> = {
   rest_days: 1,
   earliest_start: 10 * 60,
   latest_finish: 15 * 60,
+  avoid_day: 6,
+  prefer_day: 6,
+  avoid_start_before: 10 * 60,
+  avoid_finish_after: 15 * 60,
 };
 
 /** The right control for each kind of rule. */
@@ -408,11 +419,35 @@ function ValueInput({
   onChange: (v: number) => void;
 }) {
   const [min, max, step] = RULE_LIMITS[kind];
-  if (kind === 'earliest_start' || kind === 'latest_finish') {
-    const asTime = value >= 24 * 60 ? '00:00' : timeOf(value);
+  if (kind === 'avoid_day' || kind === 'prefer_day') {
     return (
       <div className="field">
-        <label htmlFor={id}>{kind === 'earliest_start' ? 'Not before' : 'Finished by'}</label>
+        <label htmlFor={id}>Day</label>
+        <select id={id} className="select" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+          {WEEKDAY_NAMES.map((name, i) => (
+            <option key={name} value={i + 1}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+  const isTime = ['earliest_start', 'latest_finish', 'avoid_start_before', 'avoid_finish_after'].includes(
+    kind,
+  );
+  if (isTime) {
+    const finish = kind === 'latest_finish' || kind === 'avoid_finish_after';
+    const asTime = value >= 24 * 60 ? '00:00' : timeOf(value);
+    const label = {
+      earliest_start: 'Not before',
+      latest_finish: 'Finished by',
+      avoid_start_before: 'Rather not before',
+      avoid_finish_after: 'Rather not after',
+    }[kind as 'earliest_start'];
+    return (
+      <div className="field">
+        <label htmlFor={id}>{label}</label>
         <input
           id={id}
           className="input"
@@ -422,7 +457,7 @@ function ValueInput({
           value={asTime}
           onChange={(e) => {
             const m = minutesOf(e.target.value);
-            onChange(kind === 'latest_finish' && m === 0 ? 24 * 60 : m);
+            onChange(finish && m === 0 ? 24 * 60 : m);
           }}
           style={{ width: '9rem' }}
         />

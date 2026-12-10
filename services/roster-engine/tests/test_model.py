@@ -278,3 +278,63 @@ class Fairness(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Preferences(unittest.TestCase):
+    def test_moves_a_day_someone_would_rather_not_work(self):
+        # Saturday and Sunday; each business is owed one shift, so either day is equally fair.
+        sat, sun = "2027-01-09", "2027-01-10"
+        prob = problem(
+            open_days([sat, sun], opens=10 * 60, closes=14 * 60),
+            [person("sam", "s", [sat, sun]), person("ana", "a", [sat, sun])],
+            [{"id": "s", "targetMinutes": 240}, {"id": "a", "targetMinutes": 240}],
+            minShiftMinutes=240,
+            maxShiftMinutes=240,
+        )
+        prob["people"][0]["avoidDates"] = [sat]
+        result = solve(prob)
+        on = {(a["person"], a["date"]) for a in result["assignments"]}
+        self.assertEqual(on, {("ana", sat), ("sam", sun)})
+
+    def test_coverage_comes_before_a_preference(self):
+        sat = "2027-01-09"
+        prob = problem(
+            open_days([sat], opens=10 * 60, closes=14 * 60),
+            [person("sam", "s", [sat])],
+            [{"id": "s", "targetMinutes": 240}],
+            minShiftMinutes=240,
+            maxShiftMinutes=240,
+        )
+        prob["people"][0]["avoidDates"] = [sat]
+        result = solve(prob)
+        self.assertEqual(result["gaps"], [])
+        self.assertEqual([a["person"] for a in result["assignments"]], ["sam"])
+
+    def test_gives_people_days_they_like(self):
+        sat, sun = "2027-01-09", "2027-01-10"
+        prob = problem(
+            open_days([sat, sun], opens=10 * 60, closes=14 * 60),
+            [person("sam", "s", [sat, sun]), person("ana", "a", [sat, sun])],
+            [{"id": "s", "targetMinutes": 240}, {"id": "a", "targetMinutes": 240}],
+            minShiftMinutes=240,
+            maxShiftMinutes=240,
+        )
+        prob["people"][1]["preferDates"] = [sun]
+        result = solve(prob)
+        on = {(a["person"], a["date"]) for a in result["assignments"]}
+        self.assertEqual(on, {("sam", sat), ("ana", sun)})
+
+    def test_keeps_people_to_the_hours_they_prefer(self):
+        # 9:30 to 4:30 in two shifts; Ann would rather not start before noon, so she takes the afternoon.
+        ds = dates(1)
+        prob = problem(
+            open_days(ds),
+            [person("ann", "a", ds), person("bo", "b", ds)],
+            [{"id": "a", "targetMinutes": (CLOSES - OPENS) // 2}, {"id": "b", "targetMinutes": (CLOSES - OPENS) // 2}],
+        )
+        prob["people"][0]["softStart"] = 12 * 60
+        result = solve(prob)
+        ann = [a for a in result["assignments"] if a["person"] == "ann"]
+        self.assertEqual(len(ann), 1)
+        self.assertGreaterEqual(ann[0]["start"], 12 * 60)
+        self.assertEqual(result["gaps"], [])

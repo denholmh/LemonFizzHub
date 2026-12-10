@@ -18,6 +18,7 @@ import {
   shortTime,
   TIME_RE,
   timeOf,
+  WEEKDAY_NAMES,
   type Weekday,
 } from './time';
 
@@ -109,8 +110,8 @@ export interface ShiftAssigneeDto {
 
 /** Something an admin should know about a shift's assignment. Not blocking. */
 export interface ShiftWarning {
-  /** Outside the person's availability, or against one of their roster rules. */
-  kind: 'unavailable' | 'outside_window' | 'rule';
+  /** Outside the person's availability, against one of their roster rules, or one of their preferences. */
+  kind: 'unavailable' | 'outside_window' | 'rule' | 'preference';
   message: string;
 }
 
@@ -317,6 +318,15 @@ export interface RunGapDto {
 export type RunStatus = 'optimal' | 'feasible';
 
 /** A draft made by the rostering engine, with how it went. */
+export interface RunPreferenceDto {
+  person: UserRef;
+  date: string;
+  start: string;
+  end: string;
+  /** "Would rather not work on Saturdays". */
+  preference: string;
+}
+
 export interface RosterRunDto {
   id: string;
   rosterId: string;
@@ -344,6 +354,8 @@ export interface RosterRunDto {
   demandRatio: number | null;
   gaps: RunGapDto[];
   businesses: RunBusinessDto[];
+  /** Shifts in the draft that go against someone's preference, because nobody else could do them. */
+  preferencesMissed?: RunPreferenceDto[];
   /** A plain-English summary by the AI assistant, once asked for. */
   explanation: string | null;
   createdBy: UserRef | null;
@@ -353,8 +365,10 @@ export interface RosterRunDto {
 // ─── Roster rules ────────────────────────────────────────────────────────────
 
 /**
- * Personal restrictions the rostering engine never breaks. Values: minutes for lengths and
- * weekly hours, a count for shifts a week, days for rest, minutes after midnight for times.
+ * Personal rules. The first seven are restrictions the rostering engine never breaks; the soft
+ * ones are preferences it keeps when it can, after covering the shop and keeping shares fair.
+ * Values: minutes for lengths and weekly hours, a count for shifts a week, days for rest, minutes
+ * after midnight for times, and 1 (Monday) to 7 (Sunday) for days of the week.
  */
 export const RULE_KINDS = [
   'max_shift',
@@ -364,8 +378,21 @@ export const RULE_KINDS = [
   'rest_days',
   'earliest_start',
   'latest_finish',
+  'avoid_day',
+  'prefer_day',
+  'avoid_start_before',
+  'avoid_finish_after',
 ] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
+
+/** Preferences: kept when possible, never at the cost of an uncovered shop. */
+export const SOFT_RULE_KINDS: readonly RuleKind[] = [
+  'avoid_day',
+  'prefer_day',
+  'avoid_start_before',
+  'avoid_finish_after',
+];
+export const isSoftRule = (kind: RuleKind) => SOFT_RULE_KINDS.includes(kind);
 
 export const RULE_KIND_LABELS: Record<RuleKind, string> = {
   max_shift: 'Longest shift',
@@ -375,6 +402,10 @@ export const RULE_KIND_LABELS: Record<RuleKind, string> = {
   rest_days: 'Clear days between shifts',
   earliest_start: 'Earliest start',
   latest_finish: 'Latest finish',
+  avoid_day: 'Rather not work on a day',
+  prefer_day: 'Likes working on a day',
+  avoid_start_before: 'Rather not start before',
+  avoid_finish_after: 'Rather not finish after',
 };
 
 /** Allowed values per kind: [min, max, step]. */
@@ -386,6 +417,10 @@ export const RULE_LIMITS: Record<RuleKind, [number, number, number]> = {
   rest_days: [1, 6, 1],
   earliest_start: [0, 23 * 60 + 45, 15],
   latest_finish: [15, 24 * 60, 15],
+  avoid_day: [1, 7, 1],
+  prefer_day: [1, 7, 1],
+  avoid_start_before: [0, 23 * 60 + 45, 15],
+  avoid_finish_after: [15, 24 * 60, 15],
 };
 
 /** "Shifts of 2h at most", "At least 1 clear day between shifts", "Starts 10am or later". */
@@ -406,8 +441,18 @@ export function describeRule(kind: RuleKind, value: number): string {
       return `Starts ${clock(value)} or later`;
     case 'latest_finish':
       return `Finishes by ${clock(value)}`;
+    case 'avoid_day':
+      return `Would rather not work on ${dayName(value)}s`;
+    case 'prefer_day':
+      return `Likes working on ${dayName(value)}s`;
+    case 'avoid_start_before':
+      return `Would rather not start before ${clock(value)}`;
+    case 'avoid_finish_after':
+      return `Would rather not finish after ${clock(value)}`;
   }
 }
+
+const dayName = (weekday: number) => WEEKDAY_NAMES[weekday - 1] ?? 'that day';
 
 /** A rule Claude read from an admin's description, for them to check before saving. */
 export interface RuleSuggestionDto {
@@ -430,7 +475,7 @@ export interface RuleInterpretationDto {
   suggestions: RuleSuggestionDto[];
   /** Things to clear up, such as which days count as school days. */
   questions: string[];
-  /** Parts that aren't one of the rule kinds yet, such as preferences. */
+  /** Parts that aren't one of the rule kinds yet, such as preferred shops. */
   notCovered: string[];
 }
 
