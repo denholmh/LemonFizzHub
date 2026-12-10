@@ -1,0 +1,441 @@
+import {
+  acknowledgeSchema,
+  addDays,
+  assignSchema,
+  createShiftSchema,
+  dateRange,
+  dateRangeQuerySchema,
+  type FillResultDto,
+  fillSchema,
+  type OpenShiftDto,
+  type PublishResultDto,
+  publishSchema,
+  type ShiftDto,
+  todayIn,
+  updateShiftSchema,
+  weekdayOf,
+} from '@lemonfizz/shared';
+import { and, eq, gt, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { requireActor } from '../auth/plugin';
+import type { AppContext, RealtimeApi } from '../context';
+import { openingHourOverrides, openingHours, shiftAssignments, shifts, shops } from '../db/schema';
+import { badRequest, forbidden, parse } from '../lib/errors';
+import { newId } from '../lib/ids';
+import { canViewRoster, vendorRosterAccess } from './access';
+import { availabilityRoutes, fitFor, loadAvailability } from './availability';
+import { logChange, notifyUsers, rangeBounds, shiftInstants, tzOr } from './common';
+import { hoursLookup, hoursRoutes } from './hours';
+import { loadRoster, settingsRoutes } from './settings';
+import { findClashes, listShifts, loadShift, ShiftService, shiftLabel, withWarnings } from './shifts';
+
+const idParams = z.object({ id: z.uuid() });
+const unassignQuery = z.object({ reopen: z.enum(['true', 'false']).default('false') });
+const adminShiftsQuery = z.object({
+  from: z.string(),
+  to: z.string(),
+  shopId: z.uuid().optional(),
+});
+const myShiftsQuery = z.object({ from: z.string().optional(), to: z.string().optional() });
+
+async function shopTimezone(ctx: AppContext, shopId: string | null): Promise<string> {
+  if (!shopId) return tzOr(null);
+  const [shop] = await ctx.db
+    .select({ timezone: shops.timezone })
+    .from(shops)
+    .where(eq(shops.id, shopId))
+    .limit(1);
+  if (!shop) throw badRequest('Unknown shop');
+  return shop.timezone;
+}
+
+export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime: RealtimeApi) {
+  const service = new ShiftService(ctx);
+  settingsRoutes(app, ctx, realtime);
+  availabilityRoutes(app, ctx);
+  hoursRoutes(app, ctx);
+
+  // ─── Roster builder (admins) ──────────────────────────────────────────────
+
+  /** A roster's shifts for a date range, with availability warnings. */
+  app.get('/rosters/:id/shifts', async (req): Promise<ShiftDto[]> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const range = parse(dateRangeQuerySchema, req.query);
+    const roster = await loadRoster(ctx.db, id);
+    if (!canViewRoster(actor, roster)) throw forbidden();
+    const bounds = rangeBounds(range.from, range.to, await shopTimezone(ctx, roster.shopId));
+    const list = await listShifts(
+      ctx.db,
+      and(
+        eq(shifts.rosterId, id),
+        ne(shifts.status, 'cancelled'),
+        gte(shifts.startsAt, bounds.from),
+        lt(shifts.startsAt, bounds.to),
+      ),
+    );
+    return withWarnings(ctx.db, list);
+  });
+
+  /** Every roster's shifts in a range, for admins' cross-roster view ("who's on"). */
+  app.get('/shifts', async (req): Promise<ShiftDto[]> => {
+    const actor = requireActor(req);
+    const q = parse(adminShiftsQuery, req.query);
+    const range = parse(dateRangeQuerySchema, { from: q.from, to: q.to });
+    const scope = actor.scopeOf('roster.view');
+    const manage = actor.scopeOf('roster.manage');
+    const shopsAllowed =
+      scope === 'all' || manage === 'all'
+        ? 'all'
+        : [...new Set([...(scope === 'none' ? [] : scope), ...(manage === 'none' ? [] : manage)])];
+    if (shopsAllowed !== 'all' && shopsAllowed.length === 0) throw forbidden();
+    if (q.shopId && shopsAllowed !== 'all' && !shopsAllowed.includes(q.shopId)) throw forbidden();
+    const bounds = rangeBounds(range.from, range.to, await shopTimezone(ctx, q.shopId ?? null));
+    const shopFilter = q.shopId
+      ? eq(shifts.shopId, q.shopId)
+      : shopsAllowed === 'all'
+        ? undefined
+        : inArray(shifts.shopId, shopsAllowed);
+    const list = await listShifts(
+      ctx.db,
+      and(
+        ne(shifts.status, 'cancelled'),
+        gte(shifts.startsAt, bounds.from),
+        lt(shifts.startsAt, bounds.to),
+        shopFilter,
+      ),
+    );
+    return withWarnings(ctx.db, list);
+  });
+
+  app.post('/rosters/:id/shifts', async (req, reply) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const input = parse(createShiftSchema, req.body);
+    const roster = await loadRoster(ctx.db, id);
+    const shopId =
+      roster.kind === 'shop' ? roster.shopId : input.shopId === undefined ? roster.shopId : input.shopId;
+    if (!actor.can('roster.manage', shopId)) throw forbidden();
+    const tz = await shopTimezone(ctx, shopId);
+    const { startsAt, endsAt } = shiftInstants(input.date, input.start, input.end, tz);
+
+    const shiftId = newId();
+    await ctx.db.transaction(async (tx) => {
+      await tx.insert(shifts).values({
+        id: shiftId,
+        rosterId: id,
+        shopId,
+        startsAt,
+        endsAt,
+        notes: input.notes,
+        open: input.assignee ? false : input.open,
+        createdBy: actor.id,
+      });
+      await logChange(tx, { rosterId: id, shiftId, actorId: actor.id, action: 'created' });
+    });
+
+    if (input.assignee) {
+      try {
+        await service.assign(actor, await loadShift(ctx.db, shiftId), input.assignee);
+      } catch (err) {
+        await ctx.db.delete(shifts).where(eq(shifts.id, shiftId));
+        throw err;
+      }
+    }
+    const [dto] = await withWarnings(ctx.db, [(await loadShift(ctx.db, shiftId)).dto]);
+    return reply.code(201).send(dto);
+  });
+
+  app.patch('/shifts/:id', async (req) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const input = parse(updateShiftSchema, req.body);
+    const target = await loadShift(ctx.db, id);
+    if (!actor.can('roster.manage', target.shopId)) throw forbidden();
+    if (target.row.shift.status === 'cancelled') throw badRequest('This shift has been cancelled');
+
+    const nextShop =
+      target.roster.kind === 'shop' || input.shopId === undefined ? target.row.shift.shopId : input.shopId;
+    if (nextShop !== target.row.shift.shopId && !actor.can('roster.manage', nextShop)) throw forbidden();
+    const date = input.date ?? target.dto.date;
+    const start = input.start ?? target.dto.start;
+    const end = input.end ?? target.dto.end;
+    if (end <= start) throw badRequest('A shift must end after it starts, on the same day');
+    const { startsAt, endsAt } = shiftInstants(date, start, end, await shopTimezone(ctx, nextShop));
+
+    await service.retime(actor, target, {
+      startsAt,
+      endsAt,
+      shopId: nextShop,
+      notes: input.notes === undefined ? target.row.shift.notes : input.notes,
+      open: input.open ?? target.row.shift.open,
+      locked: input.locked ?? target.row.shift.locked,
+    });
+    const [dto] = await withWarnings(ctx.db, [(await loadShift(ctx.db, id)).dto]);
+    return dto;
+  });
+
+  app.delete('/shifts/:id', async (req, reply) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const target = await loadShift(ctx.db, id);
+    if (!actor.can('roster.manage', target.shopId)) throw forbidden();
+    await service.remove(actor, target);
+    return reply.code(204).send();
+  });
+
+  app.put('/shifts/:id/assignment', async (req) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const input = parse(assignSchema, req.body);
+    const target = await loadShift(ctx.db, id);
+    if (!actor.can('roster.manage', target.shopId)) throw forbidden();
+    await service.assign(actor, target, input);
+    const [dto] = await withWarnings(ctx.db, [(await loadShift(ctx.db, id)).dto]);
+    return dto;
+  });
+
+  /**
+   * Takes the person off a shift. Not available to vendors (they ask for cover instead); on a
+   * published shift it needs Override allocations.
+   */
+  app.delete('/shifts/:id/assignment', async (req) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const { reopen } = parse(unassignQuery, req.query);
+    const target = await loadShift(ctx.db, id);
+    if (!actor.can('roster.manage', target.shopId)) throw forbidden();
+    await service.unassign(actor, target, reopen === 'true');
+    const [dto] = await withWarnings(ctx.db, [(await loadShift(ctx.db, id)).dto]);
+    return dto;
+  });
+
+  app.get('/shifts/:id/candidates', async (req) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const target = await loadShift(ctx.db, id);
+    if (!actor.can('roster.manage', target.shopId)) throw forbidden();
+    return service.candidates(target, hoursLookup(ctx.db));
+  });
+
+  /** Publishes the roster's drafts in a date range and tells each person about their shifts. */
+  app.post('/rosters/:id/publish', async (req): Promise<PublishResultDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const range = parse(publishSchema, req.body);
+    const roster = await loadRoster(ctx.db, id);
+    if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+    const bounds = rangeBounds(range.from, range.to, await shopTimezone(ctx, roster.shopId));
+
+    const published = await ctx.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(shifts)
+        .set({ status: 'published', publishedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(shifts.rosterId, id),
+            eq(shifts.status, 'draft'),
+            gte(shifts.startsAt, bounds.from),
+            lt(shifts.startsAt, bounds.to),
+          ),
+        )
+        .returning({ id: shifts.id });
+      if (rows.length) {
+        await logChange(tx, {
+          rosterId: id,
+          actorId: actor.id,
+          action: 'published',
+          detail: { from: range.from, to: range.to, count: rows.length },
+        });
+      }
+      return rows.map((r) => r.id);
+    });
+    if (published.length === 0) return { published: 0, notified: 0 };
+
+    const dtos = await listShifts(ctx.db, inArray(shifts.id, published));
+    const byPerson = new Map<string, ShiftDto[]>();
+    for (const d of dtos) {
+      if (!d.assignee) continue;
+      const list = byPerson.get(d.assignee.user.id) ?? [];
+      list.push(d);
+      byPerson.set(d.assignee.user.id, list);
+    }
+    for (const [userId, mine] of byPerson) {
+      const first = mine.slice(0, 3).map(shiftLabel).join('; ');
+      const more = mine.length > 3 ? ` and ${mine.length - 3} more` : '';
+      await notifyUsers(ctx, [userId], {
+        type: 'shift.published',
+        title: mine.length === 1 ? 'New shift published' : `${mine.length} new shifts published`,
+        body: `${first}${more}. Please acknowledge them in My shifts.`,
+        data: { shiftIds: mine.map((d) => d.id), rosterId: id },
+      });
+    }
+    return { published: published.length, notified: byPerson.size };
+  });
+
+  /**
+   * Creates empty draft shifts from the shop's opening hours (one per staff member) for each
+   * date in the range that has no shifts yet. A quick start for a manual roster.
+   */
+  app.post('/rosters/:id/fill', async (req): Promise<FillResultDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const range = parse(fillSchema, req.body);
+    const roster = await loadRoster(ctx.db, id);
+    if (!roster.shopId) throw badRequest('Only rosters linked to a shop can be filled from opening hours');
+    if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+    const tz = await shopTimezone(ctx, roster.shopId);
+
+    const weekly = await ctx.db.select().from(openingHours).where(eq(openingHours.shopId, roster.shopId));
+    const overrides = await ctx.db
+      .select()
+      .from(openingHourOverrides)
+      .where(
+        and(
+          eq(openingHourOverrides.shopId, roster.shopId),
+          gte(openingHourOverrides.date, range.from),
+          sql`${openingHourOverrides.date} <= ${range.to}`,
+        ),
+      );
+    const bounds = rangeBounds(range.from, range.to, tz);
+    const existing = await listShifts(
+      ctx.db,
+      and(
+        eq(shifts.rosterId, id),
+        ne(shifts.status, 'cancelled'),
+        gte(shifts.startsAt, bounds.from),
+        lt(shifts.startsAt, bounds.to),
+      ),
+    );
+    const datesWithShifts = new Set(existing.map((s) => s.date));
+
+    const rows: (typeof shifts.$inferInsert)[] = [];
+    const skippedDates: string[] = [];
+    for (const date of dateRange(range.from, range.to)) {
+      if (datesWithShifts.has(date)) {
+        skippedDates.push(date);
+        continue;
+      }
+      const o = overrides.find((x) => x.date === date);
+      const w = weekly.find((x) => x.weekday === weekdayOf(date));
+      const day = o
+        ? o.closed
+          ? null
+          : { opensAt: o.opensAt ?? '', closesAt: o.closesAt ?? '', staff: o.staff ?? w?.staff ?? 1 }
+        : w
+          ? { opensAt: w.opensAt, closesAt: w.closesAt, staff: w.staff }
+          : null;
+      if (!day) continue;
+      const { startsAt, endsAt } = shiftInstants(date, day.opensAt, day.closesAt, tz);
+      for (let i = 0; i < day.staff; i++) {
+        rows.push({
+          id: newId(),
+          rosterId: id,
+          shopId: roster.shopId,
+          startsAt,
+          endsAt,
+          createdBy: actor.id,
+        });
+      }
+    }
+    if (rows.length) {
+      await ctx.db.transaction(async (tx) => {
+        await tx.insert(shifts).values(rows);
+        await logChange(tx, {
+          rosterId: id,
+          actorId: actor.id,
+          action: 'filled',
+          detail: { from: range.from, to: range.to, count: rows.length },
+        });
+      });
+    }
+    return { created: rows.length, skippedDates };
+  });
+
+  // ─── Vendors ──────────────────────────────────────────────────────────────
+
+  /**
+   * All of the person's published shifts across every roster, oldest first. Defaults to the
+   * last fortnight and the next eleven weeks (the longest range the schema allows).
+   */
+  app.get('/me/shifts', async (req): Promise<ShiftDto[]> => {
+    const actor = requireActor(req);
+    const q = parse(myShiftsQuery, req.query);
+    const today = todayIn(tzOr(null));
+    const range = parse(dateRangeQuerySchema, {
+      from: q.from ?? addDays(today, -14),
+      to: q.to ?? addDays(today, 76),
+    });
+    const bounds = rangeBounds(range.from, range.to, tzOr(null));
+    return listShifts(
+      ctx.db,
+      and(
+        eq(shiftAssignments.userId, actor.id),
+        eq(shifts.status, 'published'),
+        gte(shifts.startsAt, bounds.from),
+        lt(shifts.startsAt, bounds.to),
+      ),
+    );
+  });
+
+  app.post('/me/shifts/acknowledge', async (req, reply) => {
+    const actor = requireActor(req);
+    const { shiftIds } = parse(acknowledgeSchema, req.body);
+    await ctx.db
+      .update(shiftAssignments)
+      .set({ acknowledgedAt: new Date() })
+      .where(
+        and(
+          eq(shiftAssignments.userId, actor.id),
+          eq(shiftAssignments.status, 'active'),
+          isNull(shiftAssignments.acknowledgedAt),
+          inArray(shiftAssignments.shiftId, shiftIds),
+          inArray(
+            shiftAssignments.shiftId,
+            ctx.db.select({ id: shifts.id }).from(shifts).where(eq(shifts.status, 'published')),
+          ),
+        ),
+      );
+    return reply.code(204).send();
+  });
+
+  /** Open shifts on rosters the person can claim from, with how each fits their availability. */
+  app.get('/me/open-shifts', async (req): Promise<OpenShiftDto[]> => {
+    const actor = requireActor(req);
+    const { claimable } = await vendorRosterAccess(ctx.db, actor);
+    if (claimable.size === 0) return [];
+    const list = await listShifts(
+      ctx.db,
+      and(
+        inArray(shifts.rosterId, [...claimable]),
+        eq(shifts.status, 'published'),
+        eq(shifts.open, true),
+        isNull(shiftAssignments.id),
+        gt(shifts.startsAt, new Date()),
+      ),
+    );
+    const lookup = await loadAvailability(
+      ctx.db,
+      [actor.id],
+      list.map((s) => s.date),
+    );
+    const out: OpenShiftDto[] = [];
+    for (const s of list) {
+      const { fit, note } = fitFor(lookup.on(actor.id, s.date), s.date, s.start, s.end);
+      const clash = await findClashes(ctx.db, [actor.id], new Date(s.startsAt), new Date(s.endsAt), s.id);
+      out.push({ ...s, fit, fitNote: note, clash: clash.size > 0 });
+    }
+    return out;
+  });
+
+  app.post('/shifts/:id/claim', async (req) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const target = await loadShift(ctx.db, id);
+    const { claimable } = await vendorRosterAccess(ctx.db, actor);
+    if (!claimable.has(target.roster.id)) throw forbidden("You can't claim shifts on this roster");
+    await service.claim(actor, target);
+    return (await loadShift(ctx.db, id)).dto;
+  });
+}

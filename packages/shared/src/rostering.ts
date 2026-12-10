@@ -1,0 +1,432 @@
+import { z } from 'zod';
+import type { AssignmentSource, AvailabilityMode, RosterKind, ShiftStatus } from './domain';
+import { AVAILABILITY_MODES, MAX_SHIFT_MINUTES, ROSTER_KINDS } from './domain';
+import type { UserRef } from './dto';
+import { DATE_RE, daysBetween, minutesOf, TIME_RE, type Weekday } from './time';
+
+// ─── Response shapes ─────────────────────────────────────────────────────────
+
+export interface NamedRef {
+  id: string;
+  name: string;
+}
+
+export interface GroupDto {
+  id: string;
+  name: string;
+  description: string | null;
+  members: UserRef[];
+}
+
+export interface BlockDto {
+  id: string;
+  shopId: string;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  renewalDeadline: string | null;
+}
+
+export interface RosterAccessDto {
+  id: string;
+  groupId: string | null;
+  businessId: string | null;
+  /** Group or business name. */
+  label: string;
+  canClaim: boolean;
+}
+
+export interface RosterDto {
+  id: string;
+  name: string;
+  kind: RosterKind;
+  shop: NamedRef | null;
+  venue: string | null;
+  description: string | null;
+  /** The zone shift times are shown in. */
+  timezone: string;
+  /** Who else can see and claim; admins only. */
+  access?: RosterAccessDto[];
+  /** The viewer can build and publish this roster. */
+  canManage: boolean;
+  /** The viewer can claim open shifts on this roster. */
+  canClaim: boolean;
+}
+
+export interface OpeningDayDto {
+  weekday: Weekday;
+  opensAt: string;
+  closesAt: string;
+  staff: number;
+}
+
+export interface OpeningOverrideDto {
+  id: string;
+  date: string;
+  closed: boolean;
+  opensAt: string | null;
+  closesAt: string | null;
+  staff: number | null;
+  note: string | null;
+}
+
+export interface OpeningHoursDto {
+  shopId: string;
+  timezone: string;
+  /** Days the shop opens; a missing weekday is closed. */
+  weekly: OpeningDayDto[];
+  /** Upcoming one-off changes. */
+  overrides: OpeningOverrideDto[];
+}
+
+export interface ShiftAssigneeDto {
+  assignmentId: string;
+  user: UserRef;
+  business: NamedRef | null;
+  /** Whose hours it counts towards; normally where it's worked. */
+  creditedShop: NamedRef | null;
+  creditNote: string | null;
+  source: AssignmentSource;
+  acknowledgedAt: string | null;
+}
+
+/** Something an admin should know about a shift's assignment. Not blocking. */
+export interface ShiftWarning {
+  kind: 'unavailable' | 'outside_window';
+  message: string;
+}
+
+export interface ShiftDto {
+  id: string;
+  roster: NamedRef;
+  shop: NamedRef | null;
+  timezone: string;
+  startsAt: string;
+  endsAt: string;
+  /** Local to the shift's time zone. */
+  date: string;
+  start: string;
+  end: string;
+  minutes: number;
+  status: ShiftStatus;
+  open: boolean;
+  locked: boolean;
+  notes: string | null;
+  assignee: ShiftAssigneeDto | null;
+  /** Admin views only. */
+  warnings?: ShiftWarning[];
+}
+
+export type AvailabilityFit = 'available' | 'outside_window' | 'unavailable';
+
+/** An open shift the viewer could claim, with how it fits their availability. */
+export interface OpenShiftDto extends ShiftDto {
+  fit: AvailabilityFit;
+  fitNote: string | null;
+  /** They already hold a shift at an overlapping time, so claiming would fail. */
+  clash: boolean;
+}
+
+/** Someone who could fill a shift, with what the builder needs to choose. */
+export interface CandidateDto {
+  user: UserRef;
+  businesses: NamedRef[];
+  /** Can see this roster (trades at the shop, or has access through a group or business). */
+  hasAccess: boolean;
+  fit: AvailabilityFit;
+  /** Has never entered availability; treated as available. */
+  availabilityMissing: boolean;
+  fitNote: string | null;
+  /** An overlapping shift they already hold, in any roster. */
+  clash: { shiftId: string; roster: string; date: string; start: string; end: string } | null;
+  /** Their business's hours at this shop in the block covering the shift date, if there is one. */
+  hours: { requiredMinutes: number | null; allocatedMinutes: number } | null;
+}
+
+export interface AvailabilityDayDto {
+  weekday: Weekday;
+  mode: AvailabilityMode;
+  start: string | null;
+  end: string | null;
+}
+
+export interface AvailabilityExceptionDto {
+  id: string;
+  date: string;
+  mode: AvailabilityMode;
+  start: string | null;
+  end: string | null;
+  note: string | null;
+}
+
+export interface AvailabilityDto {
+  userId: string;
+  /** All seven days, Monday first. */
+  weekly: AvailabilityDayDto[];
+  exceptions: AvailabilityExceptionDto[];
+  note: string | null;
+  /** When it was last saved; null if never entered. */
+  updatedAt: string | null;
+}
+
+export interface HoursRowDto {
+  business: NamedRef;
+  /** Null when no requirement has been entered for this block. */
+  requiredMinutes: number | null;
+  note: string | null;
+  /** Published shifts still to come. */
+  allocatedMinutes: number;
+  /** Published shifts already worked. */
+  completedMinutes: number;
+  /** Shifts in unpublished drafts. */
+  draftMinutes: number;
+}
+
+export interface HoursReportDto {
+  block: BlockDto;
+  shop: NamedRef;
+  rows: HoursRowDto[];
+}
+
+export interface MyHoursDto {
+  business: NamedRef;
+  shop: NamedRef;
+  block: BlockDto;
+  requiredMinutes: number | null;
+  allocatedMinutes: number;
+  completedMinutes: number;
+}
+
+export interface PublishResultDto {
+  published: number;
+  notified: number;
+}
+
+export interface FillResultDto {
+  created: number;
+  skippedDates: string[];
+}
+
+// ─── Request schemas ─────────────────────────────────────────────────────────
+
+const dateSchema = z.string().regex(DATE_RE, 'Use a date like 2026-12-14');
+const timeSchema = z.string().regex(TIME_RE, 'Use a time like 09:30');
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+export const dateRangeQuerySchema = z
+  .object({ from: dateSchema, to: dateSchema })
+  .refine((r) => r.to >= r.from, { message: 'The end date must be on or after the start date' })
+  .refine((r) => daysBetween(r.from, r.to) <= 92, { message: 'Choose a range of three months or less' });
+export type DateRangeQuery = z.infer<typeof dateRangeQuerySchema>;
+
+export const groupSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: optionalText(500),
+  memberIds: z.array(z.uuid()).max(1000).default([]),
+});
+export type GroupRequest = z.input<typeof groupSchema>;
+
+export const createShopSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  address: optionalText(300),
+  timezone: z.string().trim().min(1).max(64).default('Australia/Adelaide'),
+});
+export type CreateShopRequest = z.input<typeof createShopSchema>;
+
+export const blockSchema = z
+  .object({
+    shopId: z.uuid(),
+    name: z.string().trim().min(1).max(80),
+    startsOn: dateSchema,
+    endsOn: dateSchema,
+    renewalDeadline: dateSchema.nullish().transform((v) => v ?? null),
+  })
+  .refine((b) => b.endsOn >= b.startsOn, { message: 'The block must end on or after it starts' });
+export type BlockRequest = z.input<typeof blockSchema>;
+
+export const rosterSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    kind: z.enum(ROSTER_KINDS).default('custom'),
+    shopId: z
+      .uuid()
+      .nullish()
+      .transform((v) => v ?? null),
+    venue: optionalText(200),
+    description: optionalText(500),
+  })
+  .refine((r) => r.kind !== 'shop' || r.shopId, { message: 'A shop roster needs a shop' });
+export type RosterRequest = z.input<typeof rosterSchema>;
+
+export const rosterAccessSchema = z.object({
+  entries: z
+    .array(
+      z
+        .object({
+          groupId: z
+            .uuid()
+            .nullish()
+            .transform((v) => v ?? null),
+          businessId: z
+            .uuid()
+            .nullish()
+            .transform((v) => v ?? null),
+          canClaim: z.boolean().default(true),
+        })
+        .refine((e) => (e.groupId === null) !== (e.businessId === null), {
+          message: 'Each entry needs a group or a business',
+        }),
+    )
+    .max(500),
+});
+export type RosterAccessRequest = z.input<typeof rosterAccessSchema>;
+
+const windowRefine = <T extends { start?: string | null; end?: string | null; mode?: AvailabilityMode }>(
+  v: T,
+) => v.mode !== 'between' || (!!v.start && !!v.end && minutesOf(v.end) > minutesOf(v.start));
+
+export const openingHoursSchema = z.object({
+  weekly: z
+    .array(
+      z
+        .object({
+          weekday: z.number().int().min(1).max(7),
+          opensAt: timeSchema,
+          closesAt: timeSchema,
+          staff: z.number().int().min(1).max(20).default(1),
+        })
+        .refine((d) => d.closesAt > d.opensAt, { message: 'Closing time must be after opening time' }),
+    )
+    .max(7)
+    .refine((days) => new Set(days.map((d) => d.weekday)).size === days.length, {
+      message: 'Each weekday can appear once',
+    }),
+});
+export type OpeningHoursRequest = z.input<typeof openingHoursSchema>;
+
+export const openingOverrideSchema = z
+  .object({
+    date: dateSchema,
+    closed: z.boolean().default(false),
+    opensAt: timeSchema.nullish().transform((v) => v ?? null),
+    closesAt: timeSchema.nullish().transform((v) => v ?? null),
+    staff: z
+      .number()
+      .int()
+      .min(1)
+      .max(20)
+      .nullish()
+      .transform((v) => v ?? null),
+    note: optionalText(200),
+  })
+  .refine((o) => o.closed || (o.opensAt && o.closesAt && o.closesAt > o.opensAt), {
+    message: 'Give opening and closing times, or mark the day closed',
+  });
+export type OpeningOverrideRequest = z.input<typeof openingOverrideSchema>;
+
+const shiftTimes = {
+  date: dateSchema,
+  start: timeSchema,
+  end: timeSchema,
+};
+const shiftLengthOk = (s: { start?: string; end?: string }) =>
+  !s.start ||
+  !s.end ||
+  (minutesOf(s.end) > minutesOf(s.start) && minutesOf(s.end) - minutesOf(s.start) <= MAX_SHIFT_MINUTES);
+const SHIFT_LENGTH_MESSAGE = 'A shift must end after it starts, on the same day';
+
+export const assignSchema = z.object({
+  userId: z.uuid(),
+  /** Whose obligation the shift meets; defaults to the person's business at that shop. */
+  businessId: z
+    .uuid()
+    .nullish()
+    .transform((v) => v ?? null),
+  /** Assign despite an availability conflict (needs Override allocations). */
+  override: z.boolean().default(false),
+});
+export type AssignRequest = z.input<typeof assignSchema>;
+
+export const createShiftSchema = z
+  .object({
+    ...shiftTimes,
+    /** Defaults to the roster's shop. */
+    shopId: z.uuid().nullish(),
+    notes: optionalText(500),
+    open: z.boolean().default(false),
+    assignee: assignSchema.nullish(),
+  })
+  .refine(shiftLengthOk, { message: SHIFT_LENGTH_MESSAGE });
+export type CreateShiftRequest = z.input<typeof createShiftSchema>;
+
+export const updateShiftSchema = z
+  .object({
+    date: dateSchema.optional(),
+    start: timeSchema.optional(),
+    end: timeSchema.optional(),
+    shopId: z.uuid().nullish(),
+    notes: optionalText(500).optional(),
+    open: z.boolean().optional(),
+    locked: z.boolean().optional(),
+  })
+  .refine(shiftLengthOk, { message: SHIFT_LENGTH_MESSAGE });
+export type UpdateShiftRequest = z.input<typeof updateShiftSchema>;
+
+export const publishSchema = dateRangeQuerySchema;
+export const fillSchema = dateRangeQuerySchema;
+
+export const acknowledgeSchema = z.object({ shiftIds: z.array(z.uuid()).min(1).max(200) });
+
+const availabilityWindow = {
+  mode: z.enum(AVAILABILITY_MODES),
+  start: timeSchema.nullish().transform((v) => v ?? null),
+  end: timeSchema.nullish().transform((v) => v ?? null),
+};
+const WINDOW_MESSAGE = 'Give a start and end time, with the end after the start';
+
+export const availabilitySchema = z.object({
+  weekly: z
+    .array(
+      z
+        .object({ weekday: z.number().int().min(1).max(7), ...availabilityWindow })
+        .refine(windowRefine, { message: WINDOW_MESSAGE }),
+    )
+    .max(7)
+    .refine((days) => new Set(days.map((d) => d.weekday)).size === days.length, {
+      message: 'Each weekday can appear once',
+    }),
+  exceptions: z
+    .array(
+      z
+        .object({ date: dateSchema, ...availabilityWindow, note: optionalText(200) })
+        .refine(windowRefine, { message: WINDOW_MESSAGE }),
+    )
+    .max(366)
+    .refine((ex) => new Set(ex.map((e) => e.date)).size === ex.length, {
+      message: 'Each date can appear once',
+    }),
+  note: optionalText(500),
+});
+export type AvailabilityRequest = z.input<typeof availabilitySchema>;
+
+export const creditSchema = z.object({
+  /** Null puts it back to where the shift is worked. */
+  creditedShopId: z.uuid().nullable(),
+  note: z.string().trim().min(1, 'Say why the hours are credited elsewhere').max(300),
+});
+export type CreditRequest = z.input<typeof creditSchema>;
+
+export const commitmentSchema = z.object({
+  blockId: z.uuid(),
+  businessId: z.uuid(),
+  /** Hours, to the nearest quarter hour. */
+  requiredHours: z.number().min(0).max(2000),
+  note: optionalText(300),
+});
+export type CommitmentRequest = z.input<typeof commitmentSchema>;

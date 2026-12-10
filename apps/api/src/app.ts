@@ -14,6 +14,7 @@ import type { PushProvider } from './notifications/push';
 import { notificationRoutes } from './notifications/routes';
 import { peopleRoutes } from './people/routes';
 import { attachRealtime } from './realtime/server';
+import { rosteringRoutes } from './rostering/routes';
 
 export interface BuildOptions {
   push: Pick<PushProvider, 'isValidToken'>;
@@ -80,6 +81,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   chatRoutes(app, chat);
   notificationRoutes(app, ctx, options.push);
   adminRoutes(app, ctx, realtime);
+  rosteringRoutes(app, ctx, realtime);
 
   return { app, realtime, chat };
 }

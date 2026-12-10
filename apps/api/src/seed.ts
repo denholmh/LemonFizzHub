@@ -17,6 +17,7 @@ import {
   users,
 } from './db/schema';
 import { newId } from './lib/ids';
+import { seedRostering } from './seed-rostering';
 
 /**
  * Development seed, mirroring the SwiftUI mockup. ALL DATA IS INVENTED (example.com emails).
@@ -266,6 +267,8 @@ export async function seed(db: Db) {
       .set({ lastMessageAt: new Date(t + hour) })
       .where(eq(conversations.id, mayaBusiness.id));
   }
+
+  await seedRostering(db, claireId);
 
   console.log('seed: done. Sign in as claire@example.com, jane@example.com or maya@example.com');
 }

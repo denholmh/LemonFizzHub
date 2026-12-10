@@ -44,5 +44,51 @@ export const NOTIFICATION_TYPES = [
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
+/**
+ * shop:   the main roster for one shop (one per shop).
+ * custom: anything else the owner creates — workshops, events, bump-ins, training — at a shop or elsewhere.
+ */
+export const ROSTER_KINDS = ['shop', 'custom'] as const;
+export type RosterKind = (typeof ROSTER_KINDS)[number];
+
+/** draft: only admins see it. published: visible to the person on it. cancelled: kept for history. */
+export const SHIFT_STATUSES = ['draft', 'published', 'cancelled'] as const;
+export type ShiftStatus = (typeof SHIFT_STATUSES)[number];
+
+/** How a person came to be on a shift. Drives hours crediting for swaps and cover. */
+export const ASSIGNMENT_SOURCES = [
+  'allocated',
+  'claimed',
+  'swap',
+  'own_replacement',
+  'paid_cover',
+  'lfc_cover',
+] as const;
+export type AssignmentSource = (typeof ASSIGNMENT_SOURCES)[number];
+
+export const ASSIGNMENT_SOURCE_LABELS: Record<AssignmentSource, string> = {
+  allocated: 'Allocated',
+  claimed: 'Claimed open shift',
+  swap: 'Swap',
+  own_replacement: 'Own replacement',
+  paid_cover: 'Paid cover',
+  lfc_cover: 'Lemon Fizz cover',
+};
+
+export const ASSIGNMENT_STATUSES = ['active', 'ended'] as const;
+export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+
+/**
+ * A person's availability for a weekday or a date.
+ * any:     available all day (also the meaning of "nothing entered").
+ * between: available only between `start` and `end`.
+ * none:    not available.
+ */
+export const AVAILABILITY_MODES = ['any', 'between', 'none'] as const;
+export type AvailabilityMode = (typeof AVAILABILITY_MODES)[number];
+
+/** Longest shift the builder accepts, in minutes. */
+export const MAX_SHIFT_MINUTES = 16 * 60;
+
 export const MESSAGE_MAX_LENGTH = 4000;
 export const LOGIN_CODE_LENGTH = 6;

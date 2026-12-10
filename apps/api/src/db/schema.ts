@@ -1,22 +1,34 @@
 /**
  * Database schema (Drizzle). Column names are snake_case in Postgres.
  *
- * This file holds the foundation tables: identity, businesses, shops, admin permissions,
- * chat and notifications. Rostering, availability, agreements, announcements, knowledge,
- * forms and tasks are specified in docs/04-domain-model.md and land in later migrations.
+ * Foundation tables (identity, businesses, shops, admin permissions, chat, notifications) and
+ * milestone 1 rostering (groups, blocks, hour commitments, rosters, opening hours, shifts,
+ * assignments, availability). Agreements, announcements, knowledge, forms and tasks are
+ * specified in docs/03-domain-model.md and land in later migrations.
+ *
+ * Two constraints Drizzle can't express live in hand-written migrations: the exclusion
+ * constraint that stops anyone being booked onto overlapping shifts in any roster, and the one
+ * that stops a shop's blocks overlapping.
  */
 import {
+  ASSIGNMENT_SOURCES,
+  ASSIGNMENT_STATUSES,
+  AVAILABILITY_MODES,
   BUSINESS_MEMBER_ROLES,
   BUSINESS_STATUSES,
   CONVERSATION_KINDS,
   DEFAULT_TIMEZONE,
   DEVICE_PLATFORMS,
+  ROSTER_KINDS,
+  SHIFT_STATUSES,
   USER_STATUSES,
 } from '@lemonfizz/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -36,6 +48,16 @@ const tsvector = customType<{ data: string }>({
   },
 });
 
+/** Postgres tstzrange, written as '[start,end)'. Used for the double-booking exclusion constraint. */
+const tstzrange = customType<{ data: string }>({
+  dataType() {
+    return 'tstzrange';
+  },
+});
+
+/** "YYYY-MM-DD", no time zone. */
+const day = () => date({ mode: 'string' });
+
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
@@ -44,6 +66,11 @@ export const businessStatus = pgEnum('business_status', BUSINESS_STATUSES);
 export const businessMemberRole = pgEnum('business_member_role', BUSINESS_MEMBER_ROLES);
 export const conversationKind = pgEnum('conversation_kind', CONVERSATION_KINDS);
 export const devicePlatform = pgEnum('device_platform', DEVICE_PLATFORMS);
+export const rosterKind = pgEnum('roster_kind', ROSTER_KINDS);
+export const shiftStatus = pgEnum('shift_status', SHIFT_STATUSES);
+export const assignmentSource = pgEnum('assignment_source', ASSIGNMENT_SOURCES);
+export const assignmentStatus = pgEnum('assignment_status', ASSIGNMENT_STATUSES);
+export const availabilityMode = pgEnum('availability_mode', AVAILABILITY_MODES);
 
 // ─── Identity ────────────────────────────────────────────────────────────────
 
@@ -215,6 +242,322 @@ export const adminAssignments = pgTable(
     index('admin_assignments_user_idx').on(t.userId),
   ],
 );
+
+// ─── Groups ──────────────────────────────────────────────────────────────────
+
+/** Custom groups (shift vendors, Young Entrepreneurs, marketplace…). People can be in several. */
+export const groups = pgTable(
+  'groups',
+  {
+    id: uuid().primaryKey(),
+    name: text().notNull(),
+    description: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('groups_name_key').on(t.name)],
+);
+
+export const groupMembers = pgTable(
+  'group_members',
+  {
+    groupId: uuid()
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    addedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index('group_members_user_idx').on(t.userId)],
+);
+
+// ─── Blocks and contracted hours ─────────────────────────────────────────────
+
+/** A shop's trading block (6, 8, 10 weeks or any length). A shop's blocks never overlap. */
+export const blocks = pgTable(
+  'blocks',
+  {
+    id: uuid().primaryKey(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    startsOn: day().notNull(),
+    endsOn: day().notNull(),
+    /** Last day for vendors to say whether they're staying for the next block. */
+    renewalDeadline: day(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('blocks_shop_idx').on(t.shopId, t.startsOn),
+    check('blocks_dates_check', sql`${t.endsOn} >= ${t.startsOn}`),
+  ],
+);
+
+/**
+ * Hours a business must work at a shop during a block. Entered by an admin for now; once
+ * agreements exist they are calculated from them and stay adjustable here.
+ */
+export const hourCommitments = pgTable(
+  'hour_commitments',
+  {
+    id: uuid().primaryKey(),
+    businessId: uuid()
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    blockId: uuid()
+      .notNull()
+      .references(() => blocks.id, { onDelete: 'cascade' }),
+    requiredMinutes: integer().notNull(),
+    /** Why the figure is what it is (e.g. "Christmas uplift"). */
+    note: text(),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('hour_commitments_business_block_key').on(t.businessId, t.blockId),
+    index('hour_commitments_block_idx').on(t.blockId),
+    check('hour_commitments_minutes_check', sql`${t.requiredMinutes} >= 0`),
+  ],
+);
+
+// ─── Rosters ─────────────────────────────────────────────────────────────────
+
+/** A shop roster (one per shop) or a custom roster for workshops, events, bump-ins or training. */
+export const rosters = pgTable(
+  'rosters',
+  {
+    id: uuid().primaryKey(),
+    name: text().notNull(),
+    kind: rosterKind().notNull(),
+    /** Required for shop rosters. A custom roster may name a shop, or a venue instead. */
+    shopId: uuid().references(() => shops.id, { onDelete: 'cascade' }),
+    venue: text(),
+    description: text(),
+    archivedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('rosters_shop_roster_key').on(t.shopId).where(sql`kind = 'shop'`),
+    check('rosters_shop_kind_check', sql`${t.kind} <> 'shop' or ${t.shopId} is not null`),
+  ],
+);
+
+/**
+ * Who can see a roster and claim its open shifts, by group or by business. Businesses trading
+ * at a shop can always see and claim from that shop's roster; these rows add anyone else.
+ */
+export const rosterAccess = pgTable(
+  'roster_access',
+  {
+    id: uuid().primaryKey(),
+    rosterId: uuid()
+      .notNull()
+      .references(() => rosters.id, { onDelete: 'cascade' }),
+    groupId: uuid().references(() => groups.id, { onDelete: 'cascade' }),
+    businessId: uuid().references(() => businesses.id, { onDelete: 'cascade' }),
+    canClaim: boolean().notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('roster_access_target_key').on(t.rosterId, t.groupId, t.businessId).nullsNotDistinct(),
+    check('roster_access_one_target_check', sql`num_nonnulls(${t.groupId}, ${t.businessId}) = 1`),
+  ],
+);
+
+/** A shop's usual trading hours per weekday (1 = Monday). No row = closed that day. */
+export const openingHours = pgTable(
+  'opening_hours',
+  {
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    weekday: integer().notNull(),
+    /** "HH:MM", local to the shop. */
+    opensAt: text().notNull(),
+    closesAt: text().notNull(),
+    /** How many people should be on at once. */
+    staff: integer().notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shopId, t.weekday] }),
+    check('opening_hours_weekday_check', sql`${t.weekday} between 1 and 7`),
+    check('opening_hours_times_check', sql`${t.closesAt} > ${t.opensAt}`),
+  ],
+);
+
+/** One-off changes: public holidays, late nights, events, double staffing. */
+export const openingHourOverrides = pgTable(
+  'opening_hour_overrides',
+  {
+    id: uuid().primaryKey(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    date: day().notNull(),
+    closed: boolean().notNull().default(false),
+    opensAt: text(),
+    closesAt: text(),
+    staff: integer(),
+    note: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('opening_hour_overrides_shop_date_key').on(t.shopId, t.date),
+    check(
+      'opening_hour_overrides_times_check',
+      sql`${t.closed} or (${t.opensAt} is not null and ${t.closesAt} is not null and ${t.closesAt} > ${t.opensAt})`,
+    ),
+  ],
+);
+
+/** One person-slot on a roster. Double staffing is two shifts at the same time. */
+export const shifts = pgTable(
+  'shifts',
+  {
+    id: uuid().primaryKey(),
+    rosterId: uuid()
+      .notNull()
+      .references(() => rosters.id, { onDelete: 'cascade' }),
+    /** Where it's worked. Null for a custom roster held off-site. */
+    shopId: uuid().references(() => shops.id, { onDelete: 'restrict' }),
+    startsAt: timestamp({ withTimezone: true }).notNull(),
+    endsAt: timestamp({ withTimezone: true }).notNull(),
+    status: shiftStatus().notNull().default('draft'),
+    /** Unfilled and claimable by people with access to the roster. */
+    open: boolean().notNull().default(false),
+    /** Kept as-is when the rostering engine regenerates a draft. */
+    locked: boolean().notNull().default(false),
+    notes: text(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    publishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index('shifts_roster_time_idx').on(t.rosterId, t.startsAt),
+    index('shifts_shop_time_idx').on(t.shopId, t.startsAt),
+    check('shifts_times_check', sql`${t.endsAt} > ${t.startsAt}`),
+  ],
+);
+
+/**
+ * Who works a shift. `business_id` is whose obligation it meets; `credited_shop_id` is whose
+ * hours it counts towards (defaults to where it's worked; an admin with hours.manage can change
+ * it). `during` copies the shift's times so Postgres can refuse overlapping bookings for the
+ * same person across every roster. Ended rows are kept for history.
+ */
+export const shiftAssignments = pgTable(
+  'shift_assignments',
+  {
+    id: uuid().primaryKey(),
+    shiftId: uuid()
+      .notNull()
+      .references(() => shifts.id, { onDelete: 'cascade' }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    businessId: uuid().references(() => businesses.id, { onDelete: 'set null' }),
+    creditedShopId: uuid().references(() => shops.id, { onDelete: 'set null' }),
+    creditNote: text(),
+    source: assignmentSource().notNull().default('allocated'),
+    status: assignmentStatus().notNull().default('active'),
+    during: tstzrange().notNull(),
+    acknowledgedAt: timestamp({ withTimezone: true }),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    endedAt: timestamp({ withTimezone: true }),
+    endedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    endReason: text(),
+  },
+  (t) => [
+    uniqueIndex('shift_assignments_active_shift_key').on(t.shiftId).where(sql`status = 'active'`),
+    index('shift_assignments_user_idx').on(t.userId, t.status),
+    index('shift_assignments_business_idx').on(t.businessId),
+  ],
+);
+
+/** Append-only history of changes to rosters: who did what, and when. */
+export const rosterChanges = pgTable(
+  'roster_changes',
+  {
+    id: uuid().primaryKey(),
+    rosterId: uuid()
+      .notNull()
+      .references(() => rosters.id, { onDelete: 'cascade' }),
+    /** No foreign key: the history outlives a deleted draft shift. */
+    shiftId: uuid(),
+    actorId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    action: text().notNull(),
+    detail: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('roster_changes_roster_idx').on(t.rosterId, t.id),
+    index('roster_changes_shift_idx').on(t.shiftId),
+  ],
+);
+
+// ─── Availability ────────────────────────────────────────────────────────────
+
+/**
+ * A person's usual availability per weekday, entered once and read by every roster. No row
+ * for a weekday means available all day.
+ */
+export const availabilityWeekly = pgTable(
+  'availability_weekly',
+  {
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    weekday: integer().notNull(),
+    mode: availabilityMode().notNull(),
+    startsAt: text(),
+    endsAt: text(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.weekday] }),
+    check('availability_weekly_weekday_check', sql`${t.weekday} between 1 and 7`),
+    check(
+      'availability_weekly_window_check',
+      sql`${t.mode} <> 'between' or (${t.startsAt} is not null and ${t.endsAt} is not null and ${t.endsAt} > ${t.startsAt})`,
+    ),
+  ],
+);
+
+/** Date-specific changes: holidays, appointments, or extra availability. */
+export const availabilityExceptions = pgTable(
+  'availability_exceptions',
+  {
+    id: uuid().primaryKey(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    date: day().notNull(),
+    mode: availabilityMode().notNull(),
+    startsAt: text(),
+    endsAt: text(),
+    note: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('availability_exceptions_user_date_key').on(t.userId, t.date),
+    check(
+      'availability_exceptions_window_check',
+      sql`${t.mode} <> 'between' or (${t.startsAt} is not null and ${t.endsAt} is not null and ${t.endsAt} > ${t.startsAt})`,
+    ),
+  ],
+);
+
+/** When a person last confirmed their availability, so "not entered yet" is distinguishable. */
+export const availabilityProfiles = pgTable('availability_profiles', {
+  userId: uuid()
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  note: text(),
+  updatedAt: updatedAt(),
+});
 
 // ─── Chat ────────────────────────────────────────────────────────────────────
 
