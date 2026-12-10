@@ -31,6 +31,32 @@ Working and tested in this repository:
 M1 can go live on its own for rosters while Connecteam is still used for the rest; Connecteam can be
 switched off after M3, or M4 at the latest.
 
+### M1 progress
+
+Built and tested (API tests, web and phone-size browser checks):
+
+- **Records:** blocks per shop (no overlaps), required hours per business per block, groups, and
+  locations (add, rename, close with history kept, reopen, or delete if never used).
+- **Rosters:** shop and custom rosters with access by group or business; weekly opening hours and
+  date overrides; a week builder on the web with fill-from-opening-hours, assign with candidate fit
+  and hours, open shifts, notes and locking; publish with notifications and acknowledgement.
+- **Protection:** no double-booking across any roster, enforced by the database; availability
+  conflicts need _Override allocations_; vendors can't remove themselves.
+- **Vendors:** unified "My shifts" on web and phone (acknowledge, claim open shifts, hours per shop
+  and block); shared availability as a list on the web and a guided flow on the phone.
+- **Hours:** required, worked, rostered and draft hours per business, shop and block, with a
+  credited-shop override and note.
+- **Admins on the phone:** a read-only day view of every roster and today's coverage on Home.
+
+Changed from the plan: **spaces, agreement types and agreements are deferred** to the "Soon" stage
+with automatic rent and shift-obligation calculation. Until then admins enter each business's
+required hours per block directly; when agreements arrive they calculate the figure and the manual
+entry becomes an adjustment.
+
+Still to do in M1: admin screens to create and edit business records, including which shops each
+business trades at (today these come from the seed data or a one-off import), and quick shift edits
+for admins on the phone.
+
 ### Effect of Claire's clarifications
 
 Compared with the scope before her email:
