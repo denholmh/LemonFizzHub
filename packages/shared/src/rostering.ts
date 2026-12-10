@@ -348,6 +348,11 @@ export interface RosterRunDto {
   replaced: number;
   /** Published and locked shifts left as they were. */
   kept: number;
+  /**
+   * Drafting dates again: of the people on the drafts replaced, how many are on the same day in
+   * the new draft. The engine keeps the last draft where nothing needs to change.
+   */
+  sameAsBefore?: { shifts: number; of: number };
   /** Staffed minutes the opening hours need, and how many are covered now. */
   neededMinutes: number;
   coveredMinutes: number;

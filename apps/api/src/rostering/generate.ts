@@ -385,6 +385,13 @@ export async function generateDraft(
     maxShiftsPerDay: 1,
     timeLimitSeconds: Math.min(30, 5 + engineDays.length),
   };
+  // Drafting these dates again: keep the last draft where nothing needs to change.
+  const previous = replace.flatMap((s) =>
+    s.assignee
+      ? [{ person: s.assignee.user.id, date: s.date, start: minutesOf(s.start), end: endOf(s) }]
+      : [],
+  );
+  if (previous.length) problem.previous = previous;
 
   const neededMinutes = engineDays.reduce((sum, d) => sum + (d.closes - d.opens) * d.staff, 0);
   await hooks.ready?.({ neededMinutes, limitSeconds: problem.timeLimitSeconds });
@@ -487,6 +494,14 @@ export async function generateDraft(
     empty,
     replaced: replace.length,
     kept: kept.length,
+    ...(previous.length > 0 && {
+      sameAsBefore: {
+        shifts: result.assignments.filter((a) =>
+          previous.some((p) => p.person === a.person && p.date === a.date),
+        ).length,
+        of: previous.length,
+      },
+    }),
     neededMinutes,
     coveredMinutes: Math.max(0, neededMinutes - gapMinutes),
     demandRatio: demandRatio === null ? null : Math.round(demandRatio * 1000) / 1000,

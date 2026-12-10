@@ -51,6 +51,8 @@ export interface EngineProblem {
   maxShiftMinutes: number;
   maxShiftsPerDay: number;
   timeLimitSeconds: number;
+  /** The draft being replaced: kept where nothing needs to change. */
+  previous?: { person: string; date: string; start: number; end: number }[];
 }
 
 export interface EngineResult {

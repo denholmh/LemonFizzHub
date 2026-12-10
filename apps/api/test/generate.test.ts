@@ -166,6 +166,22 @@ describe.skipIf(!engine)('automatic drafts', () => {
     const runs = await api<RosterRunDto[]>(env, 'GET', `/rosters/${mountBarker()}/runs`, as(claire));
     expect(runs.body[0]?.id).toBe(run.id);
     expect(runs.body[0]?.createdBy?.name).toBe('Claire');
+    // The first draft of these dates has nothing to stay close to.
+    expect(run.sameAsBefore).toBeUndefined();
+  });
+
+  it('keeps the last draft where nothing needs to change', async () => {
+    const before = (await weekShifts()).filter((s) => s.status === 'draft' && !s.locked && s.assignee);
+    const res = await generate(claire, { from: WEEK, to: WEEK_END });
+    expect(res.status).toBe(201);
+    const same = res.body.sameAsBefore;
+    expect(same?.of).toBe(before.length);
+    // Nothing changed, so (nearly) everyone stays on the same day.
+    expect(same?.shifts ?? 0).toBeGreaterThanOrEqual(Math.floor(before.length * 0.9));
+    const after = (await weekShifts()).filter((s) => s.assignee);
+    const key = (s: ShiftDto) => `${s.assignee?.user.id} ${s.date}`;
+    const kept = before.filter((b) => after.some((a) => key(a) === key(b))).length;
+    expect(kept).toBe(same?.shifts);
   });
 
   it('keeps locked and published shifts and replaces the other drafts', async () => {

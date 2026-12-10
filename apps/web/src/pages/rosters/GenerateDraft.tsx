@@ -431,6 +431,11 @@ export function RunPanel({
         {run.empty ? <span className="pill pill-fizz">{plural(run.empty, 'empty shift')}</span> : null}
         {run.replaced ? <span className="pill">{plural(run.replaced, 'old draft')} replaced</span> : null}
         {run.kept ? <span className="pill">{plural(run.kept, 'shift')} kept</span> : null}
+        {run.sameAsBefore ? (
+          <span className="pill">
+            {run.sameAsBefore.shifts} of {run.sameAsBefore.of} people on the same days as the last draft
+          </span>
+        ) : null}
       </div>
 
       {run.explanation ? (
@@ -653,7 +658,7 @@ function AdjustDraft({
         <form className="stack" style={{ '--gap': '0.5rem' } as React.CSSProperties} onSubmit={suggest}>
           <label htmlFor={`${id}-text`} className="small muted">
             Say what to change, as you'd say it. The assistant suggests rules or preferences to check; nothing
-            is saved until you draft again.
+            is saved until you draft again, and the rest of the draft stays as it is where it can.
           </label>
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <textarea
@@ -678,7 +683,7 @@ function AdjustDraft({
       ) : (
         <p className="small muted">
           Add rules or preferences on the Rules tab, or lock the shifts you want to keep, then draft these
-          dates again.
+          dates again. The rest of the draft stays as it is where it can.
         </p>
       )}
 

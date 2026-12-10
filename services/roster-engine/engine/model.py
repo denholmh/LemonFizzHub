@@ -17,8 +17,11 @@ Times are minutes after local midnight on each date. Hard rules (never broken):
 Everything else is weighted in the objective, in this order: covering the opening hours,
 then keeping every business close to its target (shortfalls spread in proportion, so nobody
 lands far from the rest), then people's preferences (days they'd rather not or like to work,
-times they'd rather not start before or finish after), then fewer, longer shifts. Preferences
-mostly decide who works which day: swapping days between people costs no fairness at all.
+times they'd rather not start before or finish after), then staying close to the last draft of
+these dates (`previous`: the same people on the same days, ideally at the same times), then
+fewer, longer shifts. Preferences mostly decide who works which day: swapping days between people
+costs no fairness at all. Staying close to the last draft means drafting again after a small change
+(a new rule, a locked shift) moves only what has to move.
 """
 
 from __future__ import annotations
@@ -44,6 +47,10 @@ SHIFT_WEIGHT = 1
 AVOID_WEIGHT = 2
 SOFT_TIME_WEIGHT = 2
 PREFER_WEIGHT = 1
+# Per shift, not per minute: someone kept on the same day as the last draft, and a little more at
+# the same times. Far below a preference on a 4-hour shift (480), about 30 minutes of fairness.
+STABLE_WEIGHT = 30
+STABLE_EXACT_WEIGHT = 10
 
 
 @dataclass(frozen=True)
@@ -144,6 +151,9 @@ def solve(
     ]
     people = problem.get("people", [])
     businesses = {b["id"]: b for b in problem.get("businesses", [])}
+    previous = problem.get("previous", [])
+    previous_days = {(a["person"], a["date"]) for a in previous}
+    previous_exact = {(a["person"], a["date"], int(a["start"]), int(a["end"])) for a in previous}
 
     model = cp_model.CpModel()
 
@@ -204,6 +214,11 @@ def solve(
                 v = model.new_bool_var(f"x_{pid}_{c.date}_{c.start}_{c.end}")
                 x[(pid, c)] = v
                 cost = _preference_cost(c, avoid, prefer, soft_start, soft_finish)
+                if (pid, c.date) in previous_days:
+                    cost -= STABLE_WEIGHT
+                    if (pid, c.date, c.start, c.end) in previous_exact:
+                        cost -= STABLE_EXACT_WEIGHT
+                        model.add_hint(v, 1)
                 if cost:
                     soft_terms.append(cost * v)
                 on_date[d.date].append((pid, c, v))

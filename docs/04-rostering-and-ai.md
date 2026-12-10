@@ -81,8 +81,12 @@ The first two AI features are built too, and stay off until a Claude API key is 
   and preferences, the admin ticks the ones to keep, and they're saved and the same dates drafted
   again. Without a key, the same section offers _Draft these dates again_ after adding rules by hand or
   locking shifts.
+- **Stability between drafts:** drafting dates again keeps the last draft where nothing needs to
+  change: the same people on the same days, ideally at the same times. It ranks after preferences, so
+  a new rule or preference still moves what it has to, and costs about half an hour of fairness at
+  most; the summary says how many people stayed on the same days.
 
-Not built yet: preferred shops and stability between runs.
+Not built yet: preferred shops.
 
 ## Answers to the meeting-notes questions
 

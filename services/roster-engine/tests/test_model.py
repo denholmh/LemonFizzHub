@@ -385,3 +385,35 @@ class Progress(unittest.TestCase):
         ds = dates(1)
         result = solve(problem(open_days(ds), [person("ann", "a", ds)], [{"id": "a", "targetMinutes": 420}]))
         self.assertFalse(result["stopped"])
+
+
+class Stability(unittest.TestCase):
+    """Drafting the same dates again keeps the last draft where nothing needs to change."""
+
+    D1, D2 = "2027-01-05", "2027-01-06"
+
+    def two_days(self, previous, **ann):
+        prob = problem(
+            open_days([self.D1, self.D2], opens=600, closes=840),
+            [person("ann", "a", [self.D1, self.D2]), person("bo", "a", [self.D1, self.D2])],
+            [{"id": "a", "targetMinutes": 480}],
+            minShiftMinutes=240,
+            maxShiftMinutes=240,
+            previous=[{"person": who, "date": d, "start": 600, "end": 840} for who, d in previous],
+        )
+        prob["people"][0].update(ann)
+        result = solve(prob)
+        return {(a["person"], a["date"]) for a in result["assignments"]}
+
+    def test_keeps_the_last_draft_when_nothing_changes(self):
+        # Either way round is equally fair; whichever the last draft had, it stays.
+        for first, second in (("ann", "bo"), ("bo", "ann")):
+            last = {(first, self.D1), (second, self.D2)}
+            self.assertEqual(self.two_days(last), last)
+
+    def test_a_new_preference_still_wins(self):
+        on = self.two_days({("ann", self.D1), ("bo", self.D2)}, avoidDates=[self.D1])
+        # Ann comes off the day she'd rather not work; Bo's day stays as it was.
+        self.assertNotIn(("ann", self.D1), on)
+        self.assertIn(("bo", self.D2), on)
+        self.assertEqual(len(on), 2)

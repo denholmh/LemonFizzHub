@@ -101,6 +101,7 @@ engine, and a browser check):
 - **Changing a draft:** the draft summary has _Change this draft_. With the assistant, the admin says
   what to change in plain words, ticks the suggested rules and preferences, and the same dates are
   drafted again with them; without it, _Draft these dates again_ after adding rules or locking shifts.
+  Drafting again keeps the last draft where nothing needs to change, so only what has to move does.
 
 - **Drafts in the background:** the dialog closes as soon as the engine starts, and the week shows how
   the draft is going: how much of the opening hours the best draft so far covers, against the time
