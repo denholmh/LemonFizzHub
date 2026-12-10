@@ -73,8 +73,14 @@ The first two AI features are built too, and stay off until a Claude API key is 
   businesses as references, turned into a few plain sentences; kept with the draft so it's asked for
   once.
 
+- **Changing a draft in plain words** (_Change this draft_ on the draft summary): the admin says what
+  to change ("give Sam fewer Saturdays, and Maya can't start before 10"); the assistant suggests rules
+  and preferences, the admin ticks the ones to keep, and they're saved and the same dates drafted
+  again. Without a key, the same section offers _Draft these dates again_ after adding rules by hand or
+  locking shifts.
+
 Not built yet: preferred shops, requiring _Override allocations_ to break a rule by hand, background
-runs with live progress, stability between runs, and conversational adjustments.
+runs with live progress, and stability between runs.
 
 ## Answers to the meeting-notes questions
 

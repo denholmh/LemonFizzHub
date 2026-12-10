@@ -96,8 +96,11 @@ engine, and a browser check):
   start before or finish after. The draft keeps them when it can, after coverage and fair shares, and
   lists any it couldn't; the AI assistant turns "fewer Saturdays for Sam" into one.
 
-Next in M2: background runs with live progress, and conversational adjustments ("give Sam fewer
-Saturdays") straight from a draft.
+- **Changing a draft:** the draft summary has _Change this draft_. With the assistant, the admin says
+  what to change in plain words, ticks the suggested rules and preferences, and the same dates are
+  drafted again with them; without it, _Draft these dates again_ after adding rules or locking shifts.
+
+Next in M2: background runs with live progress.
 
 ### M3 progress
 

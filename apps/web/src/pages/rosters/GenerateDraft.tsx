@@ -6,13 +6,14 @@ import {
   type RosterRunDto,
   RUN_FLAG_HINTS,
   RUN_FLAG_LABELS,
+  type RuleInterpretationDto,
   type RunFlag,
   type ShiftDto,
   timeRangeLabel,
 } from '@lemonfizz/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Sparkles, TriangleAlert, X } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type FormEvent, useId, useState } from 'react';
 import { Button, Dialog, FormError, IconButton, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { plural, relative } from '../../lib/format';
@@ -215,7 +216,15 @@ export function GenerateDialog({
 }
 
 /** How an automatic draft went: coverage, gaps, and each business against its share. */
-export function RunPanel({ run, onDismiss }: { run: RosterRunDto; onDismiss: () => void }) {
+export function RunPanel({
+  run,
+  roster,
+  onDismiss,
+}: {
+  run: RosterRunDto;
+  roster: RosterDto;
+  onDismiss: () => void;
+}) {
   const titleId = useId();
   const queryClient = useQueryClient();
   const features = useFeatures();
@@ -404,6 +413,162 @@ export function RunPanel({ run, onDismiss }: { run: RosterRunDto; onDismiss: () 
           ))}
         </ul>
       ) : null}
+      <AdjustDraft run={run} roster={roster} />
     </section>
+  );
+}
+
+/**
+ * Changing a draft: draft the same dates again (after adding rules or locking shifts), or, with
+ * the assistant, say what to change in plain words. What it suggests is shown to check; the chosen
+ * rules are saved and the dates drafted again.
+ */
+function AdjustDraft({ run, roster }: { run: RosterRunDto; roster: RosterDto }) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const features = useFeatures();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState<'suggest' | 'redraft' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<RuleInterpretationDto | null>(null);
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const from = run.from < today() ? today() : run.from;
+  const canRedraft = run.to >= today() && !!roster.shop;
+
+  async function suggest(e: FormEvent) {
+    e.preventDefault();
+    setBusy('suggest');
+    setError(null);
+    try {
+      const r = await api.rules.interpret({ shopId: roster.shop?.id ?? '', text });
+      setResult(r);
+      setChosen(new Set(r.suggestions.map((_, i) => i)));
+    } catch (err) {
+      setError(errorMessage(err, 'Could not read that. Try rewording it.'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function redraft() {
+    setBusy('redraft');
+    setError(null);
+    try {
+      const rules = (result?.suggestions ?? []).filter((_, i) => chosen.has(i));
+      for (const s of rules) await api.rules.create(s.rule);
+      const next = await api.rosters.generate(roster.id, {
+        from,
+        to: run.to,
+        minShiftMinutes: run.minShiftMinutes,
+        maxShiftMinutes: run.maxShiftMinutes,
+      });
+      await queryClient.invalidateQueries({ queryKey: rosterKeys.all });
+      toast(
+        `Drafted again${rules.length ? ` with ${plural(rules.length, 'new rule')}` : ''}: ${plural(next.filled, 'shift')}${next.empty ? `, ${plural(next.empty, 'empty shift')}` : ''}`,
+      );
+      setResult(null);
+      setText('');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not draft again.'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!canRedraft) return null;
+  return (
+    <div className="adjust-draft stack" style={{ '--gap': '0.6rem' } as React.CSSProperties}>
+      <h3 id={`${id}-title`} className="small-heading">
+        Change this draft
+      </h3>
+      {features.data?.ai ? (
+        <form className="stack" style={{ '--gap': '0.5rem' } as React.CSSProperties} onSubmit={suggest}>
+          <label htmlFor={`${id}-text`} className="small muted">
+            Say what to change, as you'd say it. The assistant suggests rules or preferences to check; nothing
+            is saved until you draft again.
+          </label>
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <textarea
+              id={`${id}-text`}
+              className="textarea grow"
+              rows={1}
+              maxLength={1000}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="e.g. Give Sam fewer Saturdays, and Maya can't start before 10"
+            />
+            <Button
+              type="submit"
+              icon={<Sparkles />}
+              busy={busy === 'suggest'}
+              disabled={text.trim().length < 3}
+            >
+              Suggest
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="small muted">
+          Add rules or preferences on the Rules tab, or lock the shifts you want to keep, then draft these
+          dates again.
+        </p>
+      )}
+
+      {result ? (
+        <div className="stack" style={{ '--gap': '0.4rem' } as React.CSSProperties}>
+          {result.suggestions.length ? (
+            <fieldset className="field">
+              <legend className="small">Rules to save before drafting again</legend>
+              {result.suggestions.map((s, i) => (
+                <label key={`${s.rule.kind}-${s.rule.value}-${s.who}`} className="check">
+                  <input
+                    type="checkbox"
+                    checked={chosen.has(i)}
+                    onChange={(e) => {
+                      const next = new Set(chosen);
+                      if (e.target.checked) next.add(i);
+                      else next.delete(i);
+                      setChosen(next);
+                    }}
+                  />
+                  <span>
+                    <strong>{s.who}</strong>: {s.description} <span className="small muted">({s.where})</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <p className="small muted">No rule or preference came out of that.</p>
+          )}
+          {result.questions.length ? (
+            <ul className="plain-list small">
+              {result.questions.map((q) => (
+                <li key={q}>Question: {q}</li>
+              ))}
+            </ul>
+          ) : null}
+          {result.notCovered.length ? (
+            <p className="small muted">Not something a rule can do yet: {result.notCovered.join('; ')}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <FormError message={error} />
+      <div className="row wrap" style={{ alignItems: 'center' }}>
+        <Button
+          variant={result?.suggestions.length ? 'primary' : 'secondary'}
+          busy={busy === 'redraft'}
+          onClick={() => void redraft()}
+        >
+          {result && chosen.size
+            ? `Save ${plural(chosen.size, 'rule')} and draft again`
+            : 'Draft these dates again'}
+        </Button>
+        <span className="small muted">
+          {rangeLabel(from, run.to)}. Unlocked drafts are replaced; published and locked shifts stay.
+        </span>
+      </div>
+    </div>
   );
 }

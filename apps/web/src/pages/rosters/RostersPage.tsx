@@ -331,7 +331,9 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
         ) : null}
       </div>
 
-      {run ? <RunPanel run={run} onDismiss={() => setHiddenRuns([...hiddenRuns, run.id])} /> : null}
+      {run ? (
+        <RunPanel run={run} roster={roster} onDismiss={() => setHiddenRuns([...hiddenRuns, run.id])} />
+      ) : null}
 
       {shifts.isPending ? (
         <Spinner />
