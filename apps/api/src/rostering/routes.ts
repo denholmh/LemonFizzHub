@@ -31,6 +31,7 @@ import { logChange, notifyUsers, openingOn, rangeBounds, shiftInstants, tzOr } f
 import { generateDraft, listRuns } from './generate';
 import { hoursLookup, hoursRoutes } from './hours';
 import { locationRoutes } from './locations';
+import { ruleRoutes } from './rules';
 import { loadRoster, settingsRoutes } from './settings';
 import { findClashes, listShifts, loadShift, ShiftService, shiftLabel, withWarnings } from './shifts';
 
@@ -61,6 +62,7 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   availabilityRoutes(app, ctx);
   hoursRoutes(app, ctx);
   calendarRoutes(app, ctx);
+  ruleRoutes(app, ctx);
 
   // ─── Roster builder (admins) ──────────────────────────────────────────────
 
@@ -286,7 +288,7 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
    */
   app.post(
     '/rosters/:id/generate',
-    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (req, reply): Promise<RosterRunDto> => {
       const actor = requireActor(req);
       const { id } = parse(idParams, req.params);

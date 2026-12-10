@@ -49,7 +49,9 @@ import type {
   RosterAccessRequest,
   RosterDto,
   RosterRequest,
+  RosterRuleDto,
   RosterRunDto,
+  RuleRequest,
   ShiftDto,
   ShopSummary,
   UpdateBusinessRequest,
@@ -314,6 +316,14 @@ export function createApiClient(options: ApiClientOptions) {
       acknowledge: (shiftIds: string[]) => request<void>('POST', '/me/shifts/acknowledge', { shiftIds }),
       open: () => request<OpenShiftDto[]>('GET', '/me/open-shifts'),
       hours: () => request<MyHoursDto[]>('GET', '/me/hours'),
+    },
+
+    rules: {
+      /** Rules that apply at a shop: its own and every-shop rules. */
+      list: (shopId: string) => request<RosterRuleDto[]>('GET', `/rules?shopId=${shopId}`),
+      create: (body: RuleRequest) => request<RosterRuleDto>('POST', '/rules', body),
+      update: (id: string, body: RuleRequest) => request<RosterRuleDto>('PUT', `/rules/${id}`, body),
+      remove: (id: string) => request<void>('DELETE', `/rules/${id}`),
     },
 
     calendar: {

@@ -9,7 +9,9 @@ Times are minutes after local midnight on each date. Hard rules (never broken):
 
 - a person only works inside their availability, never overlapping a shift they already have
   anywhere, and at most `maxShiftsPerDay` shifts a day (counting shifts they already have);
-- shift lengths stay within the admin's limits;
+- shift lengths stay within the admin's limits, or the person's own where a rule sets them;
+- personal rules: most shifts and hours a week, and clear days between shifts (counting shifts
+  they already have, at any shop);
 - no more people on at once than the staffing level.
 
 Everything else is weighted in the objective, in this order: covering the opening hours,
@@ -22,6 +24,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import date as Date
 from typing import Any
 
 from ortools.sat.python import cp_model
@@ -85,6 +88,17 @@ def candidate_shifts(day: Day, step: int, min_len: int, max_len: int) -> list[Ca
     return out
 
 
+def _length_ok(c: Candidate, day: Day, lo: int, hi: int) -> bool:
+    """Within a person's lengths; a day shorter than their shortest can be one whole shift."""
+    if c.minutes > hi:
+        return False
+    return c.minutes >= lo or (c.start == day.opens and c.end == day.closes)
+
+
+def _days_apart(a: str, b: str) -> int:
+    return abs((Date.fromisoformat(a) - Date.fromisoformat(b)).days)
+
+
 def _segments(day: Day, candidates: list[Candidate]) -> list[tuple[int, int]]:
     """Opening hours cut at every boundary any shift could have, for counting cover."""
     points = {day.opens, day.closes}
@@ -119,7 +133,22 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
     businesses = {b["id"]: b for b in problem.get("businesses", [])}
 
     model = cp_model.CpModel()
-    candidates = {d.date: candidate_shifts(d, step, min_len, max_len) for d in days}
+
+    # Each person's shift lengths: the admin's, unless a personal rule says otherwise. A personal
+    # longest below the admin's shortest brings their shortest down with it.
+    def bounds(p: dict[str, Any]) -> tuple[int, int]:
+        hi = int(p.get("maxShiftMinutes", max_len))
+        lo = int(p.get("minShiftMinutes", min(min_len, hi)))
+        return lo, max(lo, hi)
+
+    lengths = {(min_len, max_len)} | {bounds(p) for p in people}
+    candidates = {
+        d.date: sorted(
+            {c for lo, hi in lengths for c in candidate_shifts(d, step, lo, hi)},
+            key=lambda c: (c.start, c.end),
+        )
+        for d in days
+    }
 
     # x[(person, candidate)] = 1 if that person works that shift.
     x: dict[tuple[str, Candidate], cp_model.IntVar] = {}
@@ -127,7 +156,11 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
     capacity: dict[str, int] = {}
     for p in people:
         pid = p["id"]
-        capacity[pid] = 0
+        lo, hi = bounds(p)
+        rest = int(p.get("restDays", 0))
+        elsewhere = list(p.get("busyDates", []))
+        per_date: dict[str, list[tuple[Candidate, cp_model.IntVar]]] = {}
+        best_on: dict[str, int] = {}
         for d in days:
             info = p.get("days", {}).get(d.date)
             if not info:
@@ -135,12 +168,17 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
             room = per_day - int(info.get("booked", 0))
             if room <= 0:
                 continue
+            # Too close to a shift they already have, here or at another shop.
+            if rest and any(b != d.date and _days_apart(b, d.date) <= rest for b in elsewhere):
+                continue
             windows = [tuple(w) for w in info.get("windows", [])]
             busy = [tuple(b) for b in info.get("busy", [])]
             chosen = []
             best = 0
             for c in candidates[d.date]:
                 span = (c.start, c.end)
+                if not _length_ok(c, d, lo, hi):
+                    continue
                 if not any(_inside(span, w) for w in windows):
                     continue
                 if any(_overlaps(span, b) for b in busy):
@@ -148,11 +186,39 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
                 v = model.new_bool_var(f"x_{pid}_{c.date}_{c.start}_{c.end}")
                 x[(pid, c)] = v
                 on_date[d.date].append((pid, c, v))
+                per_date.setdefault(d.date, []).append((c, v))
                 chosen.append(v)
                 best = max(best, c.minutes)
-            capacity[pid] += min(best * room, sum(w[1] - w[0] for w in windows))
+            if chosen:
+                best_on[d.date] = min(best * room, sum(w[1] - w[0] for w in windows))
             if len(chosen) > room:
                 model.add(sum(chosen) <= room)
+
+        # Clear days between the shifts drafted now.
+        if rest:
+            dates = sorted(per_date)
+            for i, first in enumerate(dates):
+                close = [v for later in dates[i:] if _days_apart(first, later) <= rest for _, v in per_date[later]]
+                if len(close) > 1:
+                    model.add(sum(close) <= 1)
+
+        # Weekly limits, already less what they have booked that week.
+        capacity[pid] = sum(best_on.values())
+        for week in p.get("weeks", []):
+            in_week = [(c, v) for ds in week.get("dates", []) for c, v in per_date.get(ds, [])]
+            week_best = sum(best_on.get(ds, 0) for ds in week.get("dates", []))
+            cap = week_best
+            if "maxShifts" in week:
+                most = max(0, int(week["maxShifts"]))
+                if in_week:
+                    model.add(sum(v for _, v in in_week) <= most)
+                cap = min(cap, most * hi)
+            if "maxMinutes" in week:
+                most = max(0, int(week["maxMinutes"]))
+                if in_week:
+                    model.add(sum(c.minutes * v for c, v in in_week) <= most)
+                cap = min(cap, most)
+            capacity[pid] -= week_best - cap
 
     # Cover: never more than the staffing level; shortfalls are gaps, heavily penalised.
     gap_terms = []
@@ -185,7 +251,8 @@ def solve(problem: dict[str, Any]) -> dict[str, Any]:
 
     # Fairness: each business's hours against its target for the range.
     business_of = {p["id"]: p.get("business") for p in people}
-    horizon = sum(max_len * per_day for _ in days) or 1
+    longest = max(hi for _, hi in lengths)
+    horizon = sum(longest * per_day for _ in days) or 1
     fair_terms = []
     for bid in {b for b in business_of.values() if b} | set(businesses):
         mine = [c.minutes * v for (pid, c), v in x.items() if business_of.get(pid) == bid]

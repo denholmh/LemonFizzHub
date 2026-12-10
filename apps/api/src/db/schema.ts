@@ -20,6 +20,7 @@ import {
   DEFAULT_TIMEZONE,
   DEVICE_PLATFORMS,
   ROSTER_KINDS,
+  RULE_KINDS,
   SHIFT_STATUSES,
   USER_STATUSES,
 } from '@lemonfizz/shared';
@@ -71,6 +72,7 @@ export const shiftStatus = pgEnum('shift_status', SHIFT_STATUSES);
 export const assignmentSource = pgEnum('assignment_source', ASSIGNMENT_SOURCES);
 export const assignmentStatus = pgEnum('assignment_status', ASSIGNMENT_STATUSES);
 export const availabilityMode = pgEnum('availability_mode', AVAILABILITY_MODES);
+export const ruleKind = pgEnum('rule_kind', RULE_KINDS);
 
 // ─── Identity ────────────────────────────────────────────────────────────────
 
@@ -517,6 +519,32 @@ export const rosterRuns = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('roster_runs_roster_idx').on(t.rosterId, t.createdAt)],
+);
+
+/**
+ * A personal restriction the rostering engine never breaks: for one person, everyone in a
+ * business, or everyone; at one shop or all. Admin-only: the reason may be personal.
+ */
+export const rosterRules = pgTable(
+  'roster_rules',
+  {
+    id: uuid().primaryKey(),
+    kind: ruleKind().notNull(),
+    value: integer().notNull(),
+    userId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    businessId: uuid().references(() => businesses.id, { onDelete: 'cascade' }),
+    shopId: uuid().references(() => shops.id, { onDelete: 'cascade' }),
+    reason: text(),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('roster_rules_shop_idx').on(t.shopId),
+    index('roster_rules_user_idx').on(t.userId),
+    index('roster_rules_business_idx').on(t.businessId),
+    check('roster_rules_target_check', sql`num_nonnulls(${t.userId}, ${t.businessId}) <= 1`),
+  ],
 );
 
 // ─── Availability ────────────────────────────────────────────────────────────

@@ -28,6 +28,8 @@ help. It is not legal advice.
 - **Notice and policy.** A privacy policy and collection notice explain what is collected, why, who can
   see it (vendors see each other's contact details; agreements and notes are admin-only), and overseas
   processing (below).
+- **Roster rules.** Personal restrictions and their reasons (which may touch on health) are visible
+  only to admins who manage rosters at that shop, never to vendors.
 - **Access and correction.** People can view and edit their own contact details; admins correct
   records; exports are available on request.
 - **Overseas disclosure (APP 8).** Email and push delivery providers, Expo's push service and, if AI

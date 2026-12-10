@@ -1,6 +1,7 @@
 import {
   type AuthResponse,
   addDays,
+  daysBetween,
   minutesOf,
   type RosterDto,
   type RosterRunDto,
@@ -188,6 +189,34 @@ describe.skipIf(!engine)('automatic drafts', () => {
     expect(list.filter((s) => !s.locked && s.assignee?.user.id === vendor?.userId)).toHaveLength(0);
     const mine = res.body.businesses.find((b) => b.business.id === vendor?.businessId);
     if (mine && mine.targetMinutes > 30) expect(mine.flags).toContain('limited_availability');
+  });
+
+  it('follows personal rules', async () => {
+    const [, once, short, rested, late] = await mountBarkerVendors();
+    const shop = (await env.ctx.db.select().from(shops).where(eq(shops.slug, 'mount-barker')))[0]?.id;
+    const rule = (body: Record<string, unknown>) =>
+      api(env, 'POST', '/rules', { ...as(claire), body: { shopId: shop, ...body } });
+    expect((await rule({ kind: 'max_shifts_per_week', value: 1, userId: once?.userId })).status).toBe(201);
+    expect((await rule({ kind: 'max_shift', value: 120, userId: short?.userId })).status).toBe(201);
+    expect((await rule({ kind: 'rest_days', value: 1, userId: rested?.userId, shopId: null })).status).toBe(
+      201,
+    );
+    expect((await rule({ kind: 'earliest_start', value: 12 * 60, userId: late?.userId })).status).toBe(201);
+
+    const res = await generate(claire, { from: WEEK, to: WEEK_END });
+    expect(res.status).toBe(201);
+    const list = await weekShifts();
+    const of = (userId: string | undefined) => list.filter((s) => s.assignee?.user.id === userId);
+    expect(of(once?.userId).length).toBeLessThanOrEqual(1);
+    for (const s of of(short?.userId).filter((x) => !x.locked)) expect(s.minutes).toBeLessThanOrEqual(120);
+    for (const s of of(late?.userId).filter((x) => !x.locked))
+      expect(minutesOf(s.start)).toBeGreaterThanOrEqual(720);
+    const days = of(rested?.userId)
+      .map((s) => s.date)
+      .sort();
+    for (let i = 1; i < days.length; i++) {
+      expect(daysBetween(days[i - 1] ?? '', days[i] ?? '')).toBeGreaterThanOrEqual(2);
+    }
   });
 
   it("says so when the engine isn't there, and changes nothing", async () => {

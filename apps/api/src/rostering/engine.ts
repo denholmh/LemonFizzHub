@@ -23,9 +23,23 @@ export interface EnginePersonDay {
   booked: number;
 }
 
+export interface EnginePerson {
+  id: string;
+  business: string | null;
+  days: Record<string, EnginePersonDay>;
+  /** Personal rules, where set. */
+  minShiftMinutes?: number;
+  maxShiftMinutes?: number;
+  /** Clear days needed between shifts, and dates they already work (any shop, either side). */
+  restDays?: number;
+  busyDates?: string[];
+  /** Per week: what's left of their weekly limits after shifts already booked. */
+  weeks?: { dates: string[]; maxShifts?: number; maxMinutes?: number }[];
+}
+
 export interface EngineProblem {
   days: EngineDay[];
-  people: { id: string; business: string | null; days: Record<string, EnginePersonDay> }[];
+  people: EnginePerson[];
   businesses: { id: string; targetMinutes: number; requiredMinutes: number }[];
   stepMinutes: number;
   minShiftMinutes: number;

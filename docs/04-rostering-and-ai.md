@@ -38,6 +38,12 @@ the web roster builder):
   block's unrostered days and scaled to what the chosen dates need. Shortfalls and extra hours are
   priced more steeply the further a business is from its share, so they spread in proportion. People
   with no required hours only cover what nobody else can.
+- **Personal rules** (`roster_rules`, the _Rules_ tab), for one person, a business or everyone, at one
+  shop or every shop: longest and shortest shift, most shifts and hours a week (counting shifts
+  already booked that week anywhere), clear days between shifts across shops, earliest start and
+  latest finish. Several rules of a kind combine to the strictest. A personal longest shift below the
+  roster's shortest brings that person's shortest down with it. Rules are admin-only, reasons
+  included; a rule for every shop needs roster permission at every shop.
 - **Gaps** nobody can cover are left as empty draft shifts, so they show on the roster to fill by
   hand or open for claiming.
 - **Review:** a summary of each draft (coverage, gaps, each business's share, hours drafted, block
@@ -46,9 +52,9 @@ the web roster builder):
 - **Time:** a request waits for the draft, usually 4 to 10 seconds a week. The solver stops at a time
   limit (5 seconds plus one per day, at most 30) or once its best draft hasn't improved for 3 seconds.
 
-Not built yet: `roster_rules` (personal restrictions and preferences), background runs with live
-progress, regenerating selected days without touching the rest of the week, stability between runs,
-and the AI layer.
+Not built yet: soft preferences (preferred times and shops, full days), rule warnings when shifts are
+added or changed by hand, background runs with live progress, regenerating selected days without
+touching the rest of the week, stability between runs, and the AI layer.
 
 ## Answers to the meeting-notes questions
 

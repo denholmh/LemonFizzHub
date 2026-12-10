@@ -2,7 +2,16 @@ import { z } from 'zod';
 import type { AssignmentSource, AvailabilityMode, RosterKind, ShiftStatus } from './domain';
 import { AVAILABILITY_MODES, MAX_SHIFT_MINUTES, ROSTER_KINDS } from './domain';
 import type { UserRef } from './dto';
-import { DATE_RE, daysBetween, minutesOf, TIME_RE, type Weekday } from './time';
+import {
+  DATE_RE,
+  daysBetween,
+  hoursLabel,
+  minutesOf,
+  shortTime,
+  TIME_RE,
+  timeOf,
+  type Weekday,
+} from './time';
 
 // ─── Response shapes ─────────────────────────────────────────────────────────
 
@@ -330,6 +339,79 @@ export interface RosterRunDto {
   createdAt: string;
 }
 
+// ─── Roster rules ────────────────────────────────────────────────────────────
+
+/**
+ * Personal restrictions the rostering engine never breaks. Values: minutes for lengths and
+ * weekly hours, a count for shifts a week, days for rest, minutes after midnight for times.
+ */
+export const RULE_KINDS = [
+  'max_shift',
+  'min_shift',
+  'max_shifts_per_week',
+  'max_hours_per_week',
+  'rest_days',
+  'earliest_start',
+  'latest_finish',
+] as const;
+export type RuleKind = (typeof RULE_KINDS)[number];
+
+export const RULE_KIND_LABELS: Record<RuleKind, string> = {
+  max_shift: 'Longest shift',
+  min_shift: 'Shortest shift',
+  max_shifts_per_week: 'Most shifts a week',
+  max_hours_per_week: 'Most hours a week',
+  rest_days: 'Clear days between shifts',
+  earliest_start: 'Earliest start',
+  latest_finish: 'Latest finish',
+};
+
+/** Allowed values per kind: [min, max, step]. */
+export const RULE_LIMITS: Record<RuleKind, [number, number, number]> = {
+  max_shift: [30, 720, 30],
+  min_shift: [30, 720, 30],
+  max_shifts_per_week: [0, 14, 1],
+  max_hours_per_week: [0, 7 * 24 * 60, 30],
+  rest_days: [1, 6, 1],
+  earliest_start: [0, 23 * 60 + 45, 15],
+  latest_finish: [15, 24 * 60, 15],
+};
+
+/** "Shifts of 2h at most", "At least 1 clear day between shifts", "Starts 10am or later". */
+export function describeRule(kind: RuleKind, value: number): string {
+  const clock = (m: number) => (m >= 24 * 60 ? 'midnight' : shortTime(timeOf(m)));
+  switch (kind) {
+    case 'max_shift':
+      return `Shifts of ${hoursLabel(value)} at most`;
+    case 'min_shift':
+      return `Shifts of ${hoursLabel(value)} or more`;
+    case 'max_shifts_per_week':
+      return value === 0 ? 'No shifts' : `${value} shift${value === 1 ? '' : 's'} a week at most`;
+    case 'max_hours_per_week':
+      return `${hoursLabel(value)} a week at most`;
+    case 'rest_days':
+      return `At least ${value} clear day${value === 1 ? '' : 's'} between shifts, at any shop`;
+    case 'earliest_start':
+      return `Starts ${clock(value)} or later`;
+    case 'latest_finish':
+      return `Finishes by ${clock(value)}`;
+  }
+}
+
+export interface RosterRuleDto {
+  id: string;
+  kind: RuleKind;
+  value: number;
+  /** Who it applies to: one person, everyone in a business, or (both null) everyone. */
+  user: UserRef | null;
+  business: NamedRef | null;
+  /** Where: one shop, or (null) every shop. */
+  shop: NamedRef | null;
+  reason: string | null;
+  updatedBy: UserRef | null;
+  updatedAt: string;
+}
+
 // ─── Request schemas ─────────────────────────────────────────────────────────
 
 const dateSchema = z.string().regex(DATE_RE, 'Use a date like 2026-12-14');
@@ -511,6 +593,36 @@ export const updateShiftSchema = z
 export type UpdateShiftRequest = z.input<typeof updateShiftSchema>;
 
 export const publishSchema = dateRangeQuerySchema;
+
+export const ruleSchema = z
+  .object({
+    kind: z.enum(RULE_KINDS),
+    value: z.number().int(),
+    userId: z
+      .uuid()
+      .nullish()
+      .transform((v) => v ?? null),
+    businessId: z
+      .uuid()
+      .nullish()
+      .transform((v) => v ?? null),
+    shopId: z
+      .uuid()
+      .nullish()
+      .transform((v) => v ?? null),
+    reason: optionalText(300),
+  })
+  .refine((r) => !(r.userId && r.businessId), {
+    message: 'A rule is for one person, one business or everyone',
+  })
+  .refine(
+    (r) => {
+      const [min, max, step] = RULE_LIMITS[r.kind];
+      return r.value >= min && r.value <= max && r.value % step === 0;
+    },
+    { message: "That value isn't allowed for this rule", path: ['value'] },
+  );
+export type RuleRequest = z.input<typeof ruleSchema>;
 
 /** Longest range the engine drafts in one go. */
 export const GENERATE_MAX_DAYS = 28;

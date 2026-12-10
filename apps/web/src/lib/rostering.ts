@@ -36,6 +36,7 @@ export const rosterKeys = {
   openingHours: (shopId: string) => ['rosters', 'opening-hours', shopId] as const,
   groups: () => ['rosters', 'groups'] as const,
   runs: (rosterId: string) => ['rosters', 'runs', rosterId] as const,
+  rules: (shopId: string) => ['rosters', 'rules', shopId] as const,
 };
 
 export const myShiftKeys = {

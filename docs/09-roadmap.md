@@ -81,9 +81,13 @@ engine, and a browser check):
   stays, then a summary above the week with coverage, gaps, and each business's share against what it
   got, with the reason when it's off.
 
-Next in M2: personal rules and preferences (`roster_rules`), regenerating selected days, background
-runs with live progress, then the AI layer (rules in plain English, draft explanations, conversational
-changes).
+- **Personal rules** on a _Rules_ tab: longest and shortest shift, most shifts or hours a week, clear
+  days between shifts across shops, earliest start and latest finish, for a person, a business or
+  everyone, at one shop or all. The engine never breaks them.
+
+Next in M2: rule warnings for hand-made changes, regenerating selected days, soft preferences,
+background runs with live progress, then the AI layer (rules in plain English, draft explanations,
+conversational changes).
 
 ### Effect of Claire's clarifications
 

@@ -151,6 +151,61 @@ class HardRules(unittest.TestCase):
         self.assertEqual([(a["start"], a["end"]) for a in result["assignments"]], [(540, 780), (780, 1020)])
 
 
+class PersonalRules(unittest.TestCase):
+    def test_a_personal_longest_shift(self):
+        ds = dates(1)
+        short = person("short", "a", ds)
+        short["maxShiftMinutes"] = 120
+        # Six hours: their two and someone else's four.
+        prob = problem(open_days(ds, opens=600, closes=960), [short, person("bo", "b", ds)])
+        result = solve(prob)
+        self.assertEqual(result["gaps"], [])
+        theirs = [a for a in result["assignments"] if a["person"] == "short"]
+        self.assertEqual(len(theirs), 1)
+        self.assertLessEqual(theirs[0]["end"] - theirs[0]["start"], 120)
+        bo = [a for a in result["assignments"] if a["person"] == "bo"]
+        self.assertLessEqual(bo[0]["end"] - bo[0]["start"], 270)
+
+    def test_weekly_limits(self):
+        ds = dates(7)
+        one = person("one", "a", ds)
+        one["weeks"] = [{"dates": ds, "maxShifts": 1}]
+        few = person("few", "b", ds)
+        few["weeks"] = [{"dates": ds, "maxMinutes": 300}]
+        prob = problem(
+            open_days(ds),
+            [one, few, person("cy", "c", ds)],
+            [{"id": b, "targetMinutes": 20 * 60, "requiredMinutes": 20 * 60} for b in "abc"],
+        )
+        result = solve(prob)
+        mine = minutes_by(result, "person")
+        self.assertLessEqual(sum(1 for a in result["assignments"] if a["person"] == "one"), 1)
+        self.assertLessEqual(mine.get("few", 0), 300)
+        by_business = {b["id"]: b for b in result["businesses"]}
+        self.assertLessEqual(by_business["a"]["capacityMinutes"], 270)
+        self.assertLessEqual(by_business["b"]["capacityMinutes"], 300)
+
+    def test_clear_days_between_shifts(self):
+        ds = dates(6)
+        rested = person("rested", "a", ds)
+        rested["restDays"] = 1
+        # A shift elsewhere the day before the range starts, and one on the 4th day.
+        before = (date.fromisoformat(ds[0]) - timedelta(days=1)).isoformat()
+        rested["busyDates"] = [before, ds[3]]
+        rested["days"][ds[3]]["booked"] = 1
+        prob = problem(
+            open_days(ds),
+            [rested, person("bo", "b", ds), person("cy", "c", ds)],
+            [{"id": "a", "targetMinutes": 40 * 60, "requiredMinutes": 40 * 60}],
+        )
+        result = solve(prob)
+        worked = sorted(a["date"] for a in result["assignments"] if a["person"] == "rested")
+        taken = sorted([before, ds[3], *worked])
+        for a, b in zip(taken, taken[1:]):
+            self.assertGreaterEqual((date.fromisoformat(b) - date.fromisoformat(a)).days, 2, taken)
+        self.assertTrue(worked)
+
+
 class Fairness(unittest.TestCase):
     def test_claires_30_60_90_example(self):
         """Only 70% of hours are needed: targets of 21, 42 and 63 hours, met exactly."""

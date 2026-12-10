@@ -1,11 +1,14 @@
 import {
+  addDays,
   dateRange,
   type generateSchema,
   minutesOf,
   type RosterRunDto,
+  RULE_LIMITS,
   type RunBusinessDto,
   type RunFlag,
   type ShiftDto,
+  startOfWeek,
   timeOf,
   todayIn,
   utcToZoned,
@@ -37,12 +40,15 @@ import { loadAvailability } from './availability';
 import { EXCLUSION_VIOLATION, logChange, openingOn, pgCode, rangeBounds, shiftInstants } from './common';
 import type { EngineProblem } from './engine';
 import { creditedMinutes } from './hours';
+import { rulesFor } from './rules';
 import { listShifts, rangeSql } from './shifts';
 
 type GenerateInput = z.output<typeof generateSchema>;
 type Summary = Omit<RosterRunDto, 'id' | 'rosterId' | 'from' | 'to' | 'createdBy' | 'createdAt'>;
 
 const DAY = 24 * 60;
+/** The longest gap a rule can ask for between shifts (RULE_LIMITS.rest_days). */
+const MAX_REST_DAYS = RULE_LIMITS.rest_days[1];
 /** Under its share by more than this, a business is flagged; shifts come in whole lengths. */
 const shortBy = (target: number) => Math.max(60, target * 0.1);
 
@@ -226,6 +232,11 @@ export async function generateDraft(
   if (engineDays.length === 0) throw badRequest(`${shop.name} is closed on all of those dates`);
 
   const range = rangeBounds(input.from, input.to, tz);
+  // Look a little either side, for weekly limits and clear days between shifts.
+  const lookFrom = [addDays(input.from, -MAX_REST_DAYS), startOfWeek(input.from)].sort()[0] ?? input.from;
+  const lookTo =
+    [addDays(input.to, MAX_REST_DAYS), addDays(startOfWeek(input.to), 6)].sort().at(-1) ?? input.to;
+  const around = rangeBounds(lookFrom, lookTo, tz);
   const fixed = peopleIds.length
     ? await db
         .select({
@@ -241,12 +252,15 @@ export async function generateDraft(
             eq(shiftAssignments.status, 'active'),
             ne(shifts.status, 'cancelled'),
             inArray(shiftAssignments.userId, peopleIds),
-            lt(shifts.startsAt, range.to),
-            gt(shifts.endsAt, range.from),
+            lt(shifts.startsAt, around.to),
+            gt(shifts.endsAt, around.from),
           ),
         )
     : [];
+  /** Times already taken per person and date; dates with a shift; each week's shifts and minutes. */
   const busy = new Map<string, [number, number][]>();
+  const busyDates = new Map<string, Set<string>>();
+  const booked = new Map<string, { shifts: number; minutes: number }>();
   for (const f of fixed) {
     if (replaceIds.has(f.shiftId)) continue;
     const start = utcToZoned(f.startsAt, tz);
@@ -255,20 +269,66 @@ export async function generateDraft(
     const list = busy.get(key) ?? [];
     list.push([minutesOf(start.time), end.date === start.date ? minutesOf(end.time) : DAY]);
     busy.set(key, list);
+    const dates = busyDates.get(f.userId) ?? new Set<string>();
+    dates.add(start.date);
+    busyDates.set(f.userId, dates);
+    const weekKey = `${f.userId}:${startOfWeek(start.date)}`;
+    const week = booked.get(weekKey) ?? { shifts: 0, minutes: 0 };
+    week.shifts += 1;
+    week.minutes += Math.round((f.endsAt.getTime() - f.startsAt.getTime()) / 60_000);
+    booked.set(weekKey, week);
   }
+  const personRules = await rulesFor(
+    db,
+    shopId,
+    peopleIds.map((id) => ({ id, businessId: businessOf.get(id) ?? null })),
+  );
+  const weeks = [...new Set(engineDays.map((d) => startOfWeek(d.date)))];
 
   const availability = await loadAvailability(db, peopleIds, days);
   const people: EngineProblem['people'] = peopleIds.map((id) => {
+    const rules = personRules.get(id) ?? {};
     const personDays: EngineProblem['people'][number]['days'] = {};
     for (const d of engineDays) {
       const a = availability.on(id, d.date);
       if (a.mode === 'none') continue;
-      const window: [number, number] =
+      const [from, to] =
         a.mode === 'between' && a.start && a.end ? [minutesOf(a.start), minutesOf(a.end)] : [0, DAY];
+      // Rules narrow availability: start no earlier, finish no later.
+      const window: [number, number] = [
+        Math.max(from, rules.earliestStart ?? 0),
+        Math.min(to, rules.latestFinish ?? DAY),
+      ];
+      if (window[1] <= window[0]) continue;
       const theirs = busy.get(`${id}:${d.date}`) ?? [];
       personDays[d.date] = { windows: [window], busy: theirs, booked: theirs.length };
     }
-    return { id, business: businessOf.get(id) ?? null, days: personDays };
+    const person: EngineProblem['people'][number] = {
+      id,
+      business: businessOf.get(id) ?? null,
+      days: personDays,
+    };
+    if (rules.maxShift !== undefined) person.maxShiftMinutes = rules.maxShift;
+    if (rules.minShift !== undefined) person.minShiftMinutes = rules.minShift;
+    if (rules.restDays) {
+      person.restDays = rules.restDays;
+      person.busyDates = [...(busyDates.get(id) ?? [])];
+    }
+    if (rules.maxShiftsPerWeek !== undefined || rules.maxMinutesPerWeek !== undefined) {
+      person.weeks = weeks.map((week) => {
+        const already = booked.get(`${id}:${week}`) ?? { shifts: 0, minutes: 0 };
+        return {
+          dates: engineDays.filter((d) => startOfWeek(d.date) === week).map((d) => d.date),
+          ...(rules.maxShiftsPerWeek !== undefined && {
+            maxShifts: Math.max(0, rules.maxShiftsPerWeek - already.shifts),
+          }),
+          ...(rules.maxMinutesPerWeek !== undefined && {
+            maxMinutes: Math.max(0, rules.maxMinutesPerWeek - already.minutes),
+          }),
+        };
+      });
+    }
+    return person;
   });
 
   const businessIds = new Set([

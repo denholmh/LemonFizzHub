@@ -1,0 +1,177 @@
+import { type RosterRuleDto, type RuleKind, ruleSchema } from '@lemonfizz/shared';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { Actor } from '../access/actor';
+import { requireActor } from '../auth/plugin';
+import type { AppContext } from '../context';
+import type { DbOrTx } from '../db/client';
+import { businesses, rosterRules, shops, users } from '../db/schema';
+import { badRequest, forbidden, notFound, parse } from '../lib/errors';
+import { newId } from '../lib/ids';
+
+const idParams = z.object({ id: z.uuid() });
+const listQuery = z.object({ shopId: z.uuid() });
+
+type RuleRow = typeof rosterRules.$inferSelect;
+
+/** A rule for every shop needs roster permission everywhere; one shop's rule, at that shop. */
+const canManageAt = (actor: Actor, shopId: string | null) => actor.can('roster.manage', shopId);
+
+/** The rules that apply to one person at one shop, combined to the strictest. */
+export interface PersonRules {
+  maxShift?: number;
+  minShift?: number;
+  maxShiftsPerWeek?: number;
+  maxMinutesPerWeek?: number;
+  restDays?: number;
+  earliestStart?: number;
+  latestFinish?: number;
+}
+
+const STRICTEST: Record<RuleKind, [keyof PersonRules, (a: number, b: number) => number]> = {
+  max_shift: ['maxShift', Math.min],
+  min_shift: ['minShift', Math.max],
+  max_shifts_per_week: ['maxShiftsPerWeek', Math.min],
+  max_hours_per_week: ['maxMinutesPerWeek', Math.min],
+  rest_days: ['restDays', Math.max],
+  earliest_start: ['earliestStart', Math.max],
+  latest_finish: ['latestFinish', Math.min],
+};
+
+/**
+ * Rules for each person at a shop: their own, their business's and everyone's, for this shop
+ * or every shop. Several rules of a kind combine to the strictest.
+ */
+export async function rulesFor(
+  db: DbOrTx,
+  shopId: string,
+  people: { id: string; businessId: string | null }[],
+): Promise<Map<string, PersonRules>> {
+  const rows = await db
+    .select()
+    .from(rosterRules)
+    .where(or(isNull(rosterRules.shopId), eq(rosterRules.shopId, shopId)));
+  const out = new Map<string, PersonRules>();
+  for (const p of people) {
+    const mine: PersonRules = {};
+    for (const r of rows) {
+      const applies = r.userId ? r.userId === p.id : r.businessId ? r.businessId === p.businessId : true;
+      if (!applies) continue;
+      const [key, pick] = STRICTEST[r.kind];
+      const current = mine[key];
+      mine[key] = current === undefined ? r.value : pick(current, r.value);
+    }
+    if (Object.keys(mine).length) out.set(p.id, mine);
+  }
+  return out;
+}
+
+const updatedByUser = alias(users, 'rule_updated_by');
+const ruleUser = alias(users, 'rule_user');
+
+async function listRules(db: DbOrTx, where: ReturnType<typeof and>): Promise<RosterRuleDto[]> {
+  const rows = await db
+    .select({
+      rule: rosterRules,
+      userName: ruleUser.name,
+      businessName: businesses.name,
+      shopName: shops.name,
+      updatedByName: updatedByUser.name,
+    })
+    .from(rosterRules)
+    .leftJoin(ruleUser, eq(ruleUser.id, rosterRules.userId))
+    .leftJoin(businesses, eq(businesses.id, rosterRules.businessId))
+    .leftJoin(shops, eq(shops.id, rosterRules.shopId))
+    .leftJoin(updatedByUser, eq(updatedByUser.id, rosterRules.updatedBy))
+    .where(where)
+    .orderBy(desc(rosterRules.updatedAt));
+  return rows.map(({ rule, userName, businessName, shopName, updatedByName }) => ({
+    id: rule.id,
+    kind: rule.kind,
+    value: rule.value,
+    user: rule.userId ? { id: rule.userId, name: userName ?? '' } : null,
+    business: rule.businessId ? { id: rule.businessId, name: businessName ?? '' } : null,
+    shop: rule.shopId ? { id: rule.shopId, name: shopName ?? '' } : null,
+    reason: rule.reason,
+    updatedBy: rule.updatedBy ? { id: rule.updatedBy, name: updatedByName ?? '' } : null,
+    updatedAt: rule.updatedAt.toISOString(),
+  }));
+}
+
+async function checkTargets(db: DbOrTx, input: z.output<typeof ruleSchema>) {
+  if (input.userId) {
+    const [u] = await db.select({ id: users.id }).from(users).where(eq(users.id, input.userId));
+    if (!u) throw badRequest('Unknown person');
+  }
+  if (input.businessId) {
+    const [b] = await db
+      .select({ id: businesses.id })
+      .from(businesses)
+      .where(eq(businesses.id, input.businessId));
+    if (!b) throw badRequest('Unknown business');
+  }
+  if (input.shopId) {
+    const [s] = await db.select({ id: shops.id }).from(shops).where(eq(shops.id, input.shopId));
+    if (!s) throw badRequest('Unknown shop');
+  }
+}
+
+async function loadRule(db: DbOrTx, id: string): Promise<RuleRow> {
+  const [rule] = await db.select().from(rosterRules).where(eq(rosterRules.id, id));
+  if (!rule) throw notFound('Rule not found');
+  return rule;
+}
+
+export function ruleRoutes(app: FastifyInstance, ctx: AppContext) {
+  /** Rules that apply at a shop: its own and every-shop rules. */
+  app.get('/rules', async (req): Promise<RosterRuleDto[]> => {
+    const actor = requireActor(req);
+    const { shopId } = parse(listQuery, req.query);
+    if (!canManageAt(actor, shopId)) throw forbidden();
+    return listRules(ctx.db, and(or(isNull(rosterRules.shopId), eq(rosterRules.shopId, shopId))));
+  });
+
+  app.post('/rules', async (req, reply) => {
+    const actor = requireActor(req);
+    const input = parse(ruleSchema, req.body);
+    if (!canManageAt(actor, input.shopId)) {
+      throw forbidden(
+        input.shopId
+          ? 'You do not have permission to set rules at that shop'
+          : 'Rules for every shop need roster permission at every shop. Choose a shop instead.',
+      );
+    }
+    await checkTargets(ctx.db, input);
+    const id = newId();
+    await ctx.db.insert(rosterRules).values({ id, ...input, updatedBy: actor.id });
+    const [dto] = await listRules(ctx.db, and(eq(rosterRules.id, id)));
+    return reply.code(201).send(dto);
+  });
+
+  app.put('/rules/:id', async (req): Promise<RosterRuleDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const input = parse(ruleSchema, req.body);
+    const rule = await loadRule(ctx.db, id);
+    if (!canManageAt(actor, rule.shopId) || !canManageAt(actor, input.shopId)) throw forbidden();
+    await checkTargets(ctx.db, input);
+    await ctx.db
+      .update(rosterRules)
+      .set({ ...input, updatedBy: actor.id, updatedAt: new Date() })
+      .where(eq(rosterRules.id, id));
+    const [dto] = await listRules(ctx.db, and(eq(rosterRules.id, id)));
+    if (!dto) throw notFound('Rule not found');
+    return dto;
+  });
+
+  app.delete('/rules/:id', async (req, reply) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const rule = await loadRule(ctx.db, id);
+    if (!canManageAt(actor, rule.shopId)) throw forbidden();
+    await ctx.db.delete(rosterRules).where(eq(rosterRules.id, id));
+    return reply.code(204).send();
+  });
+}

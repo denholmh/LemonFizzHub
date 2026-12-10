@@ -45,10 +45,11 @@ import { useMe } from '../../lib/session';
 import { GenerateDialog, RunPanel } from './GenerateDraft';
 import { HoursTab } from './HoursTab';
 import { RosterDialog } from './RosterDialog';
+import { RulesTab } from './RulesTab';
 import { SettingsTab } from './SettingsTab';
 import { ShiftDialog } from './ShiftDialog';
 
-type Tab = 'week' | 'hours' | 'settings';
+type Tab = 'week' | 'hours' | 'rules' | 'settings';
 
 const weekLabel = (from: string) => {
   const to = weekEnd(from);
@@ -79,7 +80,11 @@ export function RostersPage() {
   const weekParam = params.get('week');
   const week = weekParam && DATE_RE.test(weekParam) ? startOfWeek(weekParam) : thisWeek();
   const tabParam = params.get('tab');
-  const tab: Tab = tabParam === 'hours' || tabParam === 'settings' ? tabParam : 'week';
+  const rulesAllowed = !!roster?.canManage && !!roster?.shop;
+  const tab: Tab =
+    tabParam === 'hours' || tabParam === 'settings' || (tabParam === 'rules' && rulesAllowed)
+      ? tabParam
+      : 'week';
   const canSettings = can(me, 'settings.manage');
 
   const update = (next: Partial<Record<'roster' | 'week' | 'tab', string | null>>) => {
@@ -144,6 +149,7 @@ export function RostersPage() {
               [
                 ['week', 'Week'],
                 ['hours', 'Hours'],
+                ...(rulesAllowed ? [['rules', 'Rules']] : []),
                 ...(canSettings || roster.canManage ? [['settings', 'Settings']] : []),
               ] as [Tab, string][]
             ).map(([key, label]) => (
@@ -166,6 +172,8 @@ export function RostersPage() {
             />
           ) : tab === 'hours' ? (
             <HoursTab roster={roster} />
+          ) : tab === 'rules' ? (
+            <RulesTab roster={roster} />
           ) : (
             <SettingsTab roster={roster} onDeleted={() => update({ roster: null, tab: null })} />
           )}
