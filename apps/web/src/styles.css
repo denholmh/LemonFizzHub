@@ -2478,6 +2478,11 @@ a.link-card:hover {
 }
 
 /* Needs attention (admin Today) */
+.dashboard-filter .select {
+  width: auto;
+  min-width: 11rem;
+  padding-block: 0.35rem;
+}
 .attention-grid {
   --min: 20rem;
   margin-bottom: 1.25rem;

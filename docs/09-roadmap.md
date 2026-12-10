@@ -182,7 +182,9 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   cover requests open (and those past their deadline), published shifts in the next week not yet
   confirmed, shifts in the next fortnight with nobody on them, businesses short on hours this block,
   forms waiting for answers and tasks not finished. Each panel appears only when there is something in
-  it and only to admins who can act on it, and links to where it's dealt with.
+  it and only to admins who can act on it, and links to where it's dealt with. Admins with more than
+  one shop can narrow it to one (remembered on that device); forms and tasks aren't per shop, so they
+  stay.
 
 - **Import from a spreadsheet:** on Businesses, an admin who manages vendors at every shop picks a CSV
   (Connecteam's user export saved as CSV, or any sheet with names and emails). The columns are guessed

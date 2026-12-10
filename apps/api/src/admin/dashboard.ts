@@ -1,6 +1,7 @@
 import { type DashboardDto, OPEN_COVER_STATUSES, todayIn, utcToZoned } from '@lemonfizz/shared';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import type { Actor } from '../access/actor';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
@@ -15,11 +16,12 @@ import {
   taskAssignments,
   tasks,
 } from '../db/schema';
-import { forbidden } from '../lib/errors';
+import { forbidden, parse } from '../lib/errors';
 import { tzOr } from '../rostering/common';
 import { blockOn, hoursReport } from '../rostering/hours';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const dashboardQuery = z.object({ shopId: z.uuid().optional() });
 
 const seesRoster = (actor: Actor, shopId: string | null) =>
   actor.can('roster.view', shopId) || actor.can('roster.manage', shopId);
@@ -29,12 +31,19 @@ const seesHours = (actor: Actor, shopId: string | null) =>
 export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
   const db = ctx.db;
 
-  /** What needs attention across the admin's shops: the Today page for admins. */
+  /**
+   * What needs attention across the admin's shops: the Today page for admins. `shopId` narrows
+   * the roster, cover and hours panels to one shop.
+   */
   app.get('/dashboard', async (req): Promise<DashboardDto> => {
     const actor = requireActor(req);
     if (!actor.isAdmin) throw forbidden();
+    const { shopId: focus } = parse(dashboardQuery, req.query);
     const now = new Date();
     const allShops = await db.select().from(shops).where(eq(shops.active, true)).orderBy(asc(shops.name));
+    const mine = allShops.filter((s) => seesHours(actor, s.id) || actor.can('roster.manage', s.id));
+    if (focus && !mine.some((s) => s.id === focus)) throw forbidden("You don't look after that shop");
+    const inFocus = (shopId: string | null) => !focus || shopId === focus;
     const rosterShops = allShops.filter((s) => seesRoster(actor, s.id));
     const anyRosters = rosterShops.length > 0 || seesRoster(actor, null);
 
@@ -61,7 +70,7 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
           ),
         )
         .orderBy(asc(shifts.startsAt));
-      const visible = rows.filter((r) => seesRoster(actor, r.shopId));
+      const visible = rows.filter((r) => seesRoster(actor, r.shopId) && inFocus(r.shopId));
       unfilled = {
         count: visible.length,
         shifts: visible.slice(0, 6).map((r) => {
@@ -100,7 +109,7 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
             lt(shifts.startsAt, new Date(now.getTime() + 7 * DAY_MS)),
           ),
         );
-      const visible = rows.filter((r) => seesRoster(actor, r.shopId));
+      const visible = rows.filter((r) => seesRoster(actor, r.shopId) && inFocus(r.shopId));
       unconfirmed = { shifts: visible.length, people: new Set(visible.map((r) => r.userId)).size };
     }
 
@@ -116,13 +125,13 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
         .innerJoin(shifts, eq(shifts.id, coverRequests.shiftId))
         .innerJoin(rosters, eq(rosters.id, shifts.rosterId))
         .where(inArray(coverRequests.status, OPEN_COVER_STATUSES));
-      const visible = rows.filter((r) => actor.can('roster.manage', r.shopId));
+      const visible = rows.filter((r) => actor.can('roster.manage', r.shopId) && inFocus(r.shopId));
       cover = { open: visible.length, overdue: visible.filter((r) => r.deadline < now).length };
     }
 
     // ── Hours short in each shop's current block ──
     let hoursShort: DashboardDto['hoursShort'] = null;
-    const hourShops = allShops.filter((s) => seesHours(actor, s.id));
+    const hourShops = allShops.filter((s) => seesHours(actor, s.id) && inFocus(s.id));
     if (hourShops.length) {
       hoursShort = [];
       for (const shop of hourShops) {
@@ -204,6 +213,14 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
         .slice(0, 5);
     }
 
-    return { cover, unfilled, unconfirmed, hoursShort, forms, tasks: taskList };
+    return {
+      shops: mine.map((s) => ({ id: s.id, name: s.name })),
+      cover,
+      unfilled,
+      unconfirmed,
+      hoursShort,
+      forms,
+      tasks: taskList,
+    };
   });
 }

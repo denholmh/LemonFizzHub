@@ -20,7 +20,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { canManageAdmins, notificationTarget } from '../components/Layout';
 import { Avatar, Badge, EmptyState } from '../components/ui';
@@ -419,12 +419,51 @@ function ThingsToDo() {
   );
 }
 
-/** Admins: what needs attention across their shops. Each panel only shows when there's something in it. */
+/** The shop an admin last narrowed the dashboard to, on this device. */
+const DASHBOARD_SHOP = 'lf-dashboard-shop';
+
+/** Admins: what needs attention across their shops, or one of them. Each panel only shows when there's something in it. */
 function NeedsAttention() {
-  const d = useQuery({ queryKey: ['dashboard'], queryFn: api.dashboard, refetchInterval: 60_000 });
+  const [shop, setShop] = useState(() => localStorage.getItem(DASHBOARD_SHOP) ?? '');
+  const d = useQuery({
+    queryKey: ['dashboard', shop],
+    queryFn: () => api.dashboard(shop || undefined),
+    refetchInterval: 60_000,
+    placeholderData: (previous) => previous,
+  });
+  // A shop they no longer look after: back to all of them.
+  useEffect(() => {
+    if (d.isError && shop) {
+      localStorage.removeItem(DASHBOARD_SHOP);
+      setShop('');
+    }
+  }, [d.isError, shop]);
   if (!d.data) return null;
   const { cover, unfilled, unconfirmed, hoursShort, forms, tasks } = d.data;
   const panels: ReactNode[] = [];
+  const shopName = d.data.shops.find((s) => s.id === shop)?.name;
+  const filter =
+    d.data.shops.length > 1 ? (
+      <label className="row dashboard-filter" style={{ '--gap': '0.5rem' } as React.CSSProperties}>
+        <span className="small muted">Showing</span>
+        <select
+          className="select"
+          value={shop}
+          onChange={(e) => {
+            setShop(e.target.value);
+            if (e.target.value) localStorage.setItem(DASHBOARD_SHOP, e.target.value);
+            else localStorage.removeItem(DASHBOARD_SHOP);
+          }}
+        >
+          <option value="">All my shops</option>
+          {d.data.shops.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    ) : null;
 
   if (cover?.open) {
     panels.push(
@@ -569,17 +608,30 @@ function NeedsAttention() {
 
   if (panels.length === 0) {
     return (
-      <section className="card attention-clear" aria-label="Needs attention">
-        <p className="muted">Nothing needs your attention right now.</p>
+      <section className="card attention-clear row wrap" aria-label="Needs attention">
+        <p className="muted grow">
+          {shopName
+            ? `Nothing needs your attention at ${shopName} right now.`
+            : 'Nothing needs your attention right now.'}
+        </p>
+        {filter}
       </section>
     );
   }
   return (
     <section aria-labelledby="attention-heading" className="stack">
-      <h2 id="attention-heading" className="section-title">
-        Needs attention
-      </h2>
+      <div className="row wrap" style={{ justifyContent: 'space-between' }}>
+        <h2 id="attention-heading" className="section-title">
+          Needs attention{shopName ? ` at ${shopName}` : ''}
+        </h2>
+        {filter}
+      </div>
       <div className="grid attention-grid">{panels}</div>
+      {shopName && (forms?.length || tasks?.length) ? (
+        <p className="small muted">
+          Forms and tasks aren't tied to a shop, so they show whichever shop you pick.
+        </p>
+      ) : null}
     </section>
   );
 }

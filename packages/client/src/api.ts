@@ -531,7 +531,9 @@ export function createApiClient(options: ApiClientOptions) {
     importPeople: (body: ImportPeopleRequest) => request<ImportResultDto>('POST', '/import/people', body),
 
     /** What needs an admin's attention across their shops. */
-    dashboard: () => request<DashboardDto>('GET', '/dashboard'),
+    /** What needs attention; `shopId` narrows it to one shop. */
+    dashboard: (shopId?: string) =>
+      request<DashboardDto>('GET', `/dashboard${shopId ? `?shopId=${shopId}` : ''}`),
 
     tasks: {
       list: () => request<TaskDto[]>('GET', '/tasks'),

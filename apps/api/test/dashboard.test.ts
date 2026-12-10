@@ -54,6 +54,34 @@ describe('admin dashboard', () => {
     expect((await dashboard(jane)).body.unfilled?.count).toBe(janeBefore);
   });
 
+  it('narrows to one shop', async () => {
+    const all = (await dashboard(claire)).body;
+    const names = all.shops.map((s) => s.name);
+    expect(names).toEqual(expect.arrayContaining(['Blackwood', 'Christies Beach', 'Mount Barker']));
+    const at = async (who: AuthResponse, name: string) => {
+      const shop = all.shops.find((s) => s.name === name);
+      return api<DashboardDto>(env, 'GET', `/dashboard?shopId=${shop?.id}`, { token: who.accessToken });
+    };
+    const christies = (await at(claire, 'Christies Beach')).body;
+    const blackwood = (await at(claire, 'Blackwood')).body;
+    expect(christies.unfilled?.count).toBeGreaterThan(0);
+    expect(christies.unfilled?.shifts.every((s) => s.shop?.name === 'Christies Beach')).toBe(true);
+    expect(blackwood.unfilled?.shifts.some((s) => s.shop?.name === 'Christies Beach')).toBe(false);
+    expect((christies.unfilled?.count ?? 0) + (blackwood.unfilled?.count ?? 0)).toBeLessThanOrEqual(
+      all.unfilled?.count ?? 0,
+    );
+    expect(christies.hoursShort?.every((h) => h.shop.name === 'Christies Beach')).toBe(true);
+    // Forms and tasks aren't tied to a shop.
+    expect(christies.forms).toEqual(all.forms);
+    expect(christies.shops).toEqual(all.shops);
+
+    // Jane can't narrow to a shop she doesn't look after.
+    const hers = (await dashboard(jane)).body.shops.map((s) => s.name);
+    expect(hers).toContain('Blackwood');
+    const elsewhere = names.find((n) => !hers.includes(n));
+    if (elsewhere) expect((await at(jane, elsewhere)).status).toBe(403);
+  });
+
   it("leaves out what the admin can't act on", async () => {
     const d = (await dashboard(jane)).body;
     expect(d.forms).toBeNull();

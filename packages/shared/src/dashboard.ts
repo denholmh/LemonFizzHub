@@ -25,6 +25,8 @@ export interface HoursShortDto {
  * admin has no permission for it, so the page can leave it out.
  */
 export interface DashboardDto {
+  /** Shops the admin looks after, to narrow the dashboard to one (forms and tasks aren't per shop). */
+  shops: NamedRef[];
   cover: { open: number; overdue: number } | null;
   /** Shifts in the next fortnight with nobody on them. */
   unfilled: { count: number; shifts: UnfilledShiftDto[] } | null;
