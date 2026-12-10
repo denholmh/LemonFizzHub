@@ -23,6 +23,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
       queryClient.invalidateQueries({ queryKey: ['messages'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['my-shifts'] });
+      queryClient.invalidateQueries({ queryKey: ['rosters'] });
     });
 
     s.on('message.created', (message) => {
@@ -38,7 +40,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     });
     s.on('conversation.read', () => queryClient.invalidateQueries({ queryKey: ['conversations'] }));
     s.on('conversation.updated', () => queryClient.invalidateQueries({ queryKey: ['conversations'] }));
-    s.on('notification.created', () => queryClient.invalidateQueries({ queryKey: ['notifications'] }));
+    s.on('notification.created', (n) => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      // Roster changes arrive as notifications; refresh the shift lists they affect.
+      if (n.type.startsWith('shift.')) {
+        queryClient.invalidateQueries({ queryKey: ['my-shifts'] });
+        queryClient.invalidateQueries({ queryKey: ['rosters'] });
+      }
+    });
 
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') {

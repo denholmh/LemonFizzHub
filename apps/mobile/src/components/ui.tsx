@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Pressable,
   type PressableProps,
+  type StyleProp,
   StyleSheet,
   Text,
   TextInput,
@@ -71,7 +72,7 @@ export function Field({ label, error, ...input }: { label: string; error?: strin
   );
 }
 
-export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
@@ -125,6 +126,194 @@ export function EmptyState({ title, body }: { title: string; body?: string }) {
   );
 }
 
+/** A row of tabs that switch what the screen shows. */
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string; count?: number }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={styles.segmented}>
+      {options.map((o) => {
+        const selected = o.value === value;
+        const a11y = o.count ? `${o.label}, ${o.count}` : o.label;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityLabel={a11y}
+            accessibilityState={{ selected }}
+            onPress={() => onChange(o.value)}
+            style={[styles.segment, selected && styles.segmentSelected]}
+          >
+            <Text style={[styles.segmentText, selected && { color: colors.ink }]}>{o.label}</Text>
+            {o.count ? (
+              <View style={[styles.badge, { minWidth: 20, height: 20 }]}>
+                <Text style={[styles.badgeText, { fontSize: 12 }]}>{o.count}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Large radio buttons, one per line, for choices that matter (see the guided availability flow). */
+export function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string; hint?: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ gap: 8 }}>
+      {options.map((o) => {
+        const checked = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="radio"
+            accessibilityLabel={o.label}
+            accessibilityHint={o.hint}
+            accessibilityState={{ checked }}
+            onPress={() => onChange(o.value)}
+            style={[styles.choice, checked && styles.choiceChecked]}
+          >
+            <View style={[styles.radio, checked && { borderColor: colors.leaf }]}>
+              {checked ? <View style={styles.radioDot} /> : null}
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.choiceText}>{o.label}</Text>
+              {o.hint ? <Text style={styles.muted}>{o.hint}</Text> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * A value changed one step at a time with large − and + buttons. Screen readers treat it as one
+ * adjustable control: swipe up or down to change it.
+ */
+export function Stepper({
+  label,
+  valueLabel,
+  onDecrement,
+  onIncrement,
+  canDecrement = true,
+  canIncrement = true,
+  decrementLabel = 'Earlier',
+  incrementLabel = 'Later',
+}: {
+  label: string;
+  valueLabel: string;
+  onDecrement: () => void;
+  onIncrement: () => void;
+  canDecrement?: boolean;
+  canIncrement?: boolean;
+  decrementLabel?: string;
+  incrementLabel?: string;
+}) {
+  return (
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ text: valueLabel }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'increment' && canIncrement) onIncrement();
+        if (e.nativeEvent.actionName === 'decrement' && canDecrement) onDecrement();
+      }}
+      style={{ gap: 6 }}
+    >
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.stepper}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={decrementLabel}
+          onPress={onDecrement}
+          disabled={!canDecrement}
+          style={({ pressed }) => [styles.stepButton, (pressed || !canDecrement) && { opacity: 0.4 }]}
+        >
+          <Text style={styles.stepButtonText}>−</Text>
+        </Pressable>
+        <Text style={styles.stepValue}>{valueLabel}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={incrementLabel}
+          onPress={onIncrement}
+          disabled={!canIncrement}
+          style={({ pressed }) => [styles.stepButton, (pressed || !canIncrement) && { opacity: 0.4 }]}
+        >
+          <Text style={styles.stepButtonText}>+</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+export function Tag({
+  label,
+  tone = 'plain',
+}: {
+  label: string;
+  tone?: 'plain' | 'leaf' | 'alert' | 'lemon';
+}) {
+  return (
+    <View
+      style={[
+        styles.tag,
+        tone === 'leaf' && { backgroundColor: '#E3F1E9' },
+        tone === 'alert' && { backgroundColor: '#FBE6E6' },
+        tone === 'lemon' && { backgroundColor: colors.lemon },
+      ]}
+    >
+      <Text
+        style={[
+          styles.tagText,
+          tone === 'leaf' && { color: colors.leaf },
+          tone === 'alert' && { color: colors.alert },
+        ]}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+/** Two-part bar: done (green) then still ahead (yellow), as percentages. */
+export function Progress({ done, ahead, label }: { done: number; ahead: number; label: string }) {
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={label} style={styles.progress}>
+      <View style={{ width: `${done}%`, backgroundColor: colors.leaf }} />
+      <View style={{ width: `${ahead}%`, backgroundColor: colors.zest }} />
+    </View>
+  );
+}
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return (
+    <Text accessibilityRole="header" style={styles.sectionTitle}>
+      {children}
+    </Text>
+  );
+}
+
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -166,4 +355,76 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: { color: colors.white, fontSize: 13, fontWeight: '700' },
+  segmented: {
+    flexDirection: 'row',
+    backgroundColor: '#F1EAD3',
+    borderRadius: radii.button,
+    padding: 4,
+    gap: 4,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 8,
+  },
+  segmentSelected: { backgroundColor: colors.white },
+  segmentText: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  choice: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: '#E4DCC2',
+    backgroundColor: colors.white,
+  },
+  choiceChecked: { borderColor: colors.leaf, backgroundColor: '#F2F9F5' },
+  choiceText: { fontSize: 17, fontWeight: '600', color: colors.ink },
+  radio: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.muted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.leaf },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stepButton: {
+    width: TOUCH,
+    height: TOUCH,
+    borderRadius: TOUCH / 2,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#D9D2BC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepButtonText: { fontSize: 26, fontWeight: '600', color: colors.ink, lineHeight: 30 },
+  stepValue: { flex: 1, textAlign: 'center', fontSize: 20, fontWeight: '700', color: colors.ink },
+  tag: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: '#F1EAD3',
+  },
+  tagText: { fontSize: 13, fontWeight: '600', color: colors.ink },
+  progress: {
+    flexDirection: 'row',
+    height: 12,
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: '#EFE8D2',
+  },
+  sectionTitle: { fontSize: 17, fontWeight: '700', color: colors.ink },
 });

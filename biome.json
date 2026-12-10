@@ -44,7 +44,7 @@
             "noReactNativeRawText": {
               "level": "error",
               "options": {
-                "skip": ["Muted", "Heading"]
+                "skip": ["Muted", "Heading", "SectionTitle"]
               }
             }
           }

@@ -25,6 +25,7 @@ export default function AppLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
         <Stack.Screen name="directory" options={{ title: 'Vendor directory' }} />
+        <Stack.Screen name="availability" options={{ title: 'Availability' }} />
       </Stack>
     </RealtimeProvider>
   );
