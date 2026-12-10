@@ -1,13 +1,20 @@
 import {
   type AssignmentSource,
+  addDays,
   type CandidateDto,
   dayLabel,
+  daysBetween,
+  describeRule,
+  minutesOf,
+  RULE_LIMITS,
+  type RuleKind,
   type ShiftDto,
   type ShiftWarning,
+  startOfWeek,
   timeRangeLabel,
   utcToZoned,
 } from '@lemonfizz/shared';
-import { and, asc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, ne, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Actor } from '../access/actor';
 import type { AppContext } from '../context';
@@ -16,6 +23,7 @@ import {
   businesses,
   businessMembers,
   businessShops,
+  rosterRules,
   rosters,
   shiftAssignments,
   shifts,
@@ -33,10 +41,12 @@ import {
   logChange,
   notifyUsers,
   pgCode,
+  rangeBounds,
   tzOr,
   UNIQUE_VIOLATION,
   usersWithPermission,
 } from './common';
+import { combineRules } from './rules';
 
 const creditedShops = alias(shops, 'credited_shops');
 
@@ -107,7 +117,7 @@ export function shiftLabel(s: Pick<ShiftDto, 'date' | 'start' | 'end' | 'shop' |
   return `${dayLabel(s.date)}, ${timeRangeLabel(s.start, s.end)} at ${s.shop?.name ?? s.roster.name}`;
 }
 
-/** Adds availability warnings for each assigned shift (admin views). */
+/** Adds availability and roster-rule warnings for each assigned shift (admin views). */
 export async function withWarnings(db: DbOrTx, dtos: ShiftDto[]): Promise<ShiftDto[]> {
   const assigned = dtos.filter((d) => d.assignee);
   const lookup = await loadAvailability(
@@ -115,6 +125,7 @@ export async function withWarnings(db: DbOrTx, dtos: ShiftDto[]): Promise<ShiftD
     assigned.map((d) => d.assignee?.user.id ?? ''),
     assigned.map((d) => d.date),
   );
+  const broken = await ruleBreaches(db, assigned);
   return dtos.map((d) => {
     if (!d.assignee) return { ...d, warnings: [] };
     const { fit, note } = fitFor(lookup.on(d.assignee.user.id, d.date), d.date, d.start, d.end);
@@ -122,8 +133,83 @@ export async function withWarnings(db: DbOrTx, dtos: ShiftDto[]): Promise<ShiftD
       fit === 'available'
         ? []
         : [{ kind: fit === 'unavailable' ? 'unavailable' : 'outside_window', message: note ?? '' }];
+    const rules = broken.get(d.id);
+    if (rules?.length) {
+      warnings.push({
+        kind: 'rule',
+        message: `Breaks ${d.assignee.user.name}'s rule${rules.length === 1 ? '' : 's'}: ${rules.join('; ')}`,
+      });
+    }
     return { ...d, warnings };
   });
+}
+
+/**
+ * Which roster rules each assigned shift breaks, counting the person's other shifts that week
+ * and nearby, at any shop. The engine never breaks them; hand-made changes can.
+ */
+async function ruleBreaches(db: DbOrTx, assigned: ShiftDto[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (assigned.length === 0) return out;
+  const rows = await db.select().from(rosterRules);
+  if (rows.length === 0) return out;
+
+  const dates = assigned.map((d) => d.date).sort();
+  const first = dates[0] ?? '';
+  const last = dates.at(-1) ?? first;
+  const rest = RULE_LIMITS.rest_days[1];
+  const from = [startOfWeek(first), addDays(first, -rest)].sort()[0] ?? first;
+  const to = [addDays(startOfWeek(last), 6), addDays(last, rest)].sort().at(-1) ?? last;
+  const bounds = rangeBounds(from, to, tzOr(null));
+  const userIds = [...new Set(assigned.map((d) => d.assignee?.user.id ?? ''))];
+  const theirs = await listShifts(
+    db,
+    and(
+      inArray(shiftAssignments.userId, userIds),
+      ne(shifts.status, 'cancelled'),
+      gte(shifts.startsAt, bounds.from),
+      lt(shifts.startsAt, bounds.to),
+    ),
+  );
+
+  for (const d of assigned) {
+    const a = d.assignee;
+    if (!a) continue;
+    const r = combineRules(rows, { id: a.user.id, businessId: a.business?.id ?? null }, d.shop?.id ?? null);
+    if (Object.keys(r).length === 0) continue;
+    const mine = [...theirs.filter((o) => o.assignee?.user.id === a.user.id && o.id !== d.id), d];
+    const week = mine.filter((o) => startOfWeek(o.date) === startOfWeek(d.date));
+    const start = minutesOf(d.start);
+    const end = minutesOf(d.end) > start ? minutesOf(d.end) : 24 * 60;
+    const breaks: [RuleKind, number][] = [];
+    if (r.maxShift !== undefined && d.minutes > r.maxShift) breaks.push(['max_shift', r.maxShift]);
+    if (r.minShift !== undefined && d.minutes < r.minShift) breaks.push(['min_shift', r.minShift]);
+    if (r.earliestStart !== undefined && start < r.earliestStart)
+      breaks.push(['earliest_start', r.earliestStart]);
+    if (r.latestFinish !== undefined && end > r.latestFinish) breaks.push(['latest_finish', r.latestFinish]);
+    if (r.maxShiftsPerWeek !== undefined && week.length > r.maxShiftsPerWeek) {
+      breaks.push(['max_shifts_per_week', r.maxShiftsPerWeek]);
+    }
+    if (
+      r.maxMinutesPerWeek !== undefined &&
+      week.reduce((sum, o) => sum + o.minutes, 0) > r.maxMinutesPerWeek
+    ) {
+      breaks.push(['max_hours_per_week', r.maxMinutesPerWeek]);
+    }
+    const restDays = r.restDays;
+    if (
+      restDays &&
+      mine.some((o) => o.date !== d.date && Math.abs(daysBetween(o.date, d.date)) <= restDays)
+    ) {
+      breaks.push(['rest_days', restDays]);
+    }
+    if (breaks.length)
+      out.set(
+        d.id,
+        breaks.map(([kind, value]) => describeRule(kind, value).toLowerCase()),
+      );
+  }
+  return out;
 }
 
 export async function listShifts(db: DbOrTx, where: SQL | undefined): Promise<ShiftDto[]> {

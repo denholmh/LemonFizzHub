@@ -45,16 +45,20 @@ export function GenerateDialog({
   const queryClient = useQueryClient();
   const toast = useToast();
   const id = useId();
-  const [weeks, setWeeks] = useState(1);
+  /** "w2" = this week and the next; "d:2026-12-16" = one day. */
+  const [span, setSpan] = useState('w1');
   const [shortest, setShortest] = useState(180);
   const [longest, setLongest] = useState(270);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const from = week < today() ? today() : week;
-  const to = addDays(week, weeks * 7 - 1);
+  const firstDay = week < today() ? today() : week;
+  const weeks = span.startsWith('w') ? Number(span.slice(1)) : 0;
+  const from = weeks ? firstDay : span.slice(2);
+  const to = weeks ? addDays(week, weeks * 7 - 1) : from;
+  const remainingDays = Array.from({ length: 7 }, (_, i) => addDays(week, i)).filter((d) => d >= today());
   const past = to < today();
-  const inRange = weekShifts.filter((s) => s.date >= from);
+  const inRange = weekShifts.filter((s) => s.date >= from && s.date <= to);
   const replaced = inRange.filter((s) => s.status === 'draft' && !s.locked);
   const locked = inRange.filter((s) => s.status === 'draft' && s.locked);
   const published = inRange.filter((s) => s.status === 'published');
@@ -115,14 +119,25 @@ export function GenerateDialog({
             <select
               id={`${id}-weeks`}
               className="select"
-              value={weeks}
-              onChange={(e) => setWeeks(Number(e.target.value))}
+              value={span}
+              onChange={(e) => setSpan(e.target.value)}
             >
-              {[1, 2, 3, 4].map((n) => (
-                <option key={n} value={n}>
-                  {n === 1 ? 'This week' : `This week and the next ${n - 1}`}
-                </option>
-              ))}
+              <optgroup label="Weeks">
+                {[1, 2, 3, 4].map((n) => (
+                  <option key={n} value={`w${n}`}>
+                    {n === 1 ? 'This week' : `This week and the next ${n - 1}`}
+                  </option>
+                ))}
+              </optgroup>
+              {remainingDays.length > 1 ? (
+                <optgroup label="One day">
+                  {remainingDays.map((d) => (
+                    <option key={d} value={`d:${d}`}>
+                      {dayLabel(d)}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
             </select>
           </div>
           <div className="field">
@@ -161,11 +176,14 @@ export function GenerateDialog({
           </div>
         </div>
         <p className="small muted">{past ? 'These dates have passed.' : rangeLabel(from, to)}</p>
-        {from > week && !past ? <p className="small muted">Days before today are left as they are.</p> : null}
+        {weeks && from > week && !past ? (
+          <p className="small muted">Days before today are left as they are.</p>
+        ) : null}
+        {weeks ? null : <p className="small muted">The rest of the week stays as it is.</p>}
         <div className="callout">
           <CircleAlert aria-hidden />
           <span>
-            {weeks === 1 ? (
+            {weeks <= 1 ? (
               <>
                 {replaced.length
                   ? `${plural(replaced.length, 'unlocked draft')} will be replaced. `

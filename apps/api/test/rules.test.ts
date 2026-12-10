@@ -1,4 +1,14 @@
-import { type AuthResponse, describeRule, type RosterRuleDto, type ShopSummary } from '@lemonfizz/shared';
+import {
+  type AuthResponse,
+  addDays,
+  describeRule,
+  type RosterDto,
+  type RosterRuleDto,
+  type ShiftDto,
+  type ShopSummary,
+  startOfWeek,
+  todayIn,
+} from '@lemonfizz/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { api, signIn, startTestEnv, type TestEnv } from './helpers';
 
@@ -114,6 +124,37 @@ describe('roster rules', () => {
     expect((await api(env, 'DELETE', `/rules/${everyShop?.id}`, as(jane))).status).toBe(403);
     expect((await api(env, 'DELETE', `/rules/${janes?.id}`, as(jane))).status).toBe(204);
     expect((await list(jane, 'Blackwood')).body.map((r) => r.kind)).toEqual(['rest_days']);
+  });
+
+  it('warns when a hand-made shift breaks a rule', async () => {
+    const rosters = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body;
+    const blackwood = rosters.find((r) => r.name === 'Blackwood')?.id;
+    expect(
+      (
+        await create(claire, {
+          kind: 'max_shift',
+          value: 120,
+          userId: lucy.user.id,
+          shopId: shopId('Blackwood'),
+        })
+      ).status,
+    ).toBe(201);
+    const day = addDays(startOfWeek(todayIn('Australia/Adelaide')), 63);
+    const shift = (date: string, start: string, end: string) =>
+      api<ShiftDto>(env, 'POST', `/rosters/${blackwood}/shifts`, {
+        ...as(claire),
+        body: { date, start, end, assignee: { userId: lucy.user.id } },
+      });
+    const long = await shift(day, '10:00', '14:00');
+    expect(long.status).toBe(201);
+    const warning = long.body.warnings?.find((w) => w.kind === 'rule');
+    expect(warning?.message).toContain('shifts of 2h at most');
+    // Lucy also needs two clear days between shifts, at any shop (set earlier).
+    const next = await shift(addDays(day, 1), '10:00', '12:00');
+    expect(next.status).toBe(201);
+    expect(next.body.warnings?.find((w) => w.kind === 'rule')?.message).toContain('2 clear days');
+    const fine = await shift(addDays(day, 4), '10:00', '12:00');
+    expect(fine.body.warnings?.filter((w) => w.kind === 'rule')).toEqual([]);
   });
 
   it('describes rules in plain words', () => {

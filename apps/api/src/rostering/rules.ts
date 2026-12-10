@@ -55,18 +55,35 @@ export async function rulesFor(
     .where(or(isNull(rosterRules.shopId), eq(rosterRules.shopId, shopId)));
   const out = new Map<string, PersonRules>();
   for (const p of people) {
-    const mine: PersonRules = {};
-    for (const r of rows) {
-      const applies = r.userId ? r.userId === p.id : r.businessId ? r.businessId === p.businessId : true;
-      if (!applies) continue;
-      const [key, pick] = STRICTEST[r.kind];
-      const current = mine[key];
-      mine[key] = current === undefined ? r.value : pick(current, r.value);
-    }
+    const mine = combineRules(rows, p, shopId);
     if (Object.keys(mine).length) out.set(p.id, mine);
   }
   return out;
 }
+
+/** The rules among `rows` for one person at a shop (null: off-site), combined to the strictest. */
+export function combineRules(
+  rows: RuleRow[],
+  person: { id: string; businessId: string | null },
+  shopId: string | null,
+): PersonRules {
+  const mine: PersonRules = {};
+  for (const r of rows) {
+    if (r.shopId && r.shopId !== shopId) continue;
+    const applies = r.userId
+      ? r.userId === person.id
+      : r.businessId
+        ? r.businessId === person.businessId
+        : true;
+    if (!applies) continue;
+    const [key, pick] = STRICTEST[r.kind];
+    const current = mine[key];
+    mine[key] = current === undefined ? r.value : pick(current, r.value);
+  }
+  return mine;
+}
+
+export type { RuleRow };
 
 const updatedByUser = alias(users, 'rule_updated_by');
 const ruleUser = alias(users, 'rule_user');

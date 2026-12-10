@@ -101,7 +101,8 @@ export interface ShiftAssigneeDto {
 
 /** Something an admin should know about a shift's assignment. Not blocking. */
 export interface ShiftWarning {
-  kind: 'unavailable' | 'outside_window';
+  /** Outside the person's availability, or against one of their roster rules. */
+  kind: 'unavailable' | 'outside_window' | 'rule';
   message: string;
 }
 

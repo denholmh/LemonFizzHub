@@ -85,9 +85,11 @@ engine, and a browser check):
   days between shifts across shops, earliest start and latest finish, for a person, a business or
   everyone, at one shop or all. The engine never breaks them.
 
-Next in M2: rule warnings for hand-made changes, regenerating selected days, soft preferences,
-background runs with live progress, then the AI layer (rules in plain English, draft explanations,
-conversational changes).
+- **Rule warnings** on shifts added or changed by hand, and **one-day drafts** that leave the rest of
+  the week alone.
+
+Next in M2: soft preferences, background runs with live progress, then the AI layer (rules in plain
+English, draft explanations, conversational changes).
 
 ### Effect of Claire's clarifications
 

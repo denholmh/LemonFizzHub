@@ -321,7 +321,7 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
         ) : null}
         {warnings.length ? (
           <span className="pill pill-danger">
-            <TriangleAlert aria-hidden /> {plural(warnings.length, 'availability warning')}
+            <TriangleAlert aria-hidden /> {plural(warnings.length, 'shift')} with warnings
           </span>
         ) : null}
         {!roster.canManage ? (
@@ -413,7 +413,7 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
           {drafts.some((s) => s.warnings?.length) ? (
             <div className="callout">
               <TriangleAlert aria-hidden />
-              <span>Some drafts are outside the person's availability.</span>
+              <span>Some drafts are outside the person's availability or against their roster rules.</span>
             </div>
           ) : null}
         </div>
@@ -504,7 +504,12 @@ export function ShiftCard({ shift, onOpen }: { shift: ShiftDto; onOpen: () => vo
       <span className="row wrap" style={{ '--gap': '0.25rem' } as React.CSSProperties}>
         {shift.warnings?.map((w) => (
           <span key={w.kind} className="tag danger" title={w.message}>
-            <TriangleAlert aria-hidden /> {w.kind === 'unavailable' ? 'Unavailable' : 'Outside hours'}
+            <TriangleAlert aria-hidden />{' '}
+            {w.kind === 'unavailable'
+              ? 'Unavailable'
+              : w.kind === 'rule'
+                ? 'Against a rule'
+                : 'Outside hours'}
           </span>
         ))}
         {pending ? <span className="tag">Not acknowledged</span> : null}

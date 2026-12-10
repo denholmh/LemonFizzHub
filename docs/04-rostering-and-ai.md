@@ -27,7 +27,7 @@ flowchart LR
 The solver and the review of its drafts are working (`services/roster-engine`, _Generate draft_ in
 the web roster builder):
 
-- **Drafts a shop roster for one to four weeks.** Shift times are chosen inside opening hours on the
+- **Drafts a shop roster for one day, or one to four weeks.** Shift times are chosen inside opening hours on the
   half hour, between the admin's shortest and longest lengths (3 to 4.5 hours by default; a day shorter
   than the shortest shift is one shift). Staffing levels and date overrides are followed.
 - **Hard rules:** availability (weekly and dates), no overlap with shifts on any roster, one shift a
@@ -44,6 +44,9 @@ the web roster builder):
   latest finish. Several rules of a kind combine to the strictest. A personal longest shift below the
   roster's shortest brings that person's shortest down with it. Rules are admin-only, reasons
   included; a rule for every shop needs roster permission at every shop.
+- **Warnings for hand-made changes:** a shift added or changed by hand that breaks someone's rules
+  shows _Against a rule_ in the roster builder, with which rules, counting their other shifts that
+  week and nearby at any shop. Like availability warnings, it doesn't block the change.
 - **Gaps** nobody can cover are left as empty draft shifts, so they show on the roster to fill by
   hand or open for claiming.
 - **Review:** a summary of each draft (coverage, gaps, each business's share, hours drafted, block
@@ -52,9 +55,9 @@ the web roster builder):
 - **Time:** a request waits for the draft, usually 4 to 10 seconds a week. The solver stops at a time
   limit (5 seconds plus one per day, at most 30) or once its best draft hasn't improved for 3 seconds.
 
-Not built yet: soft preferences (preferred times and shops, full days), rule warnings when shifts are
-added or changed by hand, background runs with live progress, regenerating selected days without
-touching the rest of the week, stability between runs, and the AI layer.
+Not built yet: soft preferences (preferred times and shops, full days), requiring _Override
+allocations_ to break a rule by hand, background runs with live progress, stability between runs, and
+the AI layer.
 
 ## Answers to the meeting-notes questions
 
