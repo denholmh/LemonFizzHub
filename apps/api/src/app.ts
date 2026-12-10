@@ -11,6 +11,7 @@ import { authRoutes } from './auth/routes';
 import { chatRoutes } from './chat/routes';
 import { ChatService } from './chat/service';
 import type { AppContext } from './context';
+import { knowledgeRoutes } from './knowledge/routes';
 import { HttpError } from './lib/errors';
 import type { PushProvider } from './notifications/push';
 import { notificationRoutes } from './notifications/routes';
@@ -88,6 +89,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   rosteringRoutes(app, ctx, realtime);
   aiRoutes(app, ctx);
   announcementRoutes(app, ctx);
+  knowledgeRoutes(app, ctx);
 
   return { app, realtime, chat };
 }

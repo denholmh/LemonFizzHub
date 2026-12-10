@@ -116,7 +116,13 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   they confirm with _I've read this_. Publishers see read and acknowledged counts and who hasn't.
   Publishing is on the web.
 
-Next in M3: chat attachments, the Knowledge Hub, forms and tasks.
+- **Knowledge Hub:** guides and procedures in categories, on the web and the phone. Anyone can search
+  (titles count for more than the body) and read; editors write articles with simple formatting
+  (headings, lists, bold and links; never raw HTML, and only web links), pin them, keep drafts, and
+  limit who can read one to shops, groups, businesses or people. Editing is on the web, for admins with
+  _Edit the Knowledge Hub_.
+
+Next in M3: chat attachments (and with them images, video and PDFs in articles), forms and tasks.
 
 ### Effect of Claire's clarifications
 

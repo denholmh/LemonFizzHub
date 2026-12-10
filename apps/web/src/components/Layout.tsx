@@ -73,7 +73,7 @@ export function Layout({ children }: { children: ReactNode }) {
       badgeLabel: 'unread',
     },
     { to: '/directory', label: 'Directory', icon: <Users /> },
-    { to: '/knowledge', label: 'Knowledge Hub', icon: <BookOpen />, soon: true },
+    { to: '/knowledge', label: 'Knowledge Hub', icon: <BookOpen /> },
   ];
   const manage: NavItem[] = me.isAdmin
     ? [

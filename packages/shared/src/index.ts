@@ -3,6 +3,7 @@ export * from './businesses';
 export * from './cover';
 export * from './domain';
 export * from './dto';
+export * from './knowledge';
 export * from './permissions';
 export * from './realtime';
 export * from './rostering';

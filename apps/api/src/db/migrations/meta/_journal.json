@@ -64,6 +64,13 @@
       "when": 1796938220348,
       "tag": "0008_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796938643502,
+      "tag": "0009_knowledge_hub",
+      "breakpoints": true
     }
   ]
 }

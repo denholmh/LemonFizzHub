@@ -9,11 +9,11 @@ import { BusinessPage } from './pages/businesses/BusinessPage';
 import { CoverAdminPage } from './pages/Cover';
 import { DirectoryPage } from './pages/Directory';
 import { HomePage } from './pages/Home';
+import { ArticlePage, KnowledgePage } from './pages/Knowledge';
 import { LocationsPage } from './pages/Locations';
 import { MessagesPage } from './pages/Messages';
 import { MyShiftsPage } from './pages/MyShifts';
 import { NotificationsPage } from './pages/Notifications';
-import { PlannedPage } from './pages/Planned';
 import { ProfilePage } from './pages/Profile';
 import { RostersPage } from './pages/rosters/RostersPage';
 import { SearchPage } from './pages/Search';
@@ -61,7 +61,8 @@ const router = createBrowserRouter([
       { path: '/businesses', element: <BusinessesPage /> },
       { path: '/businesses/:id', element: <BusinessPage /> },
       { path: '/announcements', element: <AnnouncementsPage /> },
-      { path: '/knowledge', element: <PlannedPage area="knowledge" /> },
+      { path: '/knowledge', element: <KnowledgePage /> },
+      { path: '/knowledge/:id', element: <ArticlePage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

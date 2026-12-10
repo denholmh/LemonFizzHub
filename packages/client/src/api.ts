@@ -8,6 +8,8 @@ import type {
   AnnouncementDto,
   AnnouncementRequest,
   ApiErrorBody,
+  ArticleDto,
+  ArticleRequest,
   AssignRequest,
   AuthResponse,
   AvailabilityDto,
@@ -19,6 +21,7 @@ import type {
   CalendarFeedDto,
   CalendarFeedStateDto,
   CandidateDto,
+  CategoryRequest,
   CommitmentRequest,
   ConversationDto,
   ConversationMemberDto,
@@ -41,6 +44,8 @@ import type {
   HoursReportDto,
   InterpretRuleRequest,
   InvitePersonRequest,
+  KnowledgeCategoryDto,
+  KnowledgeHubDto,
   LocationDto,
   MeDto,
   MessageDto,
@@ -334,6 +339,26 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     features: () => request<FeaturesDto>('GET', '/features'),
+
+    knowledge: {
+      hub: (query: { q?: string; categoryId?: string } = {}) => {
+        const params = new URLSearchParams();
+        if (query.q) params.set('q', query.q);
+        if (query.categoryId) params.set('categoryId', query.categoryId);
+        const qs = params.toString();
+        return request<KnowledgeHubDto>('GET', `/knowledge${qs ? `?${qs}` : ''}`);
+      },
+      article: (id: string) => request<ArticleDto>('GET', `/knowledge/articles/${id}`),
+      createArticle: (body: ArticleRequest) => request<ArticleDto>('POST', '/knowledge/articles', body),
+      updateArticle: (id: string, body: ArticleRequest) =>
+        request<ArticleDto>('PUT', `/knowledge/articles/${id}`, body),
+      removeArticle: (id: string) => request<void>('DELETE', `/knowledge/articles/${id}`),
+      createCategory: (body: CategoryRequest) =>
+        request<KnowledgeCategoryDto>('POST', '/knowledge/categories', body),
+      updateCategory: (id: string, body: CategoryRequest) =>
+        request<KnowledgeCategoryDto>('PUT', `/knowledge/categories/${id}`, body),
+      removeCategory: (id: string) => request<void>('DELETE', `/knowledge/categories/${id}`),
+    },
 
     announcements: {
       /** What I've been sent and that hasn't expired. */

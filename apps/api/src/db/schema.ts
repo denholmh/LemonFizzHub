@@ -828,6 +828,57 @@ export const announcementReceipts = pgTable(
   ],
 );
 
+// ─── Knowledge Hub ───────────────────────────────────────────────────────────
+
+export const knowledgeCategories = pgTable('knowledge_categories', {
+  id: uuid().primaryKey(),
+  name: text().notNull(),
+  description: text(),
+  createdAt: createdAt(),
+});
+
+/**
+ * An article: a draft until it has a publish time. Readable by everyone unless it has audience
+ * rows, then only by them (and editors). `search` is kept by Postgres for full-text search.
+ */
+export const knowledgeArticles = pgTable(
+  'knowledge_articles',
+  {
+    id: uuid().primaryKey(),
+    categoryId: uuid().references(() => knowledgeCategories.id, { onDelete: 'set null' }),
+    title: text().notNull(),
+    body: text().notNull(),
+    pinned: boolean().notNull().default(false),
+    publishedAt: timestamp({ withTimezone: true }),
+    authorId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    search: tsvector().generatedAlwaysAs(
+      (): SQL =>
+        sql`setweight(to_tsvector('english', ${knowledgeArticles.title}), 'A') || setweight(to_tsvector('english', ${knowledgeArticles.body}), 'B')`,
+    ),
+  },
+  (t) => [
+    index('knowledge_articles_category_idx').on(t.categoryId),
+    index('knowledge_articles_search_idx').using('gin', t.search),
+  ],
+);
+
+/** Who can read an article: shops, groups, businesses or people. None means everyone. */
+export const knowledgeAudiences = pgTable(
+  'knowledge_audiences',
+  {
+    id: uuid().primaryKey(),
+    articleId: uuid()
+      .notNull()
+      .references(() => knowledgeArticles.id, { onDelete: 'cascade' }),
+    kind: audienceKind().notNull(),
+    targetId: uuid().notNull(),
+  },
+  (t) => [index('knowledge_audiences_article_idx').on(t.articleId)],
+);
+
 // ─── Notifications ───────────────────────────────────────────────────────────
 
 export const devices = pgTable(
