@@ -1313,8 +1313,8 @@ main.content {
 }
 .composer {
   display: flex;
-  gap: 0.6rem;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 0.5rem;
   padding: 0.25rem 1.25rem 1rem;
 }
 .composer-box {
@@ -1322,7 +1322,7 @@ main.content {
   display: flex;
   align-items: flex-end;
   gap: 0.5rem;
-  padding: 0.3rem 0.3rem 0.3rem 1rem;
+  padding: 0.3rem 0.3rem 0.3rem 0.3rem;
   border: 1px solid var(--border-strong);
   border-radius: 1.4rem;
   background: var(--surface);
@@ -1361,6 +1361,158 @@ main.content {
 .send-btn svg {
   width: 1.15rem;
   height: 1.15rem;
+}
+/* Files in messages */
+.attach-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.attach-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.attach-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.attach-btn svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.thread.dragging .thread-scroll {
+  outline: 2px dashed var(--leaf);
+  outline-offset: -0.75rem;
+  border-radius: 1rem;
+}
+.pending-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.pending-file {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 17rem;
+  padding: 0.35rem 0.35rem 0.35rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.pending-file.failed {
+  border-color: var(--danger);
+}
+.pending-file > img,
+.pending-file > svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  border-radius: 0.5rem;
+  object-fit: cover;
+}
+.pending-file > svg {
+  padding: 0.55rem;
+  background: var(--bg);
+  color: var(--muted);
+}
+.pending-file .name,
+.file-card .name {
+  display: block;
+  font-weight: 650;
+  font-size: 0.88rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pending-file .meta,
+.file-card .meta {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.pending-file.failed .meta {
+  color: var(--danger);
+}
+.pending-file .meta svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: none;
+}
+.pending-file .grow,
+.file-card .grow {
+  min-width: 0;
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+.msg-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.bubble p + .msg-files {
+  margin-top: 0.4rem;
+}
+.msg-media {
+  display: grid;
+  gap: 0.3rem;
+}
+.msg-media.grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.msg-media img,
+.msg-media video {
+  display: block;
+  width: 100%;
+  max-width: 20rem;
+  height: auto;
+  max-height: 22rem;
+  object-fit: cover;
+  border-radius: 0.75rem;
+  background: var(--bg);
+}
+.msg-media.grid img {
+  aspect-ratio: 1;
+  height: 100%;
+}
+.file-card {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 13rem;
+  max-width: 20rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.55);
+  border: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+}
+.file-card:hover {
+  background: rgb(255 255 255 / 0.8);
+}
+.file-card > svg {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: none;
+  color: var(--leaf);
+}
+.file-card > svg:last-of-type {
+  color: var(--muted);
 }
 .composer-note {
   padding: 1rem 1.25rem;

@@ -58,6 +58,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-secure-store',
     [
+      'expo-image-picker',
+      {
+        photosPermission: 'Lemon Fizz Hub lets you choose photos and videos to share in your chats.',
+        cameraPermission: 'Lemon Fizz Hub uses the camera when you take a photo to share in a chat.',
+        microphonePermission: false,
+      },
+    ],
+    [
       'expo-calendar',
       {
         calendarPermission:

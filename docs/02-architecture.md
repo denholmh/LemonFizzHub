@@ -16,6 +16,7 @@ flowchart LR
     RE[roster-engine<br/>Python + OR-Tools]
     PG[(Postgres 16)]
     R[(Redis 7)]
+    F[(files volume)]
   end
   EXPO[Expo Push Service] --> APNS[APNs] & FCM[FCM]
   SMTP[SMTP provider]
@@ -25,7 +26,7 @@ flowchart LR
   M -- HTTPS + WebSocket --> P
   P --> WEB & API
   W -- WebSocket --> P
-  API --> PG & R
+  API --> PG & R & F
   WK --> PG & R
   API -- jobs --> R
   WK -- realtime events via Redis --> API
@@ -73,6 +74,7 @@ in the API, web and mobile builds. See [ADR 0001](adr/0001-typescript-monorepo.m
 | Background work        | BullMQ worker                   | Push and email delivery, push receipts, scheduled jobs (reminders, cover deadlines)                                      |
 | Realtime               | Socket.IO 4 over WebSocket only | Path `/realtime`; authenticated with the access token                                                                    |
 | Email                  | SMTP (any provider)             | Sign-in links and codes, invites, later digests                                                                          |
+| Shared files           | A Docker volume                 | Photos and documents in chats, behind a small storage interface so an S3-compatible bucket can replace it later          |
 | Push                   | Expo Push Service               | One API for APNs and FCM; see below                                                                                      |
 
 ### Authentication
@@ -129,6 +131,8 @@ and reminders as `notifications` rows with a push and an in-app inbox entry.
 One server comfortably handles LFC's size (tens to low hundreds of users). The design scales out
 without changes: API containers are stateless (Redis adapter for Socket.IO, WebSocket-only transport so
 no sticky sessions), the worker scales by concurrency, and Postgres can move to a managed service.
+Shared files are the exception: a second API server would need them in S3-compatible storage rather
+than on the volume.
 
 ## Web app
 

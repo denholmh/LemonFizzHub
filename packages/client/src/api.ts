@@ -11,6 +11,7 @@ import type {
   ArticleDto,
   ArticleRequest,
   AssignRequest,
+  AttachmentDto,
   AuthResponse,
   AvailabilityDto,
   AvailabilityRequest,
@@ -119,25 +120,41 @@ export function createApiClient(options: ApiClientOptions) {
 
   async function raw<T>(method: Method, path: string, body?: unknown, token?: string | null): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    // Form data (file uploads) sets its own content type, with the boundary.
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (body !== undefined && !isForm) headers['content-type'] = 'application/json';
     if (token) headers.authorization = `Bearer ${token}`;
 
     const res = await doFetch(`${baseUrl}${path}`, {
       method,
       headers,
       credentials,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
 
     if (res.status === 204) return undefined as T;
     const text = await res.text();
-    const json = text ? JSON.parse(text) : undefined;
+    let json: unknown;
+    try {
+      json = text ? JSON.parse(text) : undefined;
+    } catch {
+      // Not from the API: a proxy's error page, say. Only failures end up here in practice.
+      json = undefined;
+    }
     if (!res.ok) {
       throw new ApiError(
         res.status,
-        (json as ApiErrorBody) ?? { error: 'http_error', message: res.statusText },
+        (json as ApiErrorBody | undefined) ?? {
+          error: 'http_error',
+          message:
+            res.status === 413
+              ? 'That file is too big to send.'
+              : res.statusText || 'Something went wrong. Please try again.',
+        },
       );
     }
+    if (json === undefined && text)
+      throw new ApiError(res.status, { error: 'bad_response', message: 'Unexpected reply from the server.' });
     return json as T;
   }
 
@@ -242,8 +259,8 @@ export function createApiClient(options: ApiClientOptions) {
       search: (q: string) => request<MessageDto[]>('GET', `/messages/search${qs({ q })}`),
       messages: (id: string, params: { before?: string; after?: string; limit?: number } = {}) =>
         request<MessagePage>('GET', `/conversations/${id}/messages${qs(params)}`),
-      send: (id: string, body: string, clientId: string) =>
-        request<MessageDto>('POST', `/conversations/${id}/messages`, { body, clientId }),
+      send: (id: string, body: string, clientId: string, attachmentIds: string[] = []) =>
+        request<MessageDto>('POST', `/conversations/${id}/messages`, { body, clientId, attachmentIds }),
       markRead: (id: string, messageId: string) =>
         request<void>('POST', `/conversations/${id}/read`, { messageId }),
       mute: (id: string, mutedUntil: string | null) =>
@@ -452,6 +469,18 @@ export function createApiClient(options: ApiClientOptions) {
         request<OpeningHoursDto>('PUT', `/shops/${shopId}/opening-hours/overrides`, override),
       removeOverride: (shopId: string, date: string) =>
         request<OpeningHoursDto>('DELETE', `/shops/${shopId}/opening-hours/overrides/${date}`),
+    },
+
+    files: {
+      /**
+       * Uploads one file for a message. Build the form with the file last, after any `width` and
+       * `height` fields. On the phone the file part is `{ uri, name, type }`.
+       */
+      upload: (form: FormData) => request<AttachmentDto>('POST', '/files', form),
+      /** Takes back an upload that hasn't been sent. */
+      remove: (id: string) => request<void>('DELETE', `/files/${id}`),
+      /** The full address of a file link from the API. */
+      url: (path: string) => `${baseUrl}${path}`,
     },
 
     devices: {

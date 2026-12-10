@@ -39,6 +39,8 @@ ENV NODE_ENV=production PORT=4000
 WORKDIR /app
 # Files stay root-owned (read-only to the app); the process runs as the unprivileged node user.
 COPY --from=build /out ./
+# Shared files live here (a volume in production). A new volume copies this folder's owner.
+RUN mkdir -p /data/files && chown node:node /data/files
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \

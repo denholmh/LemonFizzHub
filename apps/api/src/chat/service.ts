@@ -1,4 +1,5 @@
 import type {
+  AttachmentDto,
   ConversationDto,
   ConversationKind,
   ConversationMemberDto,
@@ -9,7 +10,8 @@ import type {
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Actor } from '../access/actor';
 import type { AppContext, RealtimeApi } from '../context';
-import { conversationMembers, conversations, messages, users } from '../db/schema';
+import { attachments, conversationMembers, conversations, messages, users } from '../db/schema';
+import { attachmentsFor } from '../files/routes';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { newId } from '../lib/ids';
 
@@ -26,12 +28,13 @@ type MessageRow = {
 
 const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
 
-export function toMessageDto(row: MessageRow): MessageDto {
+export function toMessageDto(row: MessageRow, files: AttachmentDto[] = []): MessageDto {
   return {
     id: row.id,
     conversationId: row.conversationId,
     sender: { id: row.senderId, name: row.senderName },
     body: row.body,
+    attachments: files,
     clientId: row.clientId,
     createdAt: new Date(row.createdAt).toISOString(),
     editedAt: iso(row.editedAt),
@@ -57,6 +60,16 @@ export class ChatService {
 
   private get db() {
     return this.ctx.db;
+  }
+
+  /** Message DTOs with their attachments. */
+  private async withFiles(rows: MessageRow[]): Promise<MessageDto[]> {
+    const files = await attachmentsFor(
+      this.db,
+      this.ctx.fileLinks,
+      rows.map((r) => r.id),
+    );
+    return rows.map((r) => toMessageDto(r, files.get(r.id)));
   }
 
   /** All conversations the actor belongs to, newest activity first, with unread counts. */
@@ -107,6 +120,11 @@ export class ChatService {
        order by coalesce(c.last_message_at, c.created_at) desc
     `);
 
+    const lastFiles = await attachmentsFor(
+      this.db,
+      this.ctx.fileLinks,
+      rows.flatMap((r) => (r.lm_id ? [r.lm_id] : [])),
+    );
     return rows.map((r) => {
       const title =
         r.kind === 'location'
@@ -129,16 +147,19 @@ export class ChatService {
         mutedUntil: iso(r.muted_until),
         lastMessage:
           r.lm_id && r.lm_sender_id && r.lm_created_at
-            ? toMessageDto({
-                id: r.lm_id,
-                conversationId: r.id,
-                senderId: r.lm_sender_id,
-                senderName: r.lm_sender_name ?? '',
-                body: r.lm_body ?? '',
-                clientId: r.lm_client_id,
-                createdAt: r.lm_created_at,
-                editedAt: r.lm_edited_at,
-              })
+            ? toMessageDto(
+                {
+                  id: r.lm_id,
+                  conversationId: r.id,
+                  senderId: r.lm_sender_id,
+                  senderName: r.lm_sender_name ?? '',
+                  body: r.lm_body ?? '',
+                  clientId: r.lm_client_id,
+                  createdAt: r.lm_created_at,
+                  editedAt: r.lm_edited_at,
+                },
+                lastFiles.get(r.lm_id),
+              )
             : null,
       };
     });
@@ -195,7 +216,7 @@ export class ChatService {
         .where(and(base, gt(messages.id, page.after)))
         .orderBy(asc(messages.id))
         .limit(page.limit);
-      return { messages: rows.map(toMessageDto), nextBefore: null };
+      return { messages: await this.withFiles(rows), nextBefore: null };
     }
 
     const rows = await this.db
@@ -207,35 +228,60 @@ export class ChatService {
       .limit(page.limit + 1);
     const hasMore = rows.length > page.limit;
     const slice = rows.slice(0, page.limit).reverse();
-    return { messages: slice.map(toMessageDto), nextBefore: hasMore ? (slice[0]?.id ?? null) : null };
+    return {
+      messages: await this.withFiles(slice),
+      nextBefore: hasMore ? (slice[0]?.id ?? null) : null,
+    };
   }
 
   /**
-   * Sends a message. Idempotent on (sender, clientId): retrying returns the original.
-   * Persist first, then fan out over realtime, then queue push notifications.
+   * Sends a message, with any files the sender uploaded for it. Idempotent on (sender, clientId):
+   * retrying returns the original. Persist first, then fan out over realtime, then queue push
+   * notifications.
    */
   async send(
     actor: Actor,
     conversationId: string,
-    input: { body: string; clientId: string },
+    input: { body: string; clientId: string; attachmentIds?: string[] },
   ): Promise<MessageDto> {
     const conversation = await this.get(actor, conversationId);
     if (!conversation.canPost) throw forbidden('Only admins can post in this chat');
 
     const now = new Date();
     const id = newId();
-    const inserted = await this.db
-      .insert(messages)
-      .values({
-        id,
-        conversationId,
-        senderId: actor.id,
-        body: input.body,
-        clientId: input.clientId,
-        createdAt: now,
-      })
-      .onConflictDoNothing({ target: [messages.senderId, messages.clientId] })
-      .returning({ id: messages.id });
+    const fileIds = [...new Set(input.attachmentIds ?? [])];
+    const inserted = await this.db.transaction(async (tx) => {
+      const rows = await tx
+        .insert(messages)
+        .values({
+          id,
+          conversationId,
+          senderId: actor.id,
+          body: input.body,
+          clientId: input.clientId,
+          createdAt: now,
+        })
+        .onConflictDoNothing({ target: [messages.senderId, messages.clientId] })
+        .returning({ id: messages.id });
+      if (rows.length === 0) return rows;
+      for (const [position, fileId] of fileIds.entries()) {
+        const attached = await tx
+          .update(attachments)
+          .set({ messageId: id, position, attachedAt: now })
+          .where(
+            and(
+              eq(attachments.id, fileId),
+              eq(attachments.uploaderId, actor.id),
+              isNull(attachments.messageId),
+            ),
+          )
+          .returning({ id: attachments.id });
+        if (attached.length === 0) {
+          throw badRequest('One of the files is no longer available. Remove it and try again.');
+        }
+      }
+      return rows;
+    });
 
     if (inserted.length === 0) {
       const [existing] = await this.db
@@ -245,7 +291,9 @@ export class ChatService {
         .where(and(eq(messages.senderId, actor.id), eq(messages.clientId, input.clientId)))
         .limit(1);
       if (!existing || existing.conversationId !== conversationId) throw badRequest('clientId already used');
-      return toMessageDto(existing);
+      const [dto] = await this.withFiles([existing]);
+      if (!dto) throw new Error('message vanished');
+      return dto;
     }
 
     await this.db
@@ -259,16 +307,20 @@ export class ChatService {
         and(eq(conversationMembers.conversationId, conversationId), eq(conversationMembers.userId, actor.id)),
       );
 
-    const dto = toMessageDto({
-      id,
-      conversationId,
-      senderId: actor.id,
-      senderName: actor.name,
-      body: input.body,
-      clientId: input.clientId,
-      createdAt: now,
-      editedAt: null,
-    });
+    const files = fileIds.length ? await attachmentsFor(this.db, this.ctx.fileLinks, [id]) : new Map();
+    const dto = toMessageDto(
+      {
+        id,
+        conversationId,
+        senderId: actor.id,
+        senderName: actor.name,
+        body: input.body,
+        clientId: input.clientId,
+        createdAt: now,
+        editedAt: null,
+      },
+      files.get(id),
+    );
 
     this.realtime.toUsers(await this.memberIds(conversationId), 'message.created', dto);
     const skipUserIds = await this.realtime.focusedUserIds(conversationId);
@@ -396,6 +448,6 @@ export class ChatService {
       )
       .orderBy(desc(messages.id))
       .limit(limit);
-    return rows.map(toMessageDto);
+    return this.withFiles(rows);
   }
 }

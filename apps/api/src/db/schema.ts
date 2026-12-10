@@ -3,8 +3,8 @@
  *
  * Foundation tables (identity, businesses, shops, admin permissions, chat, notifications) and
  * milestone 1 rostering (groups, blocks, hour commitments, rosters, opening hours, shifts,
- * assignments, availability). Agreements, announcements, knowledge, forms and tasks are
- * specified in docs/03-domain-model.md and land in later migrations.
+ * assignments, availability), then the later milestones' tables in the order they arrived.
+ * Agreements, forms and tasks are specified in docs/03-domain-model.md and land in later migrations.
  *
  * Two constraints Drizzle can't express live in hand-written migrations: the exclusion
  * constraint that stops anyone being booked onto overlapping shifts in any roster, and the one
@@ -746,6 +746,40 @@ export const messages = pgTable(
     index('messages_conversation_id_idx').on(t.conversationId, t.id),
     unique('messages_sender_client_id_key').on(t.senderId, t.clientId),
     index('messages_search_idx').using('gin', t.search),
+  ],
+);
+
+// ─── Attachments ─────────────────────────────────────────────────────────────
+
+/**
+ * A shared file. Uploaded first (no message yet), then attached when the message is sent;
+ * uploads never attached are removed by the worker after a day. The file itself lives under
+ * FILES_DIR at storage_key, which the API makes up: nothing from the upload goes into the path.
+ */
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: uuid().primaryKey(),
+    uploaderId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    messageId: uuid().references(() => messages.id, { onDelete: 'cascade' }),
+    /** Order within the message. */
+    position: integer().notNull().default(0),
+    storageKey: text().notNull().unique(),
+    fileName: text().notNull(),
+    /** From the file's first bytes, not the name or what the browser said. */
+    contentType: text().notNull(),
+    sizeBytes: integer().notNull(),
+    width: integer(),
+    height: integer(),
+    createdAt: createdAt(),
+    attachedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index('attachments_message_idx').on(t.messageId, t.position),
+    index('attachments_pending_idx').on(t.uploaderId, t.createdAt).where(sql`${t.messageId} is null`),
+    check('attachments_size_check', sql`${t.sizeBytes} >= 0`),
   ],
 );
 

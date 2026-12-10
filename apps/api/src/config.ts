@@ -44,6 +44,11 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MODEL: z.string().default('claude-opus-5-5'),
 
+  /** Where shared files are kept: a Docker volume in production. */
+  FILES_DIR: z.string().default('./data/files'),
+  /** Largest file someone can share, in megabytes. */
+  UPLOAD_MAX_MB: z.coerce.number().int().min(1).max(200).default(25),
+
   /** The roster engine (services/roster-engine) on the private network. */
   ENGINE_URL: z.url().default('http://localhost:8000'),
 

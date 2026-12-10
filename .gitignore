@@ -36,3 +36,6 @@ dump.rdb
 __pycache__/
 *.pyc
 .venv/
+
+# Shared files in development (FILES_DIR)
+apps/api/data/

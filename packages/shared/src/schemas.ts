@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEVICE_PLATFORMS, LOGIN_CODE_LENGTH, MESSAGE_MAX_LENGTH } from './domain';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from './files';
 import { PERMISSION_KEYS, type Permission } from './permissions';
 
 /** Request schemas. The API validates with these; clients can reuse them for form validation. */
@@ -32,11 +33,21 @@ export const refreshRequestSchema = z.object({
 });
 export type RefreshRequest = z.infer<typeof refreshRequestSchema>;
 
-export const sendMessageSchema = z.object({
-  body: z.string().trim().min(1, 'Message is empty').max(MESSAGE_MAX_LENGTH),
-  /** Client-generated id so retries never create duplicates. */
-  clientId: z.string().min(1).max(64),
-});
+export const sendMessageSchema = z
+  .object({
+    body: z.string().trim().max(MESSAGE_MAX_LENGTH).default(''),
+    /** Uploaded with POST /files first; the sender's own, not yet sent. */
+    attachmentIds: z
+      .array(z.uuid())
+      .max(MAX_ATTACHMENTS_PER_MESSAGE, `Up to ${MAX_ATTACHMENTS_PER_MESSAGE} files in one message`)
+      .default([]),
+    /** Client-generated id so retries never create duplicates. */
+    clientId: z.string().min(1).max(64),
+  })
+  .refine((m) => m.body.length > 0 || m.attachmentIds.length > 0, {
+    message: 'Message is empty',
+    path: ['body'],
+  });
 export type SendMessageRequest = z.infer<typeof sendMessageSchema>;
 
 export const listMessagesQuerySchema = z.object({

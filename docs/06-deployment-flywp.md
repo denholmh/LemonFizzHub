@@ -10,6 +10,7 @@ worker   internal              push, email, scheduled jobs
 migrate  one-shot              database migrations, then exits
 postgres internal              data (named volume)
 redis    internal              queues and realtime fan-out (named volume)
+files    volume                photos and documents shared in chats (api and worker)
 ```
 
 Only `web` and `api` join FlyWP's proxy network. Postgres and Redis are never exposed.
@@ -79,6 +80,40 @@ works on one at a time (`ENGINE_CONCURRENT_SOLVES`).
 8. **Check.** `https://api.hub.<domain>/readyz` returns `{"ok":true}`; `https://hub.<domain>` loads;
    Claire can sign in with the emailed code.
 
+9. **Uploads.** Let photos through the proxy (next section), then share a photo from a phone.
+
+## Uploads
+
+FlyWP's nginx-proxy keeps nginx's default limit of 1 MB per request unless told otherwise, and a phone
+photo is usually 2–4 MB. Raise the limit for the API's hostname only, to a little over `UPLOAD_MAX_MB`
+(25 MB by default):
+
+1. Find the folder the proxy reads per-site settings from (mounted at `/etc/nginx/vhost.d`):
+
+   ```bash
+   docker ps --format '{{.Names}}  {{.Image}}' | grep -i proxy
+   ```
+
+   ```bash
+   docker inspect <proxy-container> --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
+   ```
+
+2. In that folder, create a file named exactly the API hostname (for example `api.hub.example.com`,
+   with no extension) containing one line:
+
+   ```nginx
+   client_max_body_size 30m;
+   ```
+
+3. Recreate the API container so the proxy rebuilds its settings:
+
+   ```bash
+   docker compose up -d --force-recreate api
+   ```
+
+If the proxy has no `vhost.d` folder, ask FlyWP support how to raise `client_max_body_size` for one site.
+Until it is raised, people see _That file is too big to send_ for anything over 1 MB.
+
 ### Or: FlyWP's Docker Compose app
 
 FlyWP can create the stack from GitHub instead of steps 3–7; the stack is the same.
@@ -125,8 +160,9 @@ version can still run against (add columns before using them; drop them a releas
 
 ## Backups
 
-`backup.sh` writes a compressed `pg_dump` to `backups/`, readable only by the owner, and deletes dumps
-older than `KEEP_DAYS` (14 by default). Schedule it nightly with `crontab -e`:
+`backup.sh` writes a compressed `pg_dump` and an archive of the shared files to `backups/`, readable only
+by the owner, and deletes backups older than `KEEP_DAYS` (14 by default). Schedule it nightly with
+`crontab -e`:
 
 ```
 15 2 * * * /home/<user>/lemonfizz-hub/backup.sh >> /home/<user>/lemonfizz-hub/backups/backup.log 2>&1
@@ -141,6 +177,13 @@ server-only backup does not survive losing the server.
 ```bash
 docker compose exec -T postgres pg_restore -U lemonfizz -d lemonfizz --clean --if-exists < backups/<file>.dump
 ```
+
+```bash
+docker compose exec -T api tar -C /data/files -xzf - < backups/<files>.tar.gz
+```
+
+Shared files take the most room over time. See how much with
+`docker compose exec api du -sh /data/files`.
 
 Redis holds only queues and transient state; it does not need backing up.
 
@@ -169,6 +212,7 @@ before go-live.
 | Messages only appear after refresh       | WebSocket blocked by something in front of FlyWP (a CDN or firewall); `wss://api…/realtime` must pass through                   |
 | No sign-in emails                        | `SMTP_URL` wrong or the provider rejected the sender; see `docker compose logs api`                                             |
 | No push notifications                    | `PUSH_PROVIDER=expo`, the app's EAS project ID, and the FCM key on Expo for Android; see [mobile release](07-mobile-release.md) |
+| _That file is too big to send_           | The proxy's 1 MB request limit; see [Uploads](#uploads)                                                                         |
 
 ## Testing the stack locally
 

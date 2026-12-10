@@ -1,5 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AuthResponse, ClientToServerEvents, ServerToClientEvents } from '@lemonfizz/shared';
 import { REALTIME_PATH } from '@lemonfizz/shared';
@@ -79,6 +82,7 @@ export async function startTestEnv(options: { engineUrl?: string } = {}): Promis
     WEB_ORIGIN: 'http://localhost:5173',
     // Nothing listens here unless a test starts the engine, so no test reaches a dev engine by accident.
     ENGINE_URL: options.engineUrl ?? 'http://127.0.0.1:9',
+    FILES_DIR: mkdtempSync(path.join(tmpdir(), 'lemonfizz-files-')),
   });
   const log = createLogger(config, 'test');
   const mailer = new MemoryMailer();
@@ -114,6 +118,7 @@ export async function startTestEnv(options: { engineUrl?: string } = {}): Promis
       workerRedis.disconnect();
       await app.close();
       await closeContext(ctx);
+      rmSync(config.FILES_DIR, { recursive: true, force: true });
     },
   };
 }

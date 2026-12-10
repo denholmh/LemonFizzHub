@@ -122,7 +122,12 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   limit who can read one to shops, groups, businesses or people. Editing is on the web, for admins with
   _Edit the Knowledge Hub_.
 
-Next in M3: chat attachments (and with them images, video and PDFs in articles), forms and tasks.
+- **Chat attachments:** photos, videos, PDFs and documents in any chat, from the web (pick, paste or
+  drop) and the phone (photo library, camera or files). Pictures show in the conversation and open full
+  screen; documents download. Up to ten in a message, 25 MB each by default. Chat lists and push
+  notifications say _📎 Photo_ when there are no words.
+
+Next in M3: forms and tasks, then pictures and PDFs in announcements and articles (the same attachments).
 
 ### Effect of Claire's clarifications
 

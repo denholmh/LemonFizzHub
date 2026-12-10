@@ -1,4 +1,4 @@
-import { dayLabel, timeRangeLabel } from '@lemonfizz/shared';
+import { dayLabel, messagePreview, timeRangeLabel } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Bell, CalendarDays, MessagesSquare, ShieldCheck, Store, UserPlus, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -124,7 +124,7 @@ export function HomePage() {
                         <span className="row spread">
                           <span className="small muted truncate">
                             {KIND_LABEL[c.kind]} · {c.lastMessage?.sender.name.split(' ')[0]}:{' '}
-                            {c.lastMessage?.body}
+                            {c.lastMessage ? messagePreview(c.lastMessage) : null}
                           </span>
                           <Badge count={c.unreadCount} />
                         </span>

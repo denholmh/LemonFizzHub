@@ -1,10 +1,20 @@
 import { newClientId } from '@lemonfizz/client';
-import { colors, MESSAGE_MAX_LENGTH, type MessageDto, type MessagePage, radii } from '@lemonfizz/shared';
+import {
+  type AttachmentDto,
+  colors,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MESSAGE_MAX_LENGTH,
+  type MessageDto,
+  type MessagePage,
+  messagePreview,
+  radii,
+} from '@lemonfizz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -15,6 +25,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AttachSheet, MessageFiles, PendingTray, usePendingFiles } from '../../../components/attachments';
 import { EmptyState, Loading, TOUCH } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { timeOfDay } from '../../../lib/format';
@@ -41,6 +52,8 @@ function Thread({ conversationId }: { conversationId: string }) {
   const conversation = useConversations().data?.find((c) => c.id === conversationId);
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const tray = usePendingFiles();
   const lastTypingSent = useRef(0);
   const key = useMemo(() => ['messages', conversationId], [conversationId]);
 
@@ -88,8 +101,13 @@ function Thread({ conversationId }: { conversationId: string }) {
   }, [lastId, conversationId, conversation?.lastReadMessageId, queryClient]);
 
   const send = useMutation({
-    mutationFn: (m: { body: string; clientId: string }) =>
-      api.conversations.send(conversationId, m.body, m.clientId),
+    mutationFn: (m: { body: string; clientId: string; attachments: AttachmentDto[] }) =>
+      api.conversations.send(
+        conversationId,
+        m.body,
+        m.clientId,
+        m.attachments.map((a) => a.id),
+      ),
     onMutate: async (m) => {
       await queryClient.cancelQueries({ queryKey: key });
       const optimistic: MessageDto = {
@@ -97,6 +115,7 @@ function Thread({ conversationId }: { conversationId: string }) {
         conversationId,
         sender: { id: me.id, name: me.name },
         body: m.body,
+        attachments: m.attachments,
         clientId: m.clientId,
         createdAt: new Date().toISOString(),
         editedAt: null,
@@ -112,11 +131,13 @@ function Thread({ conversationId }: { conversationId: string }) {
         return { ...p, messages: withoutDupes.map((m) => (m.clientId === saved.clientId ? saved : m)) };
       });
     },
-    onError: (_err, m) => {
+    onError: (err, m) => {
       queryClient.setQueryData<MessagePage>(key, (p) =>
         p ? { ...p, messages: p.messages.filter((x) => x.clientId !== m.clientId) } : p,
       );
       setDraft(m.body);
+      tray.restore(m.attachments);
+      Alert.alert("Couldn't send", err instanceof Error ? err.message : 'Try again.');
     },
   });
 
@@ -135,11 +156,13 @@ function Thread({ conversationId }: { conversationId: string }) {
     }
   }
 
+  const canSend = (draft.trim() !== '' || tray.ready > 0) && !tray.uploading && !tray.failed;
+
   function submit() {
+    if (!canSend) return;
     const body = draft.trim();
-    if (!body) return;
     setDraft('');
-    send.mutate({ body, clientId: newClientId() });
+    send.mutate({ body, clientId: newClientId(), attachments: tray.take() });
   }
 
   function onChangeText(text: string) {
@@ -189,20 +212,47 @@ function Thread({ conversationId }: { conversationId: string }) {
               const older = newestFirst[index + 1];
               const firstOfRun = !older || older.sender.id !== item.sender.id;
               const pending = item.id.startsWith('pending-');
+              const label = `${mine ? 'You' : item.sender.name}, ${timeOfDay(item.createdAt)}${
+                pending ? ', sending' : ''
+              }: ${messagePreview(item)}`;
+              // A message with files can't be one grouped element, or its photos couldn't be opened
+              // with VoiceOver or TalkBack: the words carry the summary and each file is its own button.
+              const grouped = item.attachments.length === 0;
+              const hidden = grouped
+                ? {}
+                : ({ accessibilityElementsHidden: true, importantForAccessibility: 'no' } as const);
               return (
                 <View
-                  accessible
-                  accessibilityLabel={`${mine ? 'You' : item.sender.name}, ${timeOfDay(item.createdAt)}${
-                    pending ? ', sending' : ''
-                  }: ${item.body}`}
+                  accessible={grouped}
+                  accessibilityLabel={grouped ? label : undefined}
                   style={[s.bubbleWrap, mine ? s.mineWrap : s.theirsWrap]}
                 >
                   {showSender && !mine && firstOfRun ? (
-                    <Text style={s.sender}>{item.sender.name}</Text>
+                    <Text style={s.sender} {...hidden}>
+                      {item.sender.name}
+                    </Text>
                   ) : null}
                   <View style={[s.bubble, mine ? s.mine : s.theirs, pending && { opacity: 0.6 }]}>
-                    <Text style={s.body}>{item.body}</Text>
-                    <Text style={s.time}>{pending ? 'Sending…' : timeOfDay(item.createdAt)}</Text>
+                    {item.body ? (
+                      <Text
+                        accessible={!grouped}
+                        accessibilityLabel={grouped ? undefined : label}
+                        style={s.body}
+                      >
+                        {item.body}
+                      </Text>
+                    ) : null}
+                    <MessageFiles attachments={item.attachments} />
+                    {grouped || item.body ? (
+                      <Text style={s.time} {...hidden}>
+                        {pending ? 'Sending…' : timeOfDay(item.createdAt)}
+                      </Text>
+                    ) : (
+                      // Files with no words: the time line says who sent what.
+                      <Text accessible accessibilityLabel={label} style={s.time}>
+                        {pending ? 'Sending…' : timeOfDay(item.createdAt)}
+                      </Text>
+                    )}
                   </View>
                 </View>
               );
@@ -219,8 +269,19 @@ function Thread({ conversationId }: { conversationId: string }) {
           {typing ? `${typing} is typing…` : ' '}
         </Text>
 
+        {conversation.canPost ? <PendingTray files={tray.files} onRemove={tray.remove} /> : null}
         {conversation.canPost ? (
           <View style={s.composer}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add photos or files"
+              accessibilityState={{ disabled: tray.room <= 0 }}
+              disabled={tray.room <= 0}
+              onPress={() => setAttaching(true)}
+              style={({ pressed }) => [s.attach, (tray.room <= 0 || pressed) && { opacity: 0.5 }]}
+            >
+              <Text style={{ fontSize: 26, lineHeight: 28, color: colors.ink }}>+</Text>
+            </Pressable>
             <TextInput
               accessibilityLabel={`Message ${conversation.title}`}
               placeholder="Message"
@@ -234,10 +295,10 @@ function Thread({ conversationId }: { conversationId: string }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Send"
-              accessibilityState={{ disabled: !draft.trim() }}
-              disabled={!draft.trim()}
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend}
               onPress={submit}
-              style={({ pressed }) => [s.send, (!draft.trim() || pressed) && { opacity: 0.5 }]}
+              style={({ pressed }) => [s.send, (!canSend || pressed) && { opacity: 0.5 }]}
             >
               <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }}>Send</Text>
             </Pressable>
@@ -245,6 +306,16 @@ function Thread({ conversationId }: { conversationId: string }) {
         ) : (
           <Text style={[s.typing, { padding: 16, textAlign: 'center' }]}>Only admins can post here.</Text>
         )}
+        <AttachSheet
+          visible={attaching}
+          room={tray.room}
+          onClose={() => setAttaching(false)}
+          onPicked={(files) => {
+            if (tray.add(files) > 0) {
+              Alert.alert('That’s a lot of files', `Up to ${MAX_ATTACHMENTS_PER_MESSAGE} in one message.`);
+            }
+          }}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -280,6 +351,14 @@ const s = StyleSheet.create({
     paddingBottom: 12,
     fontSize: 17,
     color: colors.ink,
+    backgroundColor: colors.white,
+  },
+  attach: {
+    width: TOUCH,
+    height: TOUCH,
+    borderRadius: TOUCH / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.white,
   },
   send: {

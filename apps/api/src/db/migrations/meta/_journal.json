@@ -71,6 +71,13 @@
       "when": 1796938643502,
       "tag": "0009_knowledge_hub",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796939183690,
+      "tag": "0010_chat_attachments",
+      "breakpoints": true
     }
   ]
 }

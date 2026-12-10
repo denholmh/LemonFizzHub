@@ -8,6 +8,7 @@
 #   engine   (internal)            roster engine: drafts rosters (Python + OR-Tools)
 #   migrate  (one-shot)            applies database migrations before api/worker start
 #   postgres, redis                internal only, never joined to the proxy network
+#   files volume                   photos and documents shared in chats (api and worker)
 #
 # Settings live in .env next to this file (see .env.example). Deploy with ./deploy.sh.
 name: lemonfizz-hub
@@ -37,6 +38,8 @@ x-api-env: &api-env
   ENGINE_URL: http://engine:8000
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
+  FILES_DIR: /data/files
+  UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-25}
 
 x-api-image: &api-image ${API_IMAGE:-ghcr.io/denholmh/lemonfizzhub/api}:${IMAGE_TAG:-latest}
 
@@ -61,6 +64,8 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+    # Shared files (photos and documents in chats). Back them up with the database: backup.sh.
+    volumes: [files:/data/files]
     networks: [default, proxy]
     init: true
     restart: unless-stopped
@@ -70,6 +75,8 @@ services:
     image: *api-image
     command: ["node", "--enable-source-maps", "dist/worker.js"]
     environment: *api-env
+    # Removes uploads nobody sent.
+    volumes: [files:/data/files]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -141,3 +148,4 @@ networks:
 volumes:
   postgres:
   redis:
+  files:

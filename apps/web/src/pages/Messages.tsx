@@ -1,10 +1,40 @@
 import { newClientId } from '@lemonfizz/client';
-import type { ConversationDto, MessageDto, MessagePage, PersonSummaryDto } from '@lemonfizz/shared';
-import { MESSAGE_MAX_LENGTH } from '@lemonfizz/shared';
+import type {
+  AttachmentDto,
+  ConversationDto,
+  MessageDto,
+  MessagePage,
+  PersonSummaryDto,
+} from '@lemonfizz/shared';
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MESSAGE_MAX_LENGTH,
+  messagePreview,
+  UPLOAD_ACCEPT,
+} from '@lemonfizz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BellOff, Info, MessagesSquare, Plus, Search, SendHorizontal } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  BellOff,
+  Info,
+  MessagesSquare,
+  Paperclip,
+  Plus,
+  Search,
+  SendHorizontal,
+} from 'lucide-react';
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { MessageAttachments, PendingTray, usePendingFiles } from '../components/Attachments';
 import { Avatar, Badge, Button, Dialog, EmptyState, IconButton, Spinner, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { dayLabel, plural, shortTime, timeOfDay } from '../lib/format';
@@ -105,7 +135,7 @@ function ConversationPane({ activeId }: { activeId?: string }) {
       <ul className="conv-list">
         {list.map((c) => {
           const preview = c.lastMessage
-            ? `${c.kind === 'direct' ? '' : `${c.lastMessage.sender.name.split(' ')[0]}: `}${c.lastMessage.body}`
+            ? `${c.kind === 'direct' ? '' : `${c.lastMessage.sender.name.split(' ')[0]}: `}${messagePreview(c.lastMessage)}`
             : 'No messages yet';
           return (
             <li key={c.id}>
@@ -358,8 +388,12 @@ function Thread({
   const me = useMe();
   const socket = useRealtime();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const tray = usePendingFiles();
+  const fileInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastTypingSent = useRef(0);
   const key = useMemo(() => ['messages', conversation.id], [conversation.id]);
@@ -416,8 +450,13 @@ function Thread({
   }, [lastId]);
 
   const send = useMutation({
-    mutationFn: (m: { body: string; clientId: string }) =>
-      api.conversations.send(conversation.id, m.body, m.clientId),
+    mutationFn: (m: { body: string; clientId: string; attachments: AttachmentDto[] }) =>
+      api.conversations.send(
+        conversation.id,
+        m.body,
+        m.clientId,
+        m.attachments.map((a) => a.id),
+      ),
     onMutate: async (m) => {
       await queryClient.cancelQueries({ queryKey: key });
       const optimistic: MessageDto = {
@@ -425,6 +464,7 @@ function Thread({
         conversationId: conversation.id,
         sender: { id: me.id, name: me.name },
         body: m.body,
+        attachments: m.attachments,
         clientId: m.clientId,
         createdAt: new Date().toISOString(),
         editedAt: null,
@@ -440,11 +480,13 @@ function Thread({
         return { ...p, messages: withoutDupes.map((m) => (m.clientId === saved.clientId ? saved : m)) };
       });
     },
-    onError: (_err, m) => {
+    onError: (err, m) => {
       queryClient.setQueryData<MessagePage>(key, (p) =>
         p ? { ...p, messages: p.messages.filter((x) => x.clientId !== m.clientId) } : p,
       );
       setDraft(m.body);
+      tray.restore(m.attachments);
+      toast(err instanceof Error ? err.message : "Couldn't send. Try again.");
     },
   });
 
@@ -462,13 +504,44 @@ function Thread({
     });
   }
 
+  const canSend = (draft.trim() !== '' || tray.ready > 0) && !tray.uploading && !tray.failed;
+
   function submit(e?: FormEvent) {
     e?.preventDefault();
+    if (!canSend) return;
     const body = draft.trim();
-    if (!body) return;
     setDraft('');
-    send.mutate({ body, clientId: newClientId() });
+    send.mutate({ body, clientId: newClientId(), attachments: tray.take() });
   }
+
+  function addFiles(files: FileList | File[]) {
+    if (tray.add(files) > 0) toast(`Up to ${MAX_ATTACHMENTS_PER_MESSAGE} files in one message`);
+  }
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (e.clipboardData.files.length === 0) return;
+    e.preventDefault();
+    addFiles(e.clipboardData.files);
+  }
+
+  const dropHandlers = conversation.canPost
+    ? {
+        onDragOver: (e: DragEvent) => {
+          if (!e.dataTransfer.types.includes('Files')) return;
+          e.preventDefault();
+          setDragging(true);
+        },
+        onDragLeave: (e: DragEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        },
+        onDrop: (e: DragEvent) => {
+          if (e.dataTransfer.files.length === 0) return;
+          e.preventDefault();
+          setDragging(false);
+          addFiles(e.dataTransfer.files);
+        },
+      }
+    : {};
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -486,7 +559,11 @@ function Thread({
   const showSender = conversation.kind !== 'direct';
 
   return (
-    <section className="thread" aria-labelledby="thread-title">
+    <section
+      className={dragging ? 'thread dragging' : 'thread'}
+      aria-labelledby="thread-title"
+      {...dropHandlers}
+    >
       <header className="thread-header">
         <Link to="/messages" className="icon-btn menu-btn" aria-label="Back to conversations">
           <ArrowLeft />
@@ -550,7 +627,8 @@ function Thread({
                     {mine || !showSender || !first ? (
                       <span className="visually-hidden">{mine ? 'You' : m.sender.name}: </span>
                     ) : null}
-                    <p>{m.body}</p>
+                    {m.body ? <p>{m.body}</p> : null}
+                    <MessageAttachments attachments={m.attachments} />
                     <time dateTime={m.createdAt}>{pending ? 'Sending…' : timeOfDay(m.createdAt)}</time>
                   </div>
                 </div>
@@ -566,7 +644,29 @@ function Thread({
 
       {conversation.canPost ? (
         <form className="composer" onSubmit={submit}>
+          <PendingTray files={tray.files} onRemove={tray.remove} />
           <div className="composer-box">
+            <button
+              type="button"
+              className="attach-btn"
+              aria-label="Add photos or files"
+              title="Add photos or files"
+              disabled={tray.full}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Paperclip />
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              accept={UPLOAD_ACCEPT}
+              hidden
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
             <label htmlFor="composer" className="visually-hidden">
               Message {conversation.title}
             </label>
@@ -578,8 +678,9 @@ function Thread({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
+              onPaste={onPaste}
             />
-            <button type="submit" className="send-btn" aria-label="Send" disabled={!draft.trim()}>
+            <button type="submit" className="send-btn" aria-label="Send" disabled={!canSend}>
               <SendHorizontal />
             </button>
           </div>

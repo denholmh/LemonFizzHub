@@ -6,6 +6,7 @@ import type {
   NotificationType,
   UserStatus,
 } from './domain';
+import type { AttachmentDto } from './files';
 import type { EffectivePermissions, Permission } from './permissions';
 
 /** Response shapes returned by the API. Dates are ISO-8601 strings. */
@@ -94,7 +95,9 @@ export interface MessageDto {
   id: string;
   conversationId: string;
   sender: UserRef;
+  /** May be empty when the message carries attachments. */
   body: string;
+  attachments: AttachmentDto[];
   clientId: string | null;
   createdAt: string;
   editedAt: string | null;

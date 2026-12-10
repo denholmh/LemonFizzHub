@@ -11,6 +11,7 @@ import { authRoutes } from './auth/routes';
 import { chatRoutes } from './chat/routes';
 import { ChatService } from './chat/service';
 import type { AppContext } from './context';
+import { fileRoutes } from './files/routes';
 import { knowledgeRoutes } from './knowledge/routes';
 import { HttpError } from './lib/errors';
 import type { PushProvider } from './notifications/push';
@@ -82,6 +83,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
 
   authRoutes(app, ctx);
   peopleRoutes(app, ctx);
+  await fileRoutes(app, ctx);
   chatRoutes(app, chat);
   notificationRoutes(app, ctx, options.push);
   adminRoutes(app, ctx, realtime);

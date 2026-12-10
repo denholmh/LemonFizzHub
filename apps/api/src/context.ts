@@ -6,6 +6,8 @@ import { claudeAssistant, type RosterAssistant } from './ai/assistant';
 import { AccessTokens } from './auth/tokens';
 import type { Config } from './config';
 import { createDb, type Db } from './db/client';
+import { FileLinks } from './files/sign';
+import { diskStore, type FileStore } from './files/store';
 import { createMailer, type Mailer } from './mail/mailer';
 import { createNotifyQueue, type NotifyQueue } from './notifications/queue';
 import { httpEngine, type RosterEngine } from './rostering/engine';
@@ -35,6 +37,9 @@ export interface AppContext {
   engine: RosterEngine;
   /** The AI assistant, or null when no Claude API key is set. */
   assistant: RosterAssistant | null;
+  /** Shared files, and the signed links that serve them. */
+  files: FileStore;
+  fileLinks: FileLinks;
   log: FastifyBaseLogger;
 }
 
@@ -66,6 +71,8 @@ export function createContext(
         : config.ANTHROPIC_API_KEY
           ? claudeAssistant(config.ANTHROPIC_API_KEY, config.AI_MODEL, log)
           : null,
+    files: diskStore(config.FILES_DIR),
+    fileLinks: new FileLinks(config.JWT_SECRET),
     log,
   };
 }

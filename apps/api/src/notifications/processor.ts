@@ -1,10 +1,16 @@
-import type { NotificationDto, NotificationType } from '@lemonfizz/shared';
+import {
+  attachmentKind,
+  messagePreview,
+  type NotificationDto,
+  type NotificationType,
+} from '@lemonfizz/shared';
 import type { Job } from 'bullmq';
-import { and, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RealtimeEmitter } from '../context';
 import type { Db } from '../db/client';
 import {
+  attachments,
   businesses,
   conversationMembers,
   conversations,
@@ -123,7 +129,19 @@ async function onMessageCreated(ctx: WorkerContext, job: Extract<NotifyJob, { ki
       : row.kind === 'business'
         ? (row.businessName ?? 'Business chat')
         : (row.title ?? 'Group chat');
-  const body = truncate(isDirect ? row.message.body : `${row.senderName}: ${row.message.body}`, 180);
+  // A photo with no words still needs a line: "📎 Photo", "📎 roster.pdf".
+  const files = row.message.body
+    ? []
+    : await ctx.db
+        .select({ fileName: attachments.fileName, contentType: attachments.contentType })
+        .from(attachments)
+        .where(eq(attachments.messageId, row.message.id))
+        .orderBy(asc(attachments.position));
+  const text = messagePreview({
+    body: row.message.body,
+    attachments: files.map((f) => ({ fileName: f.fileName, kind: attachmentKind(f.contentType) })),
+  });
+  const body = truncate(isDirect ? text : `${row.senderName}: ${text}`, 180);
 
   await deliver(
     ctx,

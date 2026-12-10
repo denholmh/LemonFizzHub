@@ -1,4 +1,4 @@
-import { colors } from '@lemonfizz/shared';
+import { colors, messagePreview } from '@lemonfizz/shared';
 import { router } from 'expo-router';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Avatar, Badge, EmptyState, Loading, TOUCH } from '../../../components/ui';
@@ -25,7 +25,7 @@ export default function Messages() {
       ItemSeparatorComponent={() => <View style={s.separator} />}
       renderItem={({ item: c }) => {
         const preview = c.lastMessage
-          ? `${c.kind === 'direct' ? '' : `${c.lastMessage.sender.name.split(' ')[0]}: `}${c.lastMessage.body}`
+          ? `${c.kind === 'direct' ? '' : `${c.lastMessage.sender.name.split(' ')[0]}: `}${messagePreview(c.lastMessage)}`
           : 'No messages yet';
         const a11y = [
           c.title,

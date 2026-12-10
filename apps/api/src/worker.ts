@@ -3,6 +3,8 @@ import { Redis } from 'ioredis';
 import { sendDueAnnouncements } from './announcements/routes';
 import { loadConfig } from './config';
 import { createDb } from './db/client';
+import { removeStaleUploads } from './files/routes';
+import { diskStore } from './files/store';
 import { createLogger } from './logger';
 import { createProcessor } from './notifications/processor';
 import { createPushProvider } from './notifications/push';
@@ -11,14 +13,15 @@ import { createRedisEmitter } from './realtime/emitter';
 import { escalateOverdueCover } from './rostering/cover';
 
 /**
- * Background worker: push notifications, inbox fan-out, scheduled announcements and cover
- * deadlines; later roster reminders. Runs as its own container.
+ * Background worker: push notifications, inbox fan-out, scheduled announcements, cover
+ * deadlines and tidying unsent uploads; later roster reminders. Runs as its own container.
  */
 const config = loadConfig();
 const log = createLogger(config, 'worker');
 const { db, sql } = createDb(config.DATABASE_URL, { max: 5 });
 const redis = new Redis(config.REDIS_URL);
 const queue = createNotifyQueue(config.REDIS_URL);
+const files = diskStore(config.FILES_DIR);
 
 const worker = new Worker<NotifyJob>(
   NOTIFY_QUEUE,
@@ -37,7 +40,7 @@ worker.on('ready', () => log.info('worker ready'));
 
 /**
  * Every minute: send scheduled announcements that are due. Every five: cover requests past
- * their deadline go to the admins.
+ * their deadline go to the admins. Every hour: remove uploads nobody sent.
  */
 let checking = false;
 let tick = 0;
@@ -47,10 +50,15 @@ const scheduled = async () => {
   try {
     const sent = await sendDueAnnouncements({ db, notifyQueue: queue });
     if (sent) log.info({ sent }, 'announcements sent');
-    if (tick++ % 5 === 0) {
+    if (tick % 5 === 0) {
       const escalated = await escalateOverdueCover({ db, notifyQueue: queue });
       if (escalated) log.info({ escalated }, 'cover requests escalated');
     }
+    if (tick % 60 === 0) {
+      const removed = await removeStaleUploads({ db, files });
+      if (removed) log.info({ removed }, 'unsent uploads removed');
+    }
+    tick++;
   } catch (err) {
     log.error({ err }, 'scheduled check failed');
   } finally {
