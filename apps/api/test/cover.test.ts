@@ -77,9 +77,15 @@ describe('unable to work this shift', () => {
     const list = await api<ShiftDto[]>(env, 'GET', `/rosters/${roster.id}/shifts?${range}`, as(claire));
     return list.body.find((s) => s.id === id);
   };
-  const notified = (who: AuthResponse, type: string) =>
+  /**
+   * Waits for a notification of this type (and matching, if given). Earlier tests may have sent the
+   * same person one of the same type, and delivery is asynchronous, so match what's expected.
+   */
+  const notified = (who: AuthResponse, type: string, match?: RegExp) =>
     waitFor(async () =>
-      (await api<NotificationDto[]>(env, 'GET', '/notifications', as(who))).body.find((n) => n.type === type),
+      (await api<NotificationDto[]>(env, 'GET', '/notifications', as(who))).body.find(
+        (n) => n.type === type && (!match || match.test(`${n.title} ${n.body}`)),
+      ),
     );
 
   beforeAll(async () => {
@@ -150,7 +156,9 @@ describe('unable to work this shift', () => {
     expect(now?.assignee?.source).toBe('own_replacement');
     expect(now?.assignee?.business?.id).toBe(x.assignee?.business?.id);
     expect(now?.assignee?.acknowledgedAt).not.toBeNull();
-    expect((await notified(maya, 'cover.accepted')).title).toMatch(/covering your shift/);
+    expect((await notified(maya, 'cover.accepted', /covering your shift/)).title).toMatch(
+      /covering your shift/,
+    );
     expect((await act(priya, asked.body.id, 'accept')).status).toBe(409);
   });
 
@@ -160,7 +168,7 @@ describe('unable to work this shift', () => {
     const declined = await act(tom, asked.body.id, 'decline');
     expect(declined.body.status).toBe('declined');
     expect((await shift(y.id))?.assignee?.user.id).toBe(jo.user.id);
-    expect((await notified(jo, 'cover.declined')).body).toMatch(/still yours/);
+    expect((await notified(jo, 'cover.declined', /still yours/)).body).toMatch(/still yours/);
 
     const again = await ask(jo, y.id, { option: 'replacement', targetUserId: priya.user.id });
     expect(again.status).toBe(201);
@@ -183,7 +191,7 @@ describe('unable to work this shift', () => {
     });
     expect(asked.status).toBe(201);
     expect(asked.body.targetShift?.id).toBe(toms.id);
-    expect((await notified(tom, 'cover.requested')).title).toMatch(/swap/);
+    expect((await notified(tom, 'cover.requested', /swap/)).title).toMatch(/swap/);
     const accepted = await act(tom, asked.body.id, 'accept');
     expect(accepted.status).toBe(200);
     const a = await shift(jos.id);
@@ -207,7 +215,9 @@ describe('unable to work this shift', () => {
     const w = await shiftFor(priya, addDays(WEEK, 7));
     const asked = await ask(priya, w.id, { option: 'lfc', note: 'Funeral' });
     expect(asked.status).toBe(201);
-    expect((await notified(claire, 'cover.requested')).title).toMatch(/needs Lemon Fizz cover/);
+    expect((await notified(claire, 'cover.requested', /needs Lemon Fizz cover/)).title).toMatch(
+      /needs Lemon Fizz cover/,
+    );
     expect((await lists(claire)).toManage.map((r) => r.id)).toContain(asked.body.id);
     // Jane manages Blackwood only.
     expect((await lists(jane)).toManage.map((r) => r.id)).not.toContain(asked.body.id);
@@ -221,7 +231,7 @@ describe('unable to work this shift', () => {
     expect(now?.assignee?.user.id).toBe(maya.user.id);
     expect(now?.assignee?.source).toBe('lfc_cover');
     expect(now?.assignee?.business?.id).toBe(w.assignee?.business?.id);
-    expect((await notified(maya, 'cover.resolved')).title).toMatch(/covering a shift/);
+    expect((await notified(maya, 'cover.resolved', /covering a shift/)).title).toMatch(/covering a shift/);
   });
 
   it('advertises paid cover; the vendor picks an offer and the shift moves', async () => {
@@ -231,7 +241,9 @@ describe('unable to work this shift', () => {
     expect(asked.status).toBe(201);
     expect(asked.body.offerCents).toBe(4500);
     // Eligible people hear about it and see it.
-    expect((await notified(tom, 'cover.advertised')).title).toMatch(/will pay \$45 for cover/);
+    expect((await notified(tom, 'cover.advertised', /will pay \$45 for cover/)).title).toMatch(
+      /will pay \$45 for cover/,
+    );
     expect((await lists(tom)).advertised.map((r) => r.id)).toContain(asked.body.id);
     expect((await lists(jo)).advertised.map((r) => r.id)).not.toContain(asked.body.id);
 
@@ -245,7 +257,7 @@ describe('unable to work this shift', () => {
     expect(fromPriya.body.offers.map((o) => o.user.id)).toEqual([priya.user.id]);
     const theirs = (await lists(jo)).mine.find((r) => r.id === asked.body.id);
     expect(theirs?.offers.map((o) => o.user.name).sort()).toEqual(['Priya Nair', 'Tom Riedel']);
-    expect((await notified(jo, 'cover.offered')).title).toMatch(/can take your shift/);
+    expect((await notified(jo, 'cover.offered', /can take your shift/)).title).toMatch(/can take your shift/);
 
     // Priya changes her mind.
     expect((await api(env, 'DELETE', `/cover/${asked.body.id}/offer`, as(priya))).status).toBe(204);
@@ -262,7 +274,7 @@ describe('unable to work this shift', () => {
     expect(now?.assignee?.user.id).toBe(tom.user.id);
     expect(now?.assignee?.source).toBe('paid_cover');
     expect(now?.assignee?.business?.id).toBe(u.assignee?.business?.id);
-    expect((await notified(tom, 'cover.accepted')).body).toMatch(/pay you \$45/);
+    expect((await notified(tom, 'cover.accepted', /pay you \$45/)).body).toMatch(/pay you \$45/);
   });
 
   it('goes to the admins when nobody answers in time, and admins can close it', async () => {
@@ -272,7 +284,9 @@ describe('unable to work this shift', () => {
     expect(await escalateOverdueCover(env.ctx, later)).toBe(1);
     const [row] = await env.ctx.db.select().from(coverRequests).where(eq(coverRequests.id, asked.body.id));
     expect(row?.status).toBe('escalated');
-    expect((await notified(claire, 'cover.deadline')).title).toMatch(/Cover needed for Jo/);
+    expect((await notified(claire, 'cover.deadline', /Cover needed for Jo/)).title).toMatch(
+      /Cover needed for Jo/,
+    );
     expect((await lists(claire)).toManage.find((r) => r.id === asked.body.id)?.status).toBe('escalated');
 
     // Still open: Tom can still accept, or an admin can close it.
