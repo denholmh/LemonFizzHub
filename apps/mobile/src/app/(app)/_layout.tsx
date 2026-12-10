@@ -31,7 +31,8 @@ export default function AppLayout() {
         <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
         <Stack.Screen name="directory" options={{ title: 'Vendor directory' }} />
         <Stack.Screen name="availability" options={{ title: 'Availability' }} />
-        <Stack.Screen name="announcements" options={{ title: 'Announcements' }} />
+        <Stack.Screen name="announcements/index" options={{ title: 'Announcements' }} />
+        <Stack.Screen name="announcements/new" options={{ title: 'New announcement' }} />
         <Stack.Screen name="knowledge/index" options={{ title: 'Knowledge Hub' }} />
         <Stack.Screen name="knowledge/[id]" options={{ title: 'Article' }} />
         <Stack.Screen name="forms/index" options={{ title: 'Forms' }} />

@@ -121,7 +121,8 @@ Next in M2: background runs with live progress.
   pin it, and send now, at a set time or save a draft, with an optional expiry. People get a
   notification and see it on the web (with an unread count) and the phone (a Home card and a list);
   they confirm with _I've read this_. Publishers see read and acknowledged counts and who hasn't.
-  Publishing is on the web.
+  Publishing is on the web; admins can also send one from the phone to everyone or particular shops,
+  with or without asking for acknowledgement.
 
 - **Knowledge Hub:** guides and procedures in categories, on the web and the phone. Anyone can search
   (titles count for more than the body) and read; editors write articles with simple formatting

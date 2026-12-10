@@ -1,18 +1,22 @@
 import { type AnnouncementDto, colors } from '@lemonfizz/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { MessageFiles } from '../../components/attachments';
-import { Button, Card, EmptyState, Loading, Muted, Tag } from '../../components/ui';
-import { api } from '../../lib/api';
-import { notify } from '../../lib/confirm';
-import { shortTime } from '../../lib/format';
-import { announcementsKey, useAnnouncements } from '../../lib/queries';
-import { errorMessage } from '../../lib/rostering';
+import { MessageFiles } from '../../../components/attachments';
+import { Button, Card, EmptyState, Loading, Muted, Tag } from '../../../components/ui';
+import { api } from '../../../lib/api';
+import { notify } from '../../../lib/confirm';
+import { shortTime } from '../../../lib/format';
+import { announcementsKey, useAnnouncements } from '../../../lib/queries';
+import { can, errorMessage } from '../../../lib/rostering';
+import { useMe } from '../../../lib/session';
 
 /** Announcements sent to the person: pinned first, then newest. Opening the screen marks them read. */
 export default function Announcements() {
   const list = useAnnouncements();
+  const me = useMe();
+  const publisher = me.isAdmin && can(me, 'announcements.publish');
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -44,6 +48,13 @@ export default function Announcements() {
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
       refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}
     >
+      {publisher ? (
+        <Button
+          label="New announcement"
+          variant="secondary"
+          onPress={() => router.push('/announcements/new')}
+        />
+      ) : null}
       {list.data?.length ? (
         list.data.map((a) => {
           const needsAck = a.requiresAck && !a.acknowledgedAt;
