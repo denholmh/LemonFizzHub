@@ -17,6 +17,8 @@ import {
   BUSINESS_MEMBER_ROLES,
   BUSINESS_STATUSES,
   CONVERSATION_KINDS,
+  COVER_OPTIONS,
+  COVER_STATUSES,
   DEFAULT_TIMEZONE,
   DEVICE_PLATFORMS,
   ROSTER_KINDS,
@@ -73,6 +75,8 @@ export const assignmentSource = pgEnum('assignment_source', ASSIGNMENT_SOURCES);
 export const assignmentStatus = pgEnum('assignment_status', ASSIGNMENT_STATUSES);
 export const availabilityMode = pgEnum('availability_mode', AVAILABILITY_MODES);
 export const ruleKind = pgEnum('rule_kind', RULE_KINDS);
+export const coverOption = pgEnum('cover_option', COVER_OPTIONS);
+export const coverStatus = pgEnum('cover_status', COVER_STATUSES);
 
 // ─── Identity ────────────────────────────────────────────────────────────────
 
@@ -544,6 +548,46 @@ export const rosterRules = pgTable(
     index('roster_rules_user_idx').on(t.userId),
     index('roster_rules_business_idx').on(t.businessId),
     check('roster_rules_target_check', sql`num_nonnulls(${t.userId}, ${t.businessId}) <= 1`),
+  ],
+);
+
+/**
+ * Unable to work this shift. The shift stays the requester's until someone accepts (or an
+ * admin resolves it); then the assignment moves over in one transaction. One open request per
+ * assignment.
+ */
+export const coverRequests = pgTable(
+  'cover_requests',
+  {
+    id: uuid().primaryKey(),
+    shiftId: uuid()
+      .notNull()
+      .references(() => shifts.id, { onDelete: 'cascade' }),
+    assignmentId: uuid()
+      .notNull()
+      .references(() => shiftAssignments.id, { onDelete: 'cascade' }),
+    requesterId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    option: coverOption().notNull(),
+    /** The swap partner or the arranged replacement. */
+    targetUserId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** For a swap: the shift offered in exchange. */
+    targetShiftId: uuid().references(() => shifts.id, { onDelete: 'set null' }),
+    note: text(),
+    deadline: timestamp({ withTimezone: true }).notNull(),
+    status: coverStatus().notNull().default('pending'),
+    resolvedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    resolvedAt: timestamp({ withTimezone: true }),
+    resolution: text(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('cover_requests_open_key').on(t.assignmentId).where(sql`status in ('pending', 'escalated')`),
+    index('cover_requests_requester_idx').on(t.requesterId, t.createdAt),
+    index('cover_requests_target_idx').on(t.targetUserId),
+    index('cover_requests_open_idx').on(t.status, t.deadline),
   ],
 );
 

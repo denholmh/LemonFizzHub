@@ -1,5 +1,5 @@
 import { hasPermission, type NotificationDto } from '@lemonfizz/shared';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   BookOpen,
@@ -8,6 +8,7 @@ import {
   CalendarRange,
   Citrus,
   House,
+  LifeBuoy,
   LogOut,
   Megaphone,
   Menu,
@@ -29,7 +30,15 @@ import { useMe, useSession } from '../lib/session';
 import { type ThemePref, useTheme } from '../lib/theme';
 import { Avatar, Badge, IconButton } from './ui';
 
-type NavItem = { to: string; label: string; icon: ReactNode; badge?: number; soon?: boolean };
+type NavItem = {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  badge?: number;
+  /** What the badge counts, for screen readers. */
+  badgeLabel?: string;
+  soon?: boolean;
+};
 
 export function canManageAdmins(me: ReturnType<typeof useMe>) {
   return me.isOwner || me.permissions['admins.manage'] !== undefined;
@@ -39,6 +48,9 @@ export function Layout({ children }: { children: ReactNode }) {
   const me = useMe();
   const { signOut } = useSession();
   const unread = useUnreadMessages();
+  const managesRosters = me.isAdmin && hasPermission(me.permissions, me.isOwner, 'roster.manage');
+  const cover = useQuery({ queryKey: ['cover'], queryFn: api.cover.list, enabled: managesRosters });
+  const coverCount = cover.data?.toManage.length ?? 0;
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
 
@@ -59,6 +71,17 @@ export function Layout({ children }: { children: ReactNode }) {
           ? [{ to: '/businesses', label: 'Businesses', icon: <Briefcase /> }]
           : []),
         { to: '/rosters', label: 'Rosters', icon: <CalendarRange /> },
+        ...(managesRosters
+          ? [
+              {
+                to: '/cover',
+                label: 'Cover',
+                icon: <LifeBuoy />,
+                badge: coverCount,
+                badgeLabel: 'needing cover',
+              },
+            ]
+          : []),
         { to: '/announcements', label: 'Announcements', icon: <Megaphone />, soon: true },
         ...(hasPermission(me.permissions, me.isOwner, 'settings.manage')
           ? [{ to: '/locations', label: 'Locations', icon: <Store /> }]
@@ -132,7 +155,11 @@ function NavSection({ title, items }: { title?: string; items: NavItem[] }) {
         <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
           {item.icon}
           <span>{item.label}</span>
-          {item.badge ? <Badge count={item.badge} /> : item.soon ? <span className="soon">Soon</span> : null}
+          {item.badge ? (
+            <Badge count={item.badge} label={item.badgeLabel} />
+          ) : item.soon ? (
+            <span className="soon">Soon</span>
+          ) : null}
         </NavLink>
       ))}
     </div>

@@ -129,7 +129,7 @@ export async function logChange(
 
 /** Queues an inbox notification + push for each user. */
 export async function notifyUsers(
-  ctx: AppContext,
+  ctx: Pick<AppContext, 'notifyQueue'>,
   userIds: string[],
   notification: { type: NotificationType; title: string; body: string; data?: Record<string, unknown> },
 ) {

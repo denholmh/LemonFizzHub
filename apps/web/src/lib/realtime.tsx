@@ -42,10 +42,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     s.on('notification.created', (n) => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       // Shift notifications mean the person's shifts, or a roster they manage, changed.
-      if (n.type.startsWith('shift.')) {
+      if (n.type.startsWith('shift.') || n.type.startsWith('cover.')) {
         queryClient.invalidateQueries({ queryKey: ['my-shifts'] });
         queryClient.invalidateQueries({ queryKey: ['rosters'] });
       }
+      if (n.type.startsWith('cover.')) queryClient.invalidateQueries({ queryKey: ['cover'] });
     });
 
     // A hidden tab isn't "looking" at anything, so let pushes through.

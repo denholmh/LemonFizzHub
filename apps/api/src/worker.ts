@@ -7,10 +7,11 @@ import { createProcessor } from './notifications/processor';
 import { createPushProvider } from './notifications/push';
 import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
 import { createRedisEmitter } from './realtime/emitter';
+import { escalateOverdueCover } from './rostering/cover';
 
 /**
- * Background worker: push notifications, inbox fan-out and (later) roster reminders,
- * scheduled announcements and cover deadlines. Runs as its own container.
+ * Background worker: push notifications, inbox fan-out and cover deadlines; later roster
+ * reminders and scheduled announcements. Runs as its own container.
  */
 const config = loadConfig();
 const log = createLogger(config, 'worker');
@@ -33,8 +34,26 @@ const worker = new Worker<NotifyJob>(
 worker.on('failed', (job, err) => log.error({ jobId: job?.id, name: job?.name, err }, 'job failed'));
 worker.on('ready', () => log.info('worker ready'));
 
+/** Cover requests past their deadline go to the admins. Checked every few minutes. */
+let checking = false;
+const checkCover = async () => {
+  if (checking) return;
+  checking = true;
+  try {
+    const escalated = await escalateOverdueCover({ db, notifyQueue: queue });
+    if (escalated) log.info({ escalated }, 'cover requests escalated');
+  } catch (err) {
+    log.error({ err }, 'cover deadline check failed');
+  } finally {
+    checking = false;
+  }
+};
+const coverTimer = setInterval(() => void checkCover(), 5 * 60_000);
+void checkCover();
+
 const shutdown = async (signal: string) => {
   log.info({ signal }, 'shutting down');
+  clearInterval(coverTimer);
   await worker.close();
   await queue.close();
   redis.disconnect();

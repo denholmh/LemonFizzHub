@@ -20,6 +20,10 @@ import type {
   CommitmentRequest,
   ConversationDto,
   ConversationMemberDto,
+  CoverCandidateDto,
+  CoverListDto,
+  CoverRequestBody,
+  CoverRequestDto,
   CreateBusinessRequest,
   CreateGroupRequest,
   CreateShiftRequest,
@@ -48,6 +52,7 @@ import type {
   PersonSummaryDto,
   PublishResultDto,
   RemoveLocationResultDto,
+  ResolveCoverRequest,
   RosterAccessRequest,
   RosterDto,
   RosterRequest,
@@ -325,6 +330,23 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     features: () => request<FeaturesDto>('GET', '/features'),
+
+    cover: {
+      /** Requests I made, ones waiting for my answer, and (admins) open ones at my shops. */
+      list: () => request<CoverListDto>('GET', '/cover'),
+      /** Unable to work this shift. */
+      request: (shiftId: string, body: CoverRequestBody) =>
+        request<CoverRequestDto>('POST', `/shifts/${shiftId}/cover`, body),
+      candidates: (shiftId: string) =>
+        request<CoverCandidateDto[]>('GET', `/shifts/${shiftId}/cover-candidates`),
+      swapOptions: (shiftId: string) => request<ShiftDto[]>('GET', `/shifts/${shiftId}/swap-options`),
+      accept: (id: string) => request<CoverRequestDto>('POST', `/cover/${id}/accept`),
+      decline: (id: string) => request<CoverRequestDto>('POST', `/cover/${id}/decline`),
+      withdraw: (id: string) => request<CoverRequestDto>('POST', `/cover/${id}/withdraw`),
+      /** Admins: put someone on the shift (userId) or close the request (null). */
+      resolve: (id: string, body: ResolveCoverRequest) =>
+        request<CoverRequestDto>('POST', `/cover/${id}/resolve`, body),
+    },
 
     rules: {
       /** Reads rules from a plain-English description (AI). Suggestions only; saves nothing. */

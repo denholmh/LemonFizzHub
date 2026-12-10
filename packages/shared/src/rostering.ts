@@ -1,6 +1,13 @@
 import { z } from 'zod';
-import type { AssignmentSource, AvailabilityMode, RosterKind, ShiftStatus } from './domain';
-import { AVAILABILITY_MODES, MAX_SHIFT_MINUTES, ROSTER_KINDS } from './domain';
+import type {
+  AssignmentSource,
+  AvailabilityMode,
+  CoverOption,
+  CoverStatus,
+  RosterKind,
+  ShiftStatus,
+} from './domain';
+import { AVAILABILITY_MODES, COVER_OPTIONS, MAX_SHIFT_MINUTES, ROSTER_KINDS } from './domain';
 import type { UserRef } from './dto';
 import {
   DATE_RE,
@@ -446,6 +453,47 @@ export interface RosterRuleDto {
   updatedAt: string;
 }
 
+// ─── Cover ───────────────────────────────────────────────────────────────────
+
+/** Someone the vendor could hand a shift to, with how it fits them. */
+export interface CoverCandidateDto {
+  user: UserRef;
+  businesses: NamedRef[];
+  fit: AvailabilityFit;
+  fitNote: string | null;
+}
+
+/** _Unable to work this shift_: a request and where it's got to. */
+export interface CoverRequestDto {
+  id: string;
+  option: CoverOption;
+  status: CoverStatus;
+  /** The shift the vendor can't work, as it stands now. */
+  shift: ShiftDto;
+  requester: UserRef;
+  /** Who's asked: the swap partner or the arranged replacement. */
+  target: UserRef | null;
+  /** For a swap: the shift offered in exchange. */
+  targetShift: ShiftDto | null;
+  note: string | null;
+  /** Unanswered by then, it goes to the admins. */
+  deadline: string;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolvedBy: UserRef | null;
+  /** What happened, in a few words. */
+  resolution: string | null;
+}
+
+export interface CoverListDto {
+  /** Requests the viewer made. Open ones, and closed ones from the last month. */
+  mine: CoverRequestDto[];
+  /** Open requests waiting for the viewer's answer. */
+  forMe: CoverRequestDto[];
+  /** Open requests at shops where the viewer manages rosters. */
+  toManage: CoverRequestDto[];
+}
+
 // ─── Request schemas ─────────────────────────────────────────────────────────
 
 const dateSchema = z.string().regex(DATE_RE, 'Use a date like 2026-12-14');
@@ -663,6 +711,40 @@ export const interpretRuleSchema = z.object({
   text: z.string().trim().min(3, 'Describe the rule').max(1000),
 });
 export type InterpretRuleRequest = z.input<typeof interpretRuleSchema>;
+
+export const coverRequestSchema = z
+  .object({
+    option: z.enum(COVER_OPTIONS),
+    targetUserId: z
+      .uuid()
+      .nullish()
+      .transform((v) => v ?? null),
+    targetShiftId: z
+      .uuid()
+      .nullish()
+      .transform((v) => v ?? null),
+    note: optionalText(500),
+  })
+  .refine((r) => r.option !== 'paid', { message: 'Paid cover is coming soon', path: ['option'] })
+  .refine((r) => r.option !== 'swap' || (r.targetUserId && r.targetShiftId), {
+    message: 'Choose the shift to swap with',
+    path: ['targetShiftId'],
+  })
+  .refine((r) => r.option !== 'replacement' || r.targetUserId, {
+    message: 'Choose who is taking the shift',
+    path: ['targetUserId'],
+  });
+export type CoverRequestBody = z.input<typeof coverRequestSchema>;
+
+export const resolveCoverSchema = z.object({
+  /** Who works the shift now; null to close the request and leave the shift as it is. */
+  userId: z
+    .uuid()
+    .nullish()
+    .transform((v) => v ?? null),
+  note: optionalText(300),
+});
+export type ResolveCoverRequest = z.input<typeof resolveCoverSchema>;
 
 /** Longest range the engine drafts in one go. */
 export const GENERATE_MAX_DAYS = 28;

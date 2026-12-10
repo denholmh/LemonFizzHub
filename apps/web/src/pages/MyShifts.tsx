@@ -4,6 +4,7 @@ import {
   type AvailabilityMode,
   type AvailabilityRequest,
   addDays,
+  type CoverRequestDto,
   dayLabel,
   hoursLabel,
   longDayLabel,
@@ -22,6 +23,7 @@ import {
   CircleCheck,
   Clock,
   Hand,
+  LifeBuoy,
   MapPin,
   Plus,
   StickyNote,
@@ -35,11 +37,13 @@ import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { byDate, errorMessage, myShiftKeys, percent, today } from '../lib/rostering';
 import { CalendarLinkButton } from './CalendarLink';
+import { CoverDialog, CoverRequestsTab, describeCover, useCover } from './Cover';
 
-type Tab = 'upcoming' | 'open' | 'availability' | 'hours';
+type Tab = 'upcoming' | 'open' | 'cover' | 'availability' | 'hours';
 const TABS: [Tab, string][] = [
   ['upcoming', 'My shifts'],
   ['open', 'Open shifts'],
+  ['cover', 'Cover'],
   ['availability', 'Availability'],
   ['hours', 'Hours'],
 ];
@@ -50,6 +54,7 @@ export function MyShiftsPage() {
   const tab: Tab = TABS.some(([k]) => k === tabParam) ? (tabParam as Tab) : 'upcoming';
   const open = useQuery({ queryKey: myShiftKeys.open(), queryFn: api.myShifts.open });
   const availability = useQuery({ queryKey: myShiftKeys.availability(), queryFn: api.availability.mine });
+  const cover = useCover();
 
   return (
     <div className="page">
@@ -81,6 +86,9 @@ export function MyShiftsPage() {
           >
             {label}
             {key === 'open' && open.data?.length ? <span className="count">{open.data.length}</span> : null}
+            {key === 'cover' && cover.data?.forMe.length ? (
+              <span className="count">{cover.data.forMe.length}</span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -88,6 +96,8 @@ export function MyShiftsPage() {
         <UpcomingTab />
       ) : tab === 'open' ? (
         <OpenTab shifts={open.data} loading={open.isPending} />
+      ) : tab === 'cover' ? (
+        <CoverRequestsTab />
       ) : tab === 'availability' ? (
         availability.data ? (
           <AvailabilityEditor initial={availability.data} />
@@ -114,6 +124,13 @@ function UpcomingTab() {
     queryFn: () => api.myShifts.list({ from, to }),
   });
   const [busy, setBusy] = useState<string | null>(null);
+  const [coverFor, setCoverFor] = useState<ShiftDto | null>(null);
+  const cover = useCover();
+  const openCover = new Map(
+    (cover.data?.mine ?? [])
+      .filter((r) => r.status === 'pending' || r.status === 'escalated')
+      .map((r) => [r.shift.id, r]),
+  );
 
   const list = shifts.data ?? [];
   const now = Date.now();
@@ -189,12 +206,15 @@ function UpcomingTab() {
                 key={s.id}
                 shift={s}
                 busy={busy === s.id}
+                cover={openCover.get(s.id) ?? null}
                 onAcknowledge={() => void acknowledge([s.id])}
+                onCantWork={() => setCoverFor(s)}
               />
             ))}
           </section>
         ))
       )}
+      <CoverDialog shift={coverFor} onClose={() => setCoverFor(null)} />
     </section>
   );
 }
@@ -202,13 +222,18 @@ function UpcomingTab() {
 function MyShiftCard({
   shift,
   busy,
+  cover,
   onAcknowledge,
+  onCantWork,
 }: {
   shift: ShiftDto;
   busy: boolean;
+  cover: CoverRequestDto | null;
   onAcknowledge: () => void;
+  onCantWork: () => void;
 }) {
   const past = new Date(shift.endsAt).getTime() < Date.now();
+  const started = new Date(shift.startsAt).getTime() <= Date.now();
   const needsAck = !past && !shift.assignee?.acknowledgedAt;
   return (
     <article className={needsAck ? 'card my-shift needs-ack' : past ? 'card my-shift past' : 'card my-shift'}>
@@ -241,7 +266,21 @@ function MyShiftCard({
         {shift.assignee?.creditedShop && shift.assignee.creditedShop.id !== shift.shop?.id ? (
           <span className="small muted">Hours count towards {shift.assignee.creditedShop.name}</span>
         ) : null}
+        {cover ? (
+          <span className="small">
+            <LifeBuoy aria-hidden style={{ width: '0.85rem', verticalAlign: '-0.1rem' }} />{' '}
+            {describeCover(cover, 'requester')}{' '}
+            {cover.status === 'escalated' || cover.option === 'lfc'
+              ? 'The admins have it.'
+              : 'Waiting for an answer.'}
+          </span>
+        ) : null}
       </div>
+      {!started && !cover ? (
+        <Button variant="ghost" size="sm" onClick={onCantWork}>
+          Can't work it?
+        </Button>
+      ) : null}
       {past ? (
         <span className="pill">Done</span>
       ) : needsAck ? (

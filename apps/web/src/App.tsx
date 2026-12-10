@@ -5,6 +5,7 @@ import { useSession } from './lib/session';
 import { AdminPage } from './pages/Admin';
 import { BusinessesPage } from './pages/businesses/BusinessesPage';
 import { BusinessPage } from './pages/businesses/BusinessPage';
+import { CoverAdminPage } from './pages/Cover';
 import { DirectoryPage } from './pages/Directory';
 import { HomePage } from './pages/Home';
 import { LocationsPage } from './pages/Locations';
@@ -54,6 +55,7 @@ const router = createBrowserRouter([
       { path: '/admin', element: <AdminPage /> },
       { path: '/shifts', element: <MyShiftsPage /> },
       { path: '/rosters', element: <RostersPage /> },
+      { path: '/cover', element: <CoverAdminPage /> },
       { path: '/locations', element: <LocationsPage /> },
       { path: '/businesses', element: <BusinessesPage /> },
       { path: '/businesses/:id', element: <BusinessPage /> },
