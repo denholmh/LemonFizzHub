@@ -109,7 +109,14 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   and are free then are told and can offer; the vendor chooses an offer and the shift moves at once,
   credited to their business and marked paid cover. Payment is between the vendors.
 
-Next in M3: announcements, chat attachments, the Knowledge Hub, forms and tasks.
+- **Announcements:** publishers write one, choose who it goes to (everyone, shops, groups, businesses,
+  people; shop publishers only their shops and their businesses), whether to ask for acknowledgement,
+  pin it, and send now, at a set time or save a draft, with an optional expiry. People get a
+  notification and see it on the web (with an unread count) and the phone (a Home card and a list);
+  they confirm with _I've read this_. Publishers see read and acknowledged counts and who hasn't.
+  Publishing is on the web.
+
+Next in M3: chat attachments, the Knowledge Hub, forms and tasks.
 
 ### Effect of Claire's clarifications
 

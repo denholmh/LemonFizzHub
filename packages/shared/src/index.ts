@@ -1,3 +1,4 @@
+export * from './announcements';
 export * from './businesses';
 export * from './cover';
 export * from './domain';

@@ -2026,3 +2026,52 @@ fieldset.field legend {
 .cover-card.needs-ack {
   border-left: 4px solid var(--lemon);
 }
+
+/* ─── Announcements ────────────────────────────────────────────────────────── */
+
+.announcement {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.announcement.unread {
+  border-left: 4px solid var(--lemon);
+}
+
+.announcement.needs-ack {
+  border-left: 4px solid var(--zest, var(--lemon));
+}
+
+.announcement-head {
+  all: unset;
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  cursor: pointer;
+}
+
+.announcement-head:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.announcement-body {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.audience {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.audience .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}

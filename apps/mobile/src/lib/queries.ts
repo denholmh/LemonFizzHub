@@ -20,3 +20,8 @@ export const KIND_LABEL = {
   group: 'Group',
   direct: 'Private',
 } as const;
+
+export const announcementsKey = ['announcements', 'inbox'] as const;
+/** Announcements sent to the person that haven't expired. */
+export const useAnnouncements = () =>
+  useQuery({ queryKey: announcementsKey, queryFn: api.announcements.list });

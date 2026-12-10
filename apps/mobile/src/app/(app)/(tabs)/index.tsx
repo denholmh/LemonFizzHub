@@ -5,7 +5,12 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Card, Heading, Muted } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { greeting, shortTime } from '../../../lib/format';
-import { useConversations, useNotifications, useUnreadMessages } from '../../../lib/queries';
+import {
+  useAnnouncements,
+  useConversations,
+  useNotifications,
+  useUnreadMessages,
+} from '../../../lib/queries';
 import {
   myShiftKeys,
   needsAcknowledging,
@@ -46,6 +51,8 @@ export default function Home() {
         <Muted>{me.shops.map((s) => s.name).join(' · ') || 'Lemon Fizz'}</Muted>
       </View>
 
+      <AnnouncementsCard />
+
       <ShiftsCard />
 
       <Pressable
@@ -82,6 +89,37 @@ export default function Home() {
 }
 
 const cardTitle = { fontSize: 17, fontWeight: '700', color: colors.ink } as const;
+
+/** New announcements, and any waiting to be acknowledged. Hidden when there's nothing new. */
+function AnnouncementsCard() {
+  const list = useAnnouncements();
+  const unread = (list.data ?? []).filter((a) => !a.readAt);
+  const toAck = (list.data ?? []).filter((a) => a.requiresAck && !a.acknowledgedAt);
+  if (unread.length === 0 && toAck.length === 0) return null;
+  const first = toAck[0] ?? unread[0];
+  const summary = [
+    unread.length ? `${unread.length} new` : null,
+    toAck.length ? `${toAck.length} to acknowledge` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Announcements, ${summary}`}
+      accessibilityHint="Opens your announcements"
+      onPress={() => router.push('/announcements')}
+    >
+      <Card style={{ borderLeftWidth: 5, borderLeftColor: colors.zest }}>
+        <Text style={cardTitle}>Announcements</Text>
+        <Muted>{summary}</Muted>
+        {first ? (
+          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{first.title}</Text>
+        ) : null}
+      </Card>
+    </Pressable>
+  );
+}
 
 /** Vendors: their next shift and anything waiting. Admins: today's coverage. */
 function ShiftsCard() {

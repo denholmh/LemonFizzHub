@@ -5,6 +5,8 @@ import type {
   AdminPersonDto,
   AdminRoleDto,
   AdminRoleRequest,
+  AnnouncementDto,
+  AnnouncementRequest,
   ApiErrorBody,
   AssignRequest,
   AuthResponse,
@@ -51,6 +53,7 @@ import type {
   OpenShiftDto,
   PersonSummaryDto,
   PublishResultDto,
+  ReceiptDto,
   RemoveLocationResultDto,
   ResolveCoverRequest,
   RosterAccessRequest,
@@ -60,6 +63,7 @@ import type {
   RosterRunDto,
   RuleInterpretationDto,
   RuleRequest,
+  SentAnnouncementDto,
   ShiftDto,
   ShopSummary,
   UpdateBusinessRequest,
@@ -330,6 +334,20 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     features: () => request<FeaturesDto>('GET', '/features'),
+
+    announcements: {
+      /** What I've been sent and that hasn't expired. */
+      list: () => request<AnnouncementDto[]>('GET', '/announcements'),
+      read: (id: string) => request<void>('POST', `/announcements/${id}/read`),
+      acknowledge: (id: string) => request<void>('POST', `/announcements/${id}/acknowledge`),
+      /** Publishers: drafts, scheduled and sent, with read and acknowledgement counts. */
+      sent: () => request<SentAnnouncementDto[]>('GET', '/announcements/sent'),
+      create: (body: AnnouncementRequest) => request<SentAnnouncementDto>('POST', '/announcements', body),
+      update: (id: string, body: AnnouncementRequest) =>
+        request<SentAnnouncementDto>('PUT', `/announcements/${id}`, body),
+      remove: (id: string) => request<void>('DELETE', `/announcements/${id}`),
+      receipts: (id: string) => request<ReceiptDto[]>('GET', `/announcements/${id}/receipts`),
+    },
 
     cover: {
       /** Requests I made, ones waiting for my answer, and (admins) open ones at my shops. */

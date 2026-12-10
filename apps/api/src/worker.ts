@@ -1,5 +1,6 @@
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { sendDueAnnouncements } from './announcements/routes';
 import { loadConfig } from './config';
 import { createDb } from './db/client';
 import { createLogger } from './logger';
@@ -10,8 +11,8 @@ import { createRedisEmitter } from './realtime/emitter';
 import { escalateOverdueCover } from './rostering/cover';
 
 /**
- * Background worker: push notifications, inbox fan-out and cover deadlines; later roster
- * reminders and scheduled announcements. Runs as its own container.
+ * Background worker: push notifications, inbox fan-out, scheduled announcements and cover
+ * deadlines; later roster reminders. Runs as its own container.
  */
 const config = loadConfig();
 const log = createLogger(config, 'worker');
@@ -34,22 +35,30 @@ const worker = new Worker<NotifyJob>(
 worker.on('failed', (job, err) => log.error({ jobId: job?.id, name: job?.name, err }, 'job failed'));
 worker.on('ready', () => log.info('worker ready'));
 
-/** Cover requests past their deadline go to the admins. Checked every few minutes. */
+/**
+ * Every minute: send scheduled announcements that are due. Every five: cover requests past
+ * their deadline go to the admins.
+ */
 let checking = false;
-const checkCover = async () => {
+let tick = 0;
+const scheduled = async () => {
   if (checking) return;
   checking = true;
   try {
-    const escalated = await escalateOverdueCover({ db, notifyQueue: queue });
-    if (escalated) log.info({ escalated }, 'cover requests escalated');
+    const sent = await sendDueAnnouncements({ db, notifyQueue: queue });
+    if (sent) log.info({ sent }, 'announcements sent');
+    if (tick++ % 5 === 0) {
+      const escalated = await escalateOverdueCover({ db, notifyQueue: queue });
+      if (escalated) log.info({ escalated }, 'cover requests escalated');
+    }
   } catch (err) {
-    log.error({ err }, 'cover deadline check failed');
+    log.error({ err }, 'scheduled check failed');
   } finally {
     checking = false;
   }
 };
-const coverTimer = setInterval(() => void checkCover(), 5 * 60_000);
-void checkCover();
+const coverTimer = setInterval(() => void scheduled(), 60_000);
+void scheduled();
 
 const shutdown = async (signal: string) => {
   log.info({ signal }, 'shutting down');

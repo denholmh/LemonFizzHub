@@ -47,6 +47,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         queryClient.invalidateQueries({ queryKey: ['rosters'] });
       }
       if (n.type.startsWith('cover.')) queryClient.invalidateQueries({ queryKey: ['cover'] });
+      if (n.type.startsWith('announcement.')) queryClient.invalidateQueries({ queryKey: ['announcements'] });
     });
 
     // A hidden tab isn't "looking" at anything, so let pushes through.

@@ -13,6 +13,7 @@
 import {
   ASSIGNMENT_SOURCES,
   ASSIGNMENT_STATUSES,
+  AUDIENCE_KINDS,
   AVAILABILITY_MODES,
   BUSINESS_MEMBER_ROLES,
   BUSINESS_STATUSES,
@@ -79,6 +80,7 @@ export const ruleKind = pgEnum('rule_kind', RULE_KINDS);
 export const coverOption = pgEnum('cover_option', COVER_OPTIONS);
 export const coverStatus = pgEnum('cover_status', COVER_STATUSES);
 export const coverOfferStatus = pgEnum('cover_offer_status', COVER_OFFER_STATUSES);
+export const audienceKind = pgEnum('audience_kind', AUDIENCE_KINDS);
 
 // ─── Identity ────────────────────────────────────────────────────────────────
 
@@ -765,6 +767,65 @@ export const calendarFeeds = pgTable(
     lastFetchedAt: timestamp({ withTimezone: true }),
   },
   (t) => [uniqueIndex('calendar_feeds_token_key').on(t.token)],
+);
+
+// ─── Announcements ───────────────────────────────────────────────────────────
+
+/**
+ * A message from LFC to some or all of its people. A draft has no publish time; a scheduled one
+ * has one in the future; it's sent (receipts made, notifications out) when the time comes.
+ */
+export const announcements = pgTable(
+  'announcements',
+  {
+    id: uuid().primaryKey(),
+    title: text().notNull(),
+    body: text().notNull(),
+    authorId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    publishAt: timestamp({ withTimezone: true }),
+    expiresAt: timestamp({ withTimezone: true }),
+    requiresAck: boolean().notNull().default(false),
+    pinned: boolean().notNull().default(false),
+    /** When receipts were made and notifications sent. */
+    sentAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('announcements_due_idx').on(t.sentAt, t.publishAt)],
+);
+
+/** Who it goes to: everyone, or a shop, group, business or person (`target_id`). */
+export const announcementTargets = pgTable(
+  'announcement_targets',
+  {
+    id: uuid().primaryKey(),
+    announcementId: uuid()
+      .notNull()
+      .references(() => announcements.id, { onDelete: 'cascade' }),
+    kind: audienceKind().notNull(),
+    /** Points at a shop, group, business or user depending on `kind`; null for everyone. */
+    targetId: uuid(),
+  },
+  (t) => [index('announcement_targets_announcement_idx').on(t.announcementId)],
+);
+
+/** One per person it was sent to: when they read it, and acknowledged it if asked to. */
+export const announcementReceipts = pgTable(
+  'announcement_receipts',
+  {
+    announcementId: uuid()
+      .notNull()
+      .references(() => announcements.id, { onDelete: 'cascade' }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    readAt: timestamp({ withTimezone: true }),
+    acknowledgedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.announcementId, t.userId] }),
+    index('announcement_receipts_user_idx').on(t.userId),
+  ],
 );
 
 // ─── Notifications ───────────────────────────────────────────────────────────

@@ -28,6 +28,7 @@ import { relative } from '../lib/format';
 import { useNotifications, useUnreadMessages, useUnreadNotifications } from '../lib/queries';
 import { useMe, useSession } from '../lib/session';
 import { type ThemePref, useTheme } from '../lib/theme';
+import { useAnnouncements } from '../pages/Announcements';
 import { Avatar, Badge, IconButton } from './ui';
 
 type NavItem = {
@@ -51,6 +52,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const managesRosters = me.isAdmin && hasPermission(me.permissions, me.isOwner, 'roster.manage');
   const cover = useQuery({ queryKey: ['cover'], queryFn: api.cover.list, enabled: managesRosters });
   const coverCount = cover.data?.toManage.length ?? 0;
+  const announcementList = useAnnouncements();
+  const unreadAnnouncements = (announcementList.data ?? []).filter((a) => !a.readAt).length;
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
 
@@ -62,6 +65,13 @@ export function Layout({ children }: { children: ReactNode }) {
     { to: '/', label: me.isAdmin ? 'Today' : 'Home', icon: <House /> },
     { to: '/messages', label: 'Messages', icon: <MessagesSquare />, badge: unread },
     ...(me.businesses.length ? [{ to: '/shifts', label: 'My shifts', icon: <CalendarDays /> }] : []),
+    {
+      to: '/announcements',
+      label: 'Announcements',
+      icon: <Megaphone />,
+      badge: unreadAnnouncements,
+      badgeLabel: 'unread',
+    },
     { to: '/directory', label: 'Directory', icon: <Users /> },
     { to: '/knowledge', label: 'Knowledge Hub', icon: <BookOpen />, soon: true },
   ];
@@ -82,7 +92,6 @@ export function Layout({ children }: { children: ReactNode }) {
               },
             ]
           : []),
-        { to: '/announcements', label: 'Announcements', icon: <Megaphone />, soon: true },
         ...(hasPermission(me.permissions, me.isOwner, 'settings.manage')
           ? [{ to: '/locations', label: 'Locations', icon: <Store /> }]
           : []),

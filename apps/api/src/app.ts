@@ -5,6 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
 import { adminRoutes } from './admin/routes';
 import { aiRoutes } from './ai/routes';
+import { announcementRoutes } from './announcements/routes';
 import { registerAuth } from './auth/plugin';
 import { authRoutes } from './auth/routes';
 import { chatRoutes } from './chat/routes';
@@ -86,6 +87,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   businessRoutes(app, ctx, realtime);
   rosteringRoutes(app, ctx, realtime);
   aiRoutes(app, ctx);
+  announcementRoutes(app, ctx);
 
   return { app, realtime, chat };
 }
