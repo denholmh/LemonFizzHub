@@ -87,7 +87,7 @@ export async function unregisterPush() {
 function routeFor(data: Record<string, unknown> | undefined): string | null {
   if (!data) return null;
   if (typeof data.conversationId === 'string') return `/chat/${data.conversationId}`;
-  if (typeof data.type === 'string' && data.type.startsWith('shift.')) return '/shifts';
+  if (typeof data.type === 'string' && /^(shift|cover)\./.test(data.type)) return '/shifts';
   return '/';
 }
 

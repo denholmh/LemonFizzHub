@@ -43,7 +43,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     s.on('notification.created', (n) => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       // Roster changes arrive as notifications; refresh the shift lists they affect.
-      if (n.type.startsWith('shift.')) {
+      if (n.type.startsWith('cover.')) queryClient.invalidateQueries({ queryKey: ['cover'] });
+      if (n.type.startsWith('shift.') || n.type.startsWith('cover.')) {
         queryClient.invalidateQueries({ queryKey: ['my-shifts'] });
         queryClient.invalidateQueries({ queryKey: ['rosters'] });
       }

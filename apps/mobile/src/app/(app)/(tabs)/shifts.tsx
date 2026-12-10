@@ -1,8 +1,11 @@
 import {
   ASSIGNMENT_SOURCE_LABELS,
   addDays,
+  type CoverRequestDto,
   colors,
+  coverProgressWords,
   dayLabel,
+  describeCover,
   hoursLabel,
   longDayLabel,
   type OpenShiftDto,
@@ -13,6 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { AccessibilityInfo, Pressable, RefreshControl, ScrollView, Switch, Text, View } from 'react-native';
+import { CoverRequests, CoverSheet, useCover } from '../../../components/cover';
 import { RosterDay } from '../../../components/rosterDay';
 import {
   Button,
@@ -53,7 +57,7 @@ const spokenRange = (s: ShiftDto) => timeRangeLabel(s.start, s.end).replace('–
 
 // ─── Vendors ─────────────────────────────────────────────────────────────────
 
-type Section = 'shifts' | 'open' | 'hours';
+type Section = 'shifts' | 'open' | 'cover' | 'hours';
 
 function MyShifts() {
   const queryClient = useQueryClient();
@@ -62,10 +66,14 @@ function MyShifts() {
   const [refreshing, setRefreshing] = useState(false);
   const availability = useAvailability();
   const open = useOpenShifts();
+  const cover = useCover();
 
   async function refresh() {
     setRefreshing(true);
-    await queryClient.invalidateQueries({ queryKey: myShiftKeys.all });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: myShiftKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ['cover'] }),
+    ]);
     setRefreshing(false);
   }
 
@@ -109,6 +117,7 @@ function MyShifts() {
         options={[
           { value: 'shifts', label: 'My shifts' },
           { value: 'open', label: 'Open', count: open.data?.length },
+          { value: 'cover', label: 'Cover', count: cover.data?.forMe.length },
           { value: 'hours', label: 'Hours' },
         ]}
       />
@@ -117,6 +126,8 @@ function MyShifts() {
         <UpcomingShifts showPast={showPast} onShowPast={setShowPast} />
       ) : section === 'open' ? (
         <OpenShifts shifts={open.data} loading={open.isPending} />
+      ) : section === 'cover' ? (
+        <CoverRequests />
       ) : (
         <MyHours />
       )}
@@ -133,6 +144,13 @@ function UpcomingShifts({ showPast, onShowPast }: { showPast: boolean; onShowPas
     queryFn: () => api.myShifts.list({ from, to }),
   });
   const [busy, setBusy] = useState<string | null>(null);
+  const [coverFor, setCoverFor] = useState<ShiftDto | null>(null);
+  const cover = useCover();
+  const openCover = new Map(
+    (cover.data?.mine ?? [])
+      .filter((r) => r.status === 'pending' || r.status === 'escalated')
+      .map((r) => [r.shift.id, r]),
+  );
 
   async function acknowledge(ids: string[]) {
     setBusy(ids.length === 1 ? (ids[0] ?? null) : 'all');
@@ -194,12 +212,15 @@ function UpcomingShifts({ showPast, onShowPast }: { showPast: boolean; onShowPas
                 key={s.id}
                 shift={s}
                 busy={busy === s.id}
+                cover={openCover.get(s.id) ?? null}
                 onAcknowledge={() => void acknowledge([s.id])}
+                onCantWork={() => setCoverFor(s)}
               />
             ))}
           </View>
         ))
       )}
+      <CoverSheet shift={coverFor} onClose={() => setCoverFor(null)} />
     </View>
   );
 }
@@ -207,13 +228,18 @@ function UpcomingShifts({ showPast, onShowPast }: { showPast: boolean; onShowPas
 function MyShiftCard({
   shift,
   busy,
+  cover,
   onAcknowledge,
+  onCantWork,
 }: {
   shift: ShiftDto;
   busy: boolean;
+  cover: CoverRequestDto | null;
   onAcknowledge: () => void;
+  onCantWork: () => void;
 }) {
   const past = new Date(shift.endsAt).getTime() < Date.now();
+  const started = new Date(shift.startsAt).getTime() <= Date.now();
   const needsAck = needsAcknowledging(shift);
   const details = [
     shift.assignee?.business ? `For ${shift.assignee.business.name}` : null,
@@ -259,6 +285,7 @@ function MyShiftCard({
         {details.length ? <Muted>{details.join(' · ')}</Muted> : null}
         {shift.notes ? <Text style={{ fontSize: 15, color: colors.ink }}>{shift.notes}</Text> : null}
         {credited ? <Muted>{credited}</Muted> : null}
+        {cover ? <Muted>{`${describeCover(cover, 'requester')} ${coverProgressWords(cover)}`}</Muted> : null}
       </View>
       {past ? (
         <Tag label="Done" />
@@ -267,6 +294,7 @@ function MyShiftCard({
       ) : (
         <Tag tone="leaf" label="✓ Acknowledged" />
       )}
+      {!started && !cover ? <Button label="Can't work it?" variant="secondary" onPress={onCantWork} /> : null}
     </Card>
   );
 }

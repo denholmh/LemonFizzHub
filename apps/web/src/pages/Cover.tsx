@@ -1,13 +1,15 @@
 import {
   COVER_OPTION_LABELS,
+  COVER_STATUS_LABELS,
   type CoverOption,
   type CoverRequestDto,
-  dayLabel,
+  coverDeadlineWords,
+  coverProgressWords,
+  coverShiftWords,
+  describeCover,
   longDayLabel,
   type ShiftDto,
-  shortTime,
   timeRangeLabel,
-  utcToZoned,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Hand, LifeBuoy, TriangleAlert, UserCheck } from 'lucide-react';
@@ -21,44 +23,8 @@ export const coverKey = ['cover'] as const;
 export const useCover = () => useQuery({ queryKey: coverKey, queryFn: api.cover.list });
 
 const where = (s: ShiftDto) => s.shop?.name ?? s.roster.name;
-const when = (s: ShiftDto) => `${dayLabel(s.date)}, ${timeRangeLabel(s.start, s.end)}`;
-export const shiftWords = (s: ShiftDto) => `${when(s)} at ${where(s)}`;
-/** "9am Fri, 11 Dec", in the shop's time zone. */
-const deadlineWords = (r: CoverRequestDto) => {
-  const local = utcToZoned(r.deadline, r.shift.timezone);
-  return `${shortTime(local.time)} ${dayLabel(local.date)}`;
-};
-
-const STATUS_LABELS: Record<CoverRequestDto['status'], string> = {
-  pending: 'Waiting',
-  escalated: 'With the admins',
-  accepted: 'Done',
-  declined: 'Declined',
-  withdrawn: 'Withdrawn',
-  resolved: 'Settled',
-};
-
-/** One sentence for a request, from the point of view of `viewer`. */
-export function describeCover(r: CoverRequestDto, viewer: 'requester' | 'target' | 'admin'): string {
-  const target = r.target?.name ?? 'someone';
-  if (r.option === 'swap' && r.targetShift) {
-    return viewer === 'target'
-      ? `${r.requester.name} would like to swap: you'd take their ${shiftWords(r.shift)}, and they'd take your ${shiftWords(r.targetShift)}.`
-      : viewer === 'requester'
-        ? `Swap with ${target}: you'd take their ${shiftWords(r.targetShift)}.`
-        : `${r.requester.name} asked ${target} to swap ${shiftWords(r.shift)} for ${shiftWords(r.targetShift)}.`;
-  }
-  if (r.option === 'replacement') {
-    return viewer === 'target'
-      ? `${r.requester.name} asked you to cover ${shiftWords(r.shift)}.`
-      : viewer === 'requester'
-        ? `Asked ${target} to cover it.`
-        : `${r.requester.name} asked ${target} to cover ${shiftWords(r.shift)}.`;
-  }
-  return viewer === 'requester'
-    ? 'Asked Lemon Fizz to arrange cover.'
-    : `${r.requester.name} needs cover for ${shiftWords(r.shift)}.`;
-}
+const shiftWords = coverShiftWords;
+const deadlineWords = coverDeadlineWords;
 
 // ─── Asking for cover ───────────────────────────────────────────────────────
 
@@ -353,15 +319,11 @@ export function CoverRequestsTab() {
                 <span className="small">{describeCover(r, 'requester')}</span>
                 <span className="small muted">
                   {open
-                    ? r.status === 'escalated'
-                      ? 'Past its deadline, so the admins have it. The shift is still yours until someone takes it.'
-                      : r.option === 'lfc'
-                        ? "The Lemon Fizz admins have it. The shift is still yours until it's covered."
-                        : `Waiting for an answer, until ${deadlineWords(r)}.`
-                    : `${r.resolution ?? STATUS_LABELS[r.status]}, ${relative(r.resolvedAt ?? r.createdAt)}.`}
+                    ? coverProgressWords(r)
+                    : `${r.resolution ?? COVER_STATUS_LABELS[r.status]}, ${relative(r.resolvedAt ?? r.createdAt)}.`}
                 </span>
               </div>
-              <span className={open ? 'pill pill-lemon' : 'pill'}>{STATUS_LABELS[r.status]}</span>
+              <span className={open ? 'pill pill-lemon' : 'pill'}>{COVER_STATUS_LABELS[r.status]}</span>
               {open ? (
                 <Button
                   size="sm"
@@ -432,7 +394,7 @@ export function CoverAdminPage() {
                 {r.note ? <span className="small">"{r.note}"</span> : null}
               </div>
               <span className={r.status === 'escalated' ? 'pill pill-danger' : 'pill pill-lemon'}>
-                {STATUS_LABELS[r.status]}
+                {COVER_STATUS_LABELS[r.status]}
               </span>
               <div className="row" style={{ '--gap': '0.4rem' } as React.CSSProperties}>
                 <Button size="sm" onClick={() => setClosing(r)}>

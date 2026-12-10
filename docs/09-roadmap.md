@@ -97,7 +97,7 @@ Next in M2: soft preferences, background runs with live progress, and conversati
 
 ### M3 progress
 
-- **Unable to work this shift** on the web: from any upcoming shift, a vendor asks someone they've
+- **Unable to work this shift** on the web and the phone: from any upcoming shift, a vendor asks someone they've
   arranged to take it, offers a swap for one of a colleague's shifts (only people who can work on both
   rosters and are free then are offered), or asks Lemon Fizz to cover. The shift stays theirs until
   someone accepts. The person asked answers from a _Cover_ tab on My shifts; admins see Lemon Fizz
@@ -106,8 +106,8 @@ Next in M2: soft preferences, background runs with live progress, and conversati
   crediting rules (swap: each business the shift it works; replacement and Lemon Fizz cover: the
   original business, marked). Every step notifies the people involved.
 
-Next in M3: the same on the phone, paid cover (option C), then announcements, chat attachments, the
-Knowledge Hub, forms and tasks.
+Next in M3: paid cover (option C), then announcements, chat attachments, the Knowledge Hub, forms and
+tasks.
 
 ### Effect of Claire's clarifications
 

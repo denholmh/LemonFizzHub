@@ -6,6 +6,7 @@ import {
   addDays,
   type CoverRequestDto,
   dayLabel,
+  describeCover,
   hoursLabel,
   longDayLabel,
   type OpenShiftDto,
@@ -37,7 +38,7 @@ import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { byDate, errorMessage, myShiftKeys, percent, today } from '../lib/rostering';
 import { CalendarLinkButton } from './CalendarLink';
-import { CoverDialog, CoverRequestsTab, describeCover, useCover } from './Cover';
+import { CoverDialog, CoverRequestsTab, useCover } from './Cover';
 
 type Tab = 'upcoming' | 'open' | 'cover' | 'availability' | 'hours';
 const TABS: [Tab, string][] = [
