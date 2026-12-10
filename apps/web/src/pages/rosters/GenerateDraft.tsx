@@ -433,8 +433,10 @@ function AdjustDraft({ run, roster }: { run: RosterRunDto; roster: RosterDto }) 
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RuleInterpretationDto | null>(null);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
-  const from = run.from < today() ? today() : run.from;
-  const canRedraft = run.to >= today() && !!roster.shop;
+  // Dates are YYYY-MM-DD strings, so the later one sorts last; past days can't be drafted.
+  const now = today();
+  const from = [run.from, now].sort()[1] ?? run.from;
+  const canRedraft = run.to >= now && !!roster.shop;
 
   async function suggest(e: FormEvent) {
     e.preventDefault();
