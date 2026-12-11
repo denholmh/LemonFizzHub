@@ -177,6 +177,9 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   plan and private notes stay out). Every export is recorded in the audit log. The roster week also
   prints on one landscape page for the shop wall.
 
+- **Who's on with me:** each shift on My shifts (web and phone) says who else is on that roster that
+  day and when ("With Priya Nair (10am–1pm) and Bec Carmody (1pm–4pm)"), for handovers.
+
 - **My business** (web menu and the phone's _More_ tab, for vendors): the business's people with their
   contact details, the shops it trades at, its hours this block at each shop, and who is on which
   shift in the next two weeks, including anyone covering for it, with whether each is confirmed, and

@@ -4,6 +4,7 @@ import {
   type CoverRequestDto,
   colors,
   coverProgressWords,
+  coworkersWords,
   dayLabel,
   describeCover,
   hoursLabel,
@@ -268,6 +269,7 @@ function MyShiftCard({
           shiftPlace(shift),
           ...details,
           shift.notes,
+          coworkersWords(shift.coworkers),
           credited,
           status,
         ]
@@ -284,6 +286,7 @@ function MyShiftCard({
         <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{shiftPlace(shift)}</Text>
         {details.length ? <Muted>{details.join(' · ')}</Muted> : null}
         {shift.notes ? <Text style={{ fontSize: 15, color: colors.ink }}>{shift.notes}</Text> : null}
+        {coworkersWords(shift.coworkers) ? <Muted>{coworkersWords(shift.coworkers)}</Muted> : null}
         {credited ? <Muted>{credited}</Muted> : null}
         {cover ? <Muted>{`${describeCover(cover, 'requester')} ${coverProgressWords(cover)}`}</Muted> : null}
       </View>

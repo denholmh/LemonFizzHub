@@ -78,4 +78,32 @@ describe('my business', () => {
     });
     expect(upcoming.some((s) => s.id === theirs.id)).toBe(false);
   });
+
+  it("shows who else is on the roster the same day, on a vendor's own shifts", async () => {
+    const rosters = (await api<RosterDto[]>(env, 'GET', '/rosters', as(claire))).body;
+    const blackwood = rosters.find((r) => r.name === 'Blackwood')?.id;
+    const date = addDays(todayIn('Australia/Adelaide'), 9);
+    for (const [userId, start, end] of [
+      [maya.user.id, '06:00', '08:00'],
+      [lucy.user.id, '08:00', '09:00'],
+    ] as const) {
+      const made = await api(env, 'POST', `/rosters/${blackwood}/shifts`, {
+        ...as(claire),
+        body: { date, start, end, assignee: { userId, override: true } },
+      });
+      expect(made.status).toBe(201);
+    }
+    await api(env, 'POST', `/rosters/${blackwood}/publish`, {
+      ...as(claire),
+      body: { from: date, to: date },
+    });
+    const mine = (await api<ShiftDto[]>(env, 'GET', `/me/shifts?from=${date}&to=${date}`, as(maya))).body;
+    const early = mine.find((s) => s.start === '06:00');
+    expect(early?.coworkers?.find((c) => c.user.id === lucy.user.id)).toEqual({
+      user: { id: lucy.user.id, name: 'Lucy Hartmann' },
+      start: '08:00',
+      end: '09:00',
+    });
+    expect(early?.coworkers?.some((c) => c.user.id === maya.user.id)).toBe(false);
+  });
 });

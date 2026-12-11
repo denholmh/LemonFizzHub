@@ -18,6 +18,7 @@ import {
   shortTime,
   TIME_RE,
   timeOf,
+  timeRangeLabel,
   WEEKDAY_NAMES,
   type Weekday,
 } from './time';
@@ -115,6 +116,28 @@ export interface ShiftWarning {
   message: string;
 }
 
+/** Someone else on the same roster the same day. */
+export interface CoworkerDto {
+  user: UserRef;
+  start: string;
+  end: string;
+}
+
+/** "With Elise Moreau (1pm–4:30pm) and Bec Carmody (9:30am–1pm)", or null when on their own. */
+export function coworkersWords(coworkers: CoworkerDto[] | undefined): string | null {
+  if (!coworkers?.length) return null;
+  const sorted = [...coworkers].sort((a, b) => a.start.localeCompare(b.start));
+  const named = sorted.slice(0, 3).map((c) => `${c.user.name} (${timeRangeLabel(c.start, c.end)})`);
+  const more = sorted.length - named.length;
+  const list =
+    more > 0
+      ? `${named.join(', ')} and ${more} more`
+      : named.length > 1
+        ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`
+        : (named[0] ?? '');
+  return `With ${list}`;
+}
+
 export interface ShiftDto {
   id: string;
   roster: NamedRef;
@@ -134,6 +157,8 @@ export interface ShiftDto {
   assignee: ShiftAssigneeDto | null;
   /** Admin views only. */
   warnings?: ShiftWarning[];
+  /** My shifts only: who else is on that roster that day, for handovers. */
+  coworkers?: CoworkerDto[];
 }
 
 export type AvailabilityFit = 'available' | 'outside_window' | 'unavailable';

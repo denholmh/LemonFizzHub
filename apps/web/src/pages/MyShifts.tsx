@@ -5,6 +5,7 @@ import {
   type AvailabilityRequest,
   addDays,
   type CoverRequestDto,
+  coworkersWords,
   dayLabel,
   describeCover,
   hoursLabel,
@@ -30,6 +31,7 @@ import {
   StickyNote,
   Trash,
   TriangleAlert,
+  Users,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -262,6 +264,12 @@ function MyShiftCard({
         {shift.notes ? (
           <span className="small">
             <StickyNote aria-hidden style={{ width: '0.85rem', verticalAlign: '-0.1rem' }} /> {shift.notes}
+          </span>
+        ) : null}
+        {coworkersWords(shift.coworkers) ? (
+          <span className="small muted">
+            <Users aria-hidden style={{ width: '0.85rem', verticalAlign: '-0.1rem' }} />{' '}
+            {coworkersWords(shift.coworkers)}
           </span>
         ) : null}
         {shift.assignee?.creditedShop && shift.assignee.creditedShop.id !== shift.shop?.id ? (

@@ -3,6 +3,7 @@ import {
   acknowledgeSchema,
   addDays,
   assignSchema,
+  type CoworkerDto,
   createShiftSchema,
   type DraftProgressDto,
   type DraftStatusDto,
@@ -522,7 +523,7 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       to: q.to ?? addDays(today, 76),
     });
     const bounds = rangeBounds(range.from, range.to, tzOr(null));
-    return listShifts(
+    const mine = await listShifts(
       ctx.db,
       and(
         eq(shiftAssignments.userId, actor.id),
@@ -531,6 +532,25 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
         lt(shifts.startsAt, bounds.to),
       ),
     );
+    if (mine.length === 0) return mine;
+    // Who else is on each roster those days, for handovers.
+    const others = await listShifts(
+      ctx.db,
+      and(
+        inArray(shifts.rosterId, [...new Set(mine.map((s) => s.roster.id))]),
+        eq(shifts.status, 'published'),
+        ne(shiftAssignments.userId, actor.id),
+        gte(shifts.startsAt, bounds.from),
+        lt(shifts.startsAt, bounds.to),
+      ),
+    );
+    const byDay = new Map<string, CoworkerDto[]>();
+    for (const o of others) {
+      if (!o.assignee) continue;
+      const key = `${o.roster.id} ${o.date}`;
+      byDay.set(key, [...(byDay.get(key) ?? []), { user: o.assignee.user, start: o.start, end: o.end }]);
+    }
+    return mine.map((s) => ({ ...s, coworkers: byDay.get(`${s.roster.id} ${s.date}`) ?? [] }));
   });
 
   app.post('/me/shifts/acknowledge', async (req, reply) => {
