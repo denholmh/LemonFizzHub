@@ -44,10 +44,21 @@ the web roster builder):
   shop or every shop: longest and shortest shift, most shifts and hours a week (counting shifts
   already booked that week anywhere), clear days between shifts across shops, earliest start and
   latest finish. Several rules of a kind combine to the strictest. A personal longest shift below the
-  roster's shortest brings that person's shortest down with it. Rules are admin-only, reasons
-  included; a rule for every shop needs roster permission at every shop.
+  roster's shortest brings that person's shortest down with it. Admins set rules, reasons included;
+  a rule for every shop needs roster permission at every shop.
+- **Limits people set themselves** (_Your limits_, under availability on the web and the phone):
+  the longest shift they can do and the most hours a week, which hold everywhere like any rule, and
+  the hours they'd like a week. They're saved as rules for every shop marked _Set by them_; admins see
+  them on the Rules tab but can't change or remove them, and add their own rule where they need a
+  stricter one (the strictest applies). The person sees what Lemon Fizz has set for them as well.
+- **Hours they'd like a week:** a preference, set by the person or an admin. Within a business, the
+  draft shares the business's hours out towards what each person would like, less what they already
+  have that week (for part of a week, that part's share of it). It ranks after coverage and each
+  business's fair share: it decides who in the business works, never how much the business gets.
+  Going over costs twice as much as falling short.
 - **Preferences** (also on the _Rules_ tab, marked _Preference_): days someone would rather not work
-  or likes working, and times they'd rather not start before or finish after. The engine prices them
+  or likes working, times they'd rather not start before or finish after, and the hours they'd like a
+  week. The engine prices them
   just below fairness and far below coverage, so they mostly decide who works which day (swapping days
   between people costs no fairness). The draft summary lists any shift that goes against a preference
   because nobody else could do it, and a shift placed by hand on such a day shows a gentle note rather

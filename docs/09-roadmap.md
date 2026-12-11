@@ -98,6 +98,10 @@ engine, and a browser check):
   start before or finish after. The draft keeps them when it can, after coverage and fair shares, and
   lists any it couldn't; the AI assistant turns "fewer Saturdays for Sam" into one.
 
+- **Limits people set themselves:** under availability, on the web and the phone, a vendor sets the
+  longest shift they can do and the most hours a week (rules everyone follows, which only they change)
+  and the hours they'd like a week, which drafts aim for when sharing out their business's hours.
+
 - **Changing a draft:** the draft summary has _Change this draft_. With the assistant, the admin says
   what to change in plain words, ticks the suggested rules and preferences, and the same dates are
   drafted again with them; without it, _Draft these dates again_ after adding rules or locking shifts.

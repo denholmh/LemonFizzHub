@@ -1,5 +1,12 @@
-import { type RosterRuleDto, type RuleKind, ruleSchema } from '@lemonfizz/shared';
-import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import {
+  describeRule,
+  type MyLimitsDto,
+  myLimitsSchema,
+  type RosterRuleDto,
+  type RuleKind,
+  ruleSchema,
+} from '@lemonfizz/shared';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -8,7 +15,7 @@ import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
 import type { DbOrTx } from '../db/client';
 import { businesses, rosterRules, shops, users } from '../db/schema';
-import { badRequest, forbidden, notFound, parse } from '../lib/errors';
+import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 
 const idParams = z.object({ id: z.uuid() });
@@ -33,6 +40,8 @@ export interface PersonRules {
   preferDays?: number[];
   softStart?: number;
   softFinish?: number;
+  /** Hours they'd like a week, in minutes: drafts aim for it. */
+  preferMinutesPerWeek?: number;
 }
 
 type HardKey = Exclude<keyof PersonRules, 'avoidDays' | 'preferDays'>;
@@ -50,6 +59,7 @@ const STRICTEST: Record<
   latest_finish: ['latestFinish', Math.min],
   avoid_start_before: ['softStart', Math.max],
   avoid_finish_after: ['softFinish', Math.min],
+  prefer_hours_per_week: ['preferMinutesPerWeek', Math.min],
 };
 
 /**
@@ -131,6 +141,7 @@ async function listRules(db: DbOrTx, where: ReturnType<typeof and>): Promise<Ros
     reason: rule.reason,
     updatedBy: rule.updatedBy ? { id: rule.updatedBy, name: updatedByName ?? '' } : null,
     updatedAt: rule.updatedAt.toISOString(),
+    self: rule.self,
   }));
 }
 
@@ -189,6 +200,7 @@ export function ruleRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = parse(idParams, req.params);
     const input = parse(ruleSchema, req.body);
     const rule = await loadRule(ctx.db, id);
+    if (rule.self) throw conflict(SELF_SET);
     if (!canManageAt(actor, rule.shopId) || !canManageAt(actor, input.shopId)) throw forbidden();
     await checkTargets(ctx.db, input);
     await ctx.db
@@ -204,8 +216,82 @@ export function ruleRoutes(app: FastifyInstance, ctx: AppContext) {
     const actor = requireActor(req);
     const { id } = parse(idParams, req.params);
     const rule = await loadRule(ctx.db, id);
+    if (rule.self) throw conflict(SELF_SET);
     if (!canManageAt(actor, rule.shopId)) throw forbidden();
     await ctx.db.delete(rosterRules).where(eq(rosterRules.id, id));
     return reply.code(204).send();
   });
+
+  /** What someone has said about themselves, and what Lemon Fizz has set for them as well. */
+  app.get('/me/limits', async (req): Promise<MyLimitsDto> => myLimits(requireActor(req)));
+
+  /**
+   * Their own limits and the hours they'd like, saved as rules that only they change. The firm
+   * ones hold for drafts and for hand-made changes; the hours they'd like are what drafts aim for.
+   */
+  app.put('/me/limits', async (req): Promise<MyLimitsDto> => {
+    const actor = requireActor(req);
+    const input = parse(myLimitsSchema, req.body);
+    const wanted: [RuleKind, number | null][] = [
+      ['max_shift', input.maxShiftMinutes],
+      ['max_hours_per_week', input.maxWeeklyMinutes],
+      ['prefer_hours_per_week', input.preferredWeeklyMinutes],
+    ];
+    await ctx.db.transaction(async (tx) => {
+      for (const [kind, value] of wanted) {
+        const mine = and(
+          eq(rosterRules.userId, actor.id),
+          eq(rosterRules.kind, kind),
+          eq(rosterRules.self, true),
+        );
+        if (value === null) {
+          await tx.delete(rosterRules).where(mine);
+          continue;
+        }
+        await tx
+          .insert(rosterRules)
+          .values({
+            id: newId(),
+            kind,
+            value,
+            userId: actor.id,
+            self: true,
+            reason: 'Set by them on their availability',
+            updatedBy: actor.id,
+          })
+          .onConflictDoUpdate({
+            target: [rosterRules.userId, rosterRules.kind],
+            targetWhere: eq(rosterRules.self, true),
+            set: { value, updatedBy: actor.id, updatedAt: new Date() },
+          });
+      }
+    });
+    return myLimits(actor);
+  });
+
+  async function myLimits(actor: Actor): Promise<MyLimitsDto> {
+    const rows = await ctx.db
+      .select({ rule: rosterRules, shopName: shops.name })
+      .from(rosterRules)
+      .leftJoin(shops, eq(shops.id, rosterRules.shopId))
+      .where(
+        or(
+          eq(rosterRules.userId, actor.id),
+          actor.businessIds.length ? inArray(rosterRules.businessId, actor.businessIds) : undefined,
+          and(isNull(rosterRules.userId), isNull(rosterRules.businessId)),
+        ),
+      );
+    const own = (kind: RuleKind) => rows.find((r) => r.rule.self && r.rule.kind === kind)?.rule.value ?? null;
+    return {
+      maxShiftMinutes: own('max_shift'),
+      maxWeeklyMinutes: own('max_hours_per_week'),
+      preferredWeeklyMinutes: own('prefer_hours_per_week'),
+      fromLemonFizz: rows
+        .filter((r) => !r.rule.self)
+        .map((r) => `${describeRule(r.rule.kind, r.rule.value)}${r.shopName ? ` at ${r.shopName}` : ''}`),
+    };
+  }
 }
+
+const SELF_SET =
+  'They set this themselves on their availability, so only they can change it. Add your own rule if you need a stricter one.';

@@ -87,6 +87,8 @@ import type {
   MyBusinessDto,
   MyFormDto,
   MyHoursDto,
+  MyLimitsDto,
+  MyLimitsRequest,
   MyRenewalDto,
   MyTaskDto,
   NamedRef,
@@ -611,6 +613,9 @@ export function createApiClient(options: ApiClientOptions) {
       mine: () => request<AvailabilityDto>('GET', '/me/availability'),
       save: (availability: AvailabilityRequest) =>
         request<AvailabilityDto>('PUT', '/me/availability', availability),
+      /** Their own firm limits and the hours they'd like a week. */
+      limits: () => request<MyLimitsDto>('GET', '/me/limits'),
+      saveLimits: (body: MyLimitsRequest) => request<MyLimitsDto>('PUT', '/me/limits', body),
       /** Marks whole days as unavailable, keeping everything else. */
       blockOut: (body: BlockOutRequest) =>
         request<AvailabilityDto>('POST', '/me/availability/block-out', body),

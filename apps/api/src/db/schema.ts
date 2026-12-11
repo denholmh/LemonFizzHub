@@ -574,11 +574,14 @@ export const rosterRules = pgTable(
     businessId: uuid().references(() => businesses.id, { onDelete: 'cascade' }),
     shopId: uuid().references(() => shops.id, { onDelete: 'cascade' }),
     reason: text(),
+    /** Set by the person themselves on their availability; only they change it. */
+    self: boolean().notNull().default(false),
     updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    uniqueIndex('roster_rules_self_key').on(t.userId, t.kind).where(sql`${t.self}`),
     index('roster_rules_shop_idx').on(t.shopId),
     index('roster_rules_user_idx').on(t.userId),
     index('roster_rules_business_idx').on(t.businessId),

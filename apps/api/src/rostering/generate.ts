@@ -350,11 +350,31 @@ export async function generateDraft(
     }
     if (rules.softStart !== undefined) person.softStart = rules.softStart;
     if (rules.softFinish !== undefined) person.softFinish = rules.softFinish;
-    if (rules.maxShiftsPerWeek !== undefined || rules.maxMinutesPerWeek !== undefined) {
+    if (
+      rules.maxShiftsPerWeek !== undefined ||
+      rules.maxMinutesPerWeek !== undefined ||
+      rules.preferMinutesPerWeek !== undefined
+    ) {
       person.weeks = weeks.map((week) => {
         const already = booked.get(`${id}:${week}`) ?? { shifts: 0, minutes: 0 };
+        const dates = engineDays.filter((d) => startOfWeek(d.date) === week).map((d) => d.date);
+        // Calendar days of this week being drafted, open or not.
+        const drafted = Array.from({ length: 7 }, (_, i) => addDays(week, i)).filter(
+          (d) => d >= input.from && d <= input.to,
+        ).length;
         return {
-          dates: engineDays.filter((d) => startOfWeek(d.date) === week).map((d) => d.date),
+          dates,
+          // The hours they'd like, less what they already have that week; for a part of a week,
+          // no more than that part's share, so one drafted day doesn't take the whole week's.
+          ...(rules.preferMinutesPerWeek !== undefined && {
+            preferMinutes: Math.max(
+              0,
+              Math.min(
+                rules.preferMinutesPerWeek - already.minutes,
+                Math.round((rules.preferMinutesPerWeek * drafted) / 7),
+              ),
+            ),
+          }),
           ...(rules.maxShiftsPerWeek !== undefined && {
             maxShifts: Math.max(0, rules.maxShiftsPerWeek - already.shifts),
           }),

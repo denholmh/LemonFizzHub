@@ -500,6 +500,7 @@ export const RULE_KINDS = [
   'prefer_day',
   'avoid_start_before',
   'avoid_finish_after',
+  'prefer_hours_per_week',
 ] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
 
@@ -509,6 +510,7 @@ export const SOFT_RULE_KINDS: readonly RuleKind[] = [
   'prefer_day',
   'avoid_start_before',
   'avoid_finish_after',
+  'prefer_hours_per_week',
 ];
 export const isSoftRule = (kind: RuleKind) => SOFT_RULE_KINDS.includes(kind);
 
@@ -524,6 +526,7 @@ export const RULE_KIND_LABELS: Record<RuleKind, string> = {
   prefer_day: 'Likes working on a day',
   avoid_start_before: 'Rather not start before',
   avoid_finish_after: 'Rather not finish after',
+  prefer_hours_per_week: 'Hours they would like a week',
 };
 
 /** Allowed values per kind: [min, max, step]. */
@@ -539,6 +542,7 @@ export const RULE_LIMITS: Record<RuleKind, [number, number, number]> = {
   prefer_day: [1, 7, 1],
   avoid_start_before: [0, 23 * 60 + 45, 15],
   avoid_finish_after: [15, 24 * 60, 15],
+  prefer_hours_per_week: [30, 7 * 24 * 60, 30],
 };
 
 /** "Shifts of 2h at most", "At least 1 clear day between shifts", "Starts 10am or later". */
@@ -567,6 +571,8 @@ export function describeRule(kind: RuleKind, value: number): string {
       return `Would rather not start before ${clock(value)}`;
     case 'avoid_finish_after':
       return `Would rather not finish after ${clock(value)}`;
+    case 'prefer_hours_per_week':
+      return `Would like about ${hoursLabel(value)} a week`;
   }
 }
 
@@ -617,7 +623,44 @@ export interface RosterRuleDto {
   reason: string | null;
   updatedBy: UserRef | null;
   updatedAt: string;
+  /** Set by the person themselves, on their availability: only they change it. */
+  self: boolean;
 }
+
+/**
+ * What someone says about themselves on their availability: firm limits the roster never goes
+ * past, and the hours they'd like, which drafts aim for. Null for none.
+ */
+export interface MyLimitsDto {
+  maxShiftMinutes: number | null;
+  maxWeeklyMinutes: number | null;
+  preferredWeeklyMinutes: number | null;
+  /** Limits Lemon Fizz has set for them as well, in words: the strictest of each applies. */
+  fromLemonFizz: string[];
+}
+
+const limitMinutes = (max: number) =>
+  z
+    .number()
+    .int()
+    .min(30)
+    .max(max)
+    .refine((n) => n % 30 === 0, { message: 'Use half hours' })
+    .nullable();
+export const myLimitsSchema = z
+  .object({
+    maxShiftMinutes: limitMinutes(12 * 60),
+    maxWeeklyMinutes: limitMinutes(7 * 24 * 60),
+    preferredWeeklyMinutes: limitMinutes(7 * 24 * 60),
+  })
+  .refine(
+    (l) =>
+      l.preferredWeeklyMinutes === null ||
+      l.maxWeeklyMinutes === null ||
+      l.preferredWeeklyMinutes <= l.maxWeeklyMinutes,
+    { message: 'The hours you’d like can’t be more than your most', path: ['preferredWeeklyMinutes'] },
+  );
+export type MyLimitsRequest = z.input<typeof myLimitsSchema>;
 
 // ─── Cover ───────────────────────────────────────────────────────────────────
 

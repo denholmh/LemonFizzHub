@@ -63,6 +63,7 @@ Preferences, which the roster keeps when it can but may break to cover the shop:
 - prefer_day: a day of the week they like working, 1 = Monday to 7 = Sunday. One rule per day.
 - avoid_start_before: they'd rather not start before this time, minutes after midnight (e.g. "prefers to start after 10" = 600)
 - avoid_finish_after: they'd rather not finish after this time, minutes after midnight
+- prefer_hours_per_week: the hours a week they'd like to work, in minutes (e.g. "would like about 6 hours a week" = 360). The roster aims for it but the business's hours come first.
 
 Use a preference when the admin says "prefer", "rather", "if possible", "fewer" or "likes"; use a hard rule when they say "can't", "never", "must" or "only".
 

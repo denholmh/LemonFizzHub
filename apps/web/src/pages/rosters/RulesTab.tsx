@@ -104,6 +104,7 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
                   <td>
                     {describeRule(r.kind, r.value)}
                     {isSoftRule(r.kind) ? <span className="tag soft-tag">Preference</span> : null}
+                    {r.self ? <span className="tag">Set by them</span> : null}
                   </td>
                   <td>{r.shop ? r.shop.name : 'Every shop'}</td>
                   <td>{r.reason ?? <span className="muted">–</span>}</td>
@@ -112,7 +113,9 @@ export function RulesTab({ roster }: { roster: RosterDto }) {
                     {r.updatedBy ? ` by ${r.updatedBy.name}` : ''}
                   </td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {canChange(r) ? (
+                    {r.self ? (
+                      <span className="small muted">Only they can change it</span>
+                    ) : canChange(r) ? (
                       <>
                         <IconButton
                           label={`Edit rule for ${r.user?.name ?? r.business?.name ?? 'everyone'}`}
@@ -404,6 +407,7 @@ const DEFAULT_VALUES: Record<RuleKind, number> = {
   prefer_day: 6,
   avoid_start_before: 10 * 60,
   avoid_finish_after: 15 * 60,
+  prefer_hours_per_week: 6 * 60,
 };
 
 /** The right control for each kind of rule. */
@@ -465,14 +469,14 @@ function ValueInput({
     );
   }
   const options: number[] = [];
-  const upper = kind === 'max_hours_per_week' ? 60 * 60 : max;
+  const upper = kind === 'max_hours_per_week' || kind === 'prefer_hours_per_week' ? 60 * 60 : max;
   for (let v = min; v <= upper; v += step) options.push(v);
   const label =
     kind === 'max_shifts_per_week'
       ? 'Shifts'
       : kind === 'rest_days'
         ? 'Days'
-        : kind === 'max_hours_per_week'
+        : kind === 'max_hours_per_week' || kind === 'prefer_hours_per_week'
           ? 'Hours'
           : 'Length';
   return (

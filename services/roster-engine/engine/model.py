@@ -17,7 +17,7 @@ Times are minutes after local midnight on each date. Hard rules (never broken):
 Everything else is weighted in the objective, in this order: covering the opening hours,
 then keeping every business close to its target (shortfalls spread in proportion, so nobody
 lands far from the rest), then people's preferences (days they'd rather not or like to work,
-times they'd rather not start before or finish after), then staying close to the last draft of
+times they'd rather not start before or finish after, the hours they'd like each week), then staying close to the last draft of
 these dates (`previous`: the same people on the same days, ideally at the same times), then
 fewer, longer shifts. Preferences mostly decide who works which day: swapping days between people
 costs no fairness at all. Staying close to the last draft means drafting again after a small change
@@ -47,6 +47,11 @@ SHIFT_WEIGHT = 1
 AVOID_WEIGHT = 2
 SOFT_TIME_WEIGHT = 2
 PREFER_WEIGHT = 1
+# The hours someone would like a week, per minute above or below. Above counts a little more:
+# they asked for no more than that. Like the other preferences, it mostly decides which of a
+# business's people work, which costs the business nothing.
+PREFER_HOURS_OVER_WEIGHT = 2
+PREFER_HOURS_UNDER_WEIGHT = 1
 # Per shift, not per minute: someone kept on the same day as the last draft, and a little more at
 # the same times. Far below a preference on a 4-hour shift (480), about 30 minutes of fairness.
 STABLE_WEIGHT = 30
@@ -240,7 +245,7 @@ def solve(
 
         # Weekly limits, already less what they have booked that week.
         capacity[pid] = sum(best_on.values())
-        for week in p.get("weeks", []):
+        for wi, week in enumerate(p.get("weeks", [])):
             in_week = [(c, v) for ds in week.get("dates", []) for c, v in per_date.get(ds, [])]
             week_best = sum(best_on.get(ds, 0) for ds in week.get("dates", []))
             cap = week_best
@@ -255,6 +260,15 @@ def solve(
                     model.add(sum(c.minutes * v for c, v in in_week) <= most)
                 cap = min(cap, most)
             capacity[pid] -= week_best - cap
+            # The hours they'd like this week (already less what they have): near it is best.
+            if "preferMinutes" in week and in_week:
+                want = max(0, int(week["preferMinutes"]))
+                worked = sum(c.minutes * v for c, v in in_week)
+                above = model.new_int_var(0, sum(c.minutes for c, _ in in_week), f"pref_above_{pid}_{wi}")
+                below = model.new_int_var(0, want, f"pref_below_{pid}_{wi}")
+                model.add(worked + below - above == want)
+                soft_terms.append(PREFER_HOURS_OVER_WEIGHT * above)
+                soft_terms.append(PREFER_HOURS_UNDER_WEIGHT * below)
 
     # Cover: never more than the staffing level; shortfalls are gaps, heavily penalised.
     gap_terms = []

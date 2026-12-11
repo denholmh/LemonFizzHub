@@ -31,6 +31,7 @@ import {
   type WeeklyDraft,
   type Window,
 } from '../../components/availability';
+import { LimitsSection } from '../../components/limits';
 import {
   Button,
   Card,
@@ -174,6 +175,8 @@ function Editor({ initial }: { initial: AvailabilityDto }) {
           style={[styles.input, { minHeight: 96, paddingTop: 12, textAlignVertical: 'top' }]}
         />
         <Button label="Save availability" busy={busy} onPress={() => void save()} />
+
+        <LimitsSection />
       </ScrollView>
     );
   }

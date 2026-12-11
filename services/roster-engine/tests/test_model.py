@@ -341,6 +341,38 @@ class Preferences(unittest.TestCase):
         self.assertEqual(result["gaps"], [])
 
 
+    def test_shares_a_business_s_hours_by_what_its_people_would_like(self):
+        # One business of three covers a week (one shift a day each); Ann would like about 4 hours.
+        ds = dates(7)
+        week = (CLOSES - OPENS) * 7
+        ann = person("ann", "a", ds)
+        ann["weeks"] = [{"dates": ds, "preferMinutes": 240}]
+        prob = problem(
+            open_days(ds),
+            [ann, person("bo", "a", ds), person("cy", "a", ds)],
+            [{"id": "a", "targetMinutes": week}],
+        )
+        result = solve(prob)
+        self.assertEqual(result["gaps"], [])
+        mine = minutes_by(result, "person")
+        self.assertGreaterEqual(mine.get("ann", 0), 180)
+        self.assertLessEqual(mine.get("ann", 0), 300)
+        self.assertEqual(sum(mine.values()), week)
+
+    def test_the_business_s_share_comes_before_the_hours_someone_would_like(self):
+        # Ann is her business's only person and would like 4 hours, but it owes 14.
+        ds = dates(7)
+        ann = person("ann", "a", ds)
+        ann["weeks"] = [{"dates": ds, "preferMinutes": 240}]
+        prob = problem(
+            open_days(ds),
+            [ann, person("bo", "b", ds)],
+            [{"id": "a", "targetMinutes": 14 * 60}, {"id": "b", "targetMinutes": (CLOSES - OPENS) * 7 - 14 * 60}],
+        )
+        result = solve(prob)
+        self.assertGreater(minutes_by(result, "person").get("ann", 0), 240)
+
+
 def slow_problem(**options):
     """Four weeks, two on at once, 24 people in six businesses: the first draft takes a moment."""
     ds = dates(28)

@@ -33,9 +33,9 @@ import {
   TriangleAlert,
   Users,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Button, EmptyState, IconButton, PageHeader, Spinner, useToast } from '../components/ui';
+import { Button, EmptyState, FormError, IconButton, PageHeader, Spinner, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { availabilityRequestKey, byDate, errorMessage, myShiftKeys, percent, today } from '../lib/rostering';
@@ -103,7 +103,10 @@ export function MyShiftsPage() {
         <CoverRequestsTab />
       ) : tab === 'availability' ? (
         availability.data ? (
-          <AvailabilityEditor initial={availability.data} />
+          <div className="stack" style={{ '--gap': '1.5rem' } as React.CSSProperties}>
+            <AvailabilityEditor initial={availability.data} />
+            <LimitsCard />
+          </div>
         ) : (
           <Spinner />
         )
@@ -750,4 +753,127 @@ function toExceptions(a: AvailabilityDto): ExceptionDraft[] {
       end: x.end ?? '13:00',
       note: x.note ?? '',
     }));
+}
+
+/** Half hours up to 12, then whole hours: the choices for a length of time. */
+const hourChoices = (most: number) => {
+  const out: number[] = [];
+  for (let m = 60; m <= most; m += m < 12 * 60 ? 30 : 60) out.push(m);
+  return out;
+};
+
+/**
+ * Their own limits: the longest shift they can do and the most hours a week, which the roster never
+ * goes past, and the hours they'd like, which drafts aim for once their business's hours are shared.
+ */
+function LimitsCard() {
+  const id = useId();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const limits = useQuery({ queryKey: ['my-limits'], queryFn: api.availability.limits });
+  const [shift, setShift] = useState('');
+  const [weekly, setWeekly] = useState('');
+  const [prefer, setPrefer] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!limits.data) return;
+    setShift(limits.data.maxShiftMinutes ? String(limits.data.maxShiftMinutes) : '');
+    setWeekly(limits.data.maxWeeklyMinutes ? String(limits.data.maxWeeklyMinutes) : '');
+    setPrefer(limits.data.preferredWeeklyMinutes ? String(limits.data.preferredWeeklyMinutes) : '');
+  }, [limits.data]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await api.availability.saveLimits({
+        maxShiftMinutes: shift ? Number(shift) : null,
+        maxWeeklyMinutes: weekly ? Number(weekly) : null,
+        preferredWeeklyMinutes: prefer ? Number(prefer) : null,
+      });
+      queryClient.setQueryData(['my-limits'], saved);
+      toast('Saved. Rosters will keep to it.');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save your limits.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!limits.data) return limits.isPending ? <Spinner /> : null;
+  return (
+    <form className="card stack" onSubmit={save} aria-labelledby={`${id}-title`}>
+      <div>
+        <h2 id={`${id}-title`}>Your limits</h2>
+        <p className="small muted">For everyone who rosters you, at every shop. Lemon Fizz can see these.</p>
+      </div>
+      <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+        <div className="field">
+          <label htmlFor={`${id}-shift`}>Longest shift I can do</label>
+          <select
+            id={`${id}-shift`}
+            className="select"
+            value={shift}
+            onChange={(e) => setShift(e.target.value)}
+          >
+            <option value="">No limit</option>
+            {hourChoices(12 * 60).map((m) => (
+              <option key={m} value={m}>
+                {hoursLabel(m)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-weekly`}>Most hours a week</label>
+          <select
+            id={`${id}-weekly`}
+            className="select"
+            value={weekly}
+            onChange={(e) => setWeekly(e.target.value)}
+          >
+            <option value="">No limit</option>
+            {hourChoices(40 * 60).map((m) => (
+              <option key={m} value={m}>
+                {hoursLabel(m)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-prefer`}>Hours I'd like a week</label>
+          <select
+            id={`${id}-prefer`}
+            className="select"
+            value={prefer}
+            onChange={(e) => setPrefer(e.target.value)}
+          >
+            <option value="">No preference</option>
+            {hourChoices(40 * 60).map((m) => (
+              <option key={m} value={m}>
+                {hoursLabel(m)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <p className="hint">
+        You're never rostered past the first two. The hours you'd like are what drafts aim for when your
+        business's hours are shared out; your business's required hours come first.
+      </p>
+      {limits.data.fromLemonFizz.length ? (
+        <div className="small">
+          Lemon Fizz has also set: {limits.data.fromLemonFizz.join('; ')}. The stricter of each applies.
+        </div>
+      ) : null}
+      <FormError message={error} />
+      <div className="row">
+        <Button type="submit" variant="primary" busy={busy}>
+          Save my limits
+        </Button>
+      </div>
+    </form>
+  );
 }

@@ -2,6 +2,7 @@ import { colors, radii } from '@lemonfizz/shared';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   type PressableProps,
   ScrollView,
@@ -302,19 +303,24 @@ export function Stepper({
   decrementLabel?: string;
   incrementLabel?: string;
 }) {
+  // On phones it's one control that screen readers adjust by swiping. Browsers have no such
+  // control with buttons inside, so there it's a labelled group of two buttons and the value.
+  const whole =
+    Platform.OS === 'web'
+      ? ({ role: 'group', 'aria-label': label } as const)
+      : ({
+          accessible: true,
+          accessibilityRole: 'adjustable',
+          accessibilityLabel: label,
+          accessibilityValue: { text: valueLabel },
+          accessibilityActions: [{ name: 'increment' }, { name: 'decrement' }],
+          onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
+            if (e.nativeEvent.actionName === 'increment' && canIncrement) onIncrement();
+            if (e.nativeEvent.actionName === 'decrement' && canDecrement) onDecrement();
+          },
+        } as const);
   return (
-    <View
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityLabel={label}
-      accessibilityValue={{ text: valueLabel }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={(e) => {
-        if (e.nativeEvent.actionName === 'increment' && canIncrement) onIncrement();
-        if (e.nativeEvent.actionName === 'decrement' && canDecrement) onDecrement();
-      }}
-      style={{ gap: 6 }}
-    >
+    <View {...whole} style={{ gap: 6 }}>
       <Text style={styles.label}>{label}</Text>
       <View style={styles.stepper}>
         <Pressable
@@ -326,7 +332,9 @@ export function Stepper({
         >
           <Text style={styles.stepButtonText}>−</Text>
         </Pressable>
-        <Text style={styles.stepValue}>{valueLabel}</Text>
+        <Text style={styles.stepValue} accessibilityLiveRegion="polite" aria-live="polite">
+          {valueLabel}
+        </Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={incrementLabel}
