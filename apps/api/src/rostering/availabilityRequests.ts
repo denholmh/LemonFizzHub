@@ -1,6 +1,7 @@
 import {
   type AvailabilityRequestDto,
   type AvailabilityRequestPersonDto,
+  type AvailabilitySummaryDto,
   addDays,
   availabilityRequestSchema,
   dayLabel,
@@ -186,6 +187,51 @@ export function availabilityRequestRoutes(app: FastifyInstance, ctx: AppContext)
       .orderBy(desc(availabilityRequests.createdAt))
       .limit(5);
     return Promise.all(rows.map((r) => toDto(db, r, { id: shop.id, name: shop.name })));
+  });
+
+  /** Before drafting: who has never entered availability, and how the last request is going. */
+  app.get('/shops/:id/availability-summary', async (req): Promise<AvailabilitySummaryDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(shopParams, req.params);
+    const shop = await loadShop(id);
+    if (!actor.can('roster.manage', shop.id)) throw forbidden();
+    const people = await recipientsOf(db, shop.id);
+    const saved = await savedAt(
+      db,
+      people.map((p) => p.id),
+    );
+    const [last] = await db
+      .select()
+      .from(availabilityRequests)
+      .where(eq(availabilityRequests.shopId, shop.id))
+      .orderBy(desc(availabilityRequests.createdAt))
+      .limit(1);
+    const done = last
+      ? people.filter((p) => {
+          const at = saved.get(p.id);
+          return !!at && at >= last.createdAt;
+        }).length
+      : 0;
+    return {
+      total: people.length,
+      neverEntered: people
+        .filter((p) => !saved.has(p.id))
+        .map((p) => ({
+          user: { id: p.id, name: p.name },
+          businesses: p.businesses,
+          updatedAt: null,
+          done: false,
+        })),
+      lastRequest: last
+        ? {
+            id: last.id,
+            dueOn: last.dueOn,
+            createdAt: last.createdAt.toISOString(),
+            done,
+            total: people.length,
+          }
+        : null,
+    };
   });
 
   /** Asks everyone in a business that trades at the shop to check their availability by a date. */

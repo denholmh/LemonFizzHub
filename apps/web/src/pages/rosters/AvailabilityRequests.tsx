@@ -46,6 +46,7 @@ export function AvailabilityRequestDialog({
     try {
       const sent = await api.availabilityRequests.send(shop.id, { dueOn, note: note.trim() || null });
       await queryClient.invalidateQueries({ queryKey: requestsKey(shop.id) });
+      await queryClient.invalidateQueries({ queryKey: ['rosters', 'availability-summary', shop.id] });
       toast(`Asked ${plural(sent.total, 'person')} at ${shop.name}`);
       setNote('');
     } catch (err) {

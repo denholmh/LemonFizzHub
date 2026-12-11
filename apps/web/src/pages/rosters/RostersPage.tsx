@@ -435,6 +435,14 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
             setGenerating(false);
             startedDraft(draft);
           }}
+          onAsk={
+            roster.kind === 'shop' && roster.shop
+              ? () => {
+                  setGenerating(false);
+                  setAsking(true);
+                }
+              : undefined
+          }
         />
       ) : null}
 

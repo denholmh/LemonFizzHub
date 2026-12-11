@@ -1,4 +1,5 @@
 import {
+  type AvailabilitySummaryDto,
   addDays,
   type DraftProgressDto,
   type DraftStatusDto,
@@ -14,7 +15,7 @@ import {
   timeRangeLabel,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { CalendarCheck, CircleAlert, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button, Dialog, FormError, IconButton, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
@@ -39,6 +40,7 @@ export function GenerateDialog({
   open,
   onClose,
   onStarted,
+  onAsk,
 }: {
   roster: RosterDto;
   week: string;
@@ -46,8 +48,15 @@ export function GenerateDialog({
   open: boolean;
   onClose: () => void;
   onStarted: (draft: DraftProgressDto) => void;
+  /** Opens Ask for availability instead. */
+  onAsk?: () => void;
 }) {
   const id = useId();
+  const summary = useQuery({
+    queryKey: ['rosters', 'availability-summary', roster.shop?.id ?? ''],
+    queryFn: () => api.availabilityRequests.summary(roster.shop?.id ?? ''),
+    enabled: open && !!roster.shop && roster.canManage,
+  });
   /** "w2" = this week and the next; "d:2026-12-16" = one day. */
   const [span, setSpan] = useState('w1');
   const [shortest, setShortest] = useState(180);
@@ -202,6 +211,7 @@ export function GenerateDialog({
             Lock a draft first to keep it.
           </span>
         </div>
+        {summary.data ? <AvailabilityNote summary={summary.data} onAsk={onAsk} /> : null}
         <p className="small muted">
           Drafting usually takes under 15 seconds, up to 30 for four weeks. You can carry on while it works,
           and stop it early to keep the best draft so far.
@@ -209,6 +219,44 @@ export function GenerateDialog({
         <FormError message={error} />
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * Before drafting: people who never entered availability are treated as free any time, so say
+ * who, and how many haven't checked since the last request, with a way to ask.
+ */
+function AvailabilityNote({ summary, onAsk }: { summary: AvailabilitySummaryDto; onAsk?: () => void }) {
+  const never = summary.neverEntered;
+  const last = summary.lastRequest;
+  const waiting = last ? last.total - last.done : 0;
+  if (never.length === 0 && waiting === 0) return null;
+  const names = never.map((p) => p.user.name.split(' ')[0]);
+  const shown =
+    names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+  return (
+    <div className="callout">
+      <CalendarCheck aria-hidden />
+      <span>
+        {never.length ? (
+          <>
+            {never.length === 1 ? '1 person has' : `${never.length} people have`} never entered availability,
+            so the draft treats {never.length === 1 ? 'them' : 'them all'} as free any time: {shown}.{' '}
+          </>
+        ) : null}
+        {last && waiting ? (
+          <>
+            {waiting} of {last.total} haven't checked theirs since you asked on{' '}
+            {dayLabel(last.createdAt.slice(0, 10))}.{' '}
+          </>
+        ) : null}
+        {onAsk ? (
+          <button type="button" className="link-button" onClick={onAsk}>
+            Ask for availability
+          </button>
+        ) : null}
+      </span>
+    </div>
   );
 }
 

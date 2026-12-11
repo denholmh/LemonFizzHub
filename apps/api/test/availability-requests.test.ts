@@ -2,6 +2,7 @@ import {
   type AuthResponse,
   type AvailabilityDto,
   type AvailabilityRequestDto,
+  type AvailabilitySummaryDto,
   addDays,
   type MyAvailabilityRequestDto,
   type NotificationDto,
@@ -98,6 +99,25 @@ describe('availability requests', () => {
     expect(list[0]?.people.find((p) => p.user.id === maya.user.id)?.done).toBe(true);
     // Those still to check come first.
     expect(list[0]?.people[0]?.done).toBe(false);
+  });
+
+  it('sums up, before drafting, who has never entered availability and the last request', async () => {
+    const res = await api<AvailabilitySummaryDto>(
+      env,
+      'GET',
+      `/shops/${shopId('Blackwood')}/availability-summary`,
+      as(jane),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBeGreaterThan(1);
+    expect(res.body.lastRequest?.done).toBe(1);
+    expect(res.body.lastRequest?.total).toBe(res.body.total);
+    // Maya has saved hers; everyone listed has never saved theirs.
+    expect(res.body.neverEntered.some((p) => p.user.id === maya.user.id)).toBe(false);
+    expect(res.body.neverEntered.every((p) => p.updatedAt === null)).toBe(true);
+    expect(
+      (await api(env, 'GET', `/shops/${shopId('Mount Barker')}/availability-summary`, as(jane))).status,
+    ).toBe(403);
   });
 
   it('reminds those who still have not checked, the day before, once', async () => {

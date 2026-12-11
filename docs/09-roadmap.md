@@ -188,7 +188,9 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   a notification and an item in _Things to do_ on the web and phone; saving their availability, even
   unchanged, counts as checking it. Whoever hasn't by the day before gets a reminder. The admin sees
   who has and hasn't, with when each last updated, from _Ask for availability_ on the roster. People
-  who never answer are still treated as available, as now (open decision 3).
+  who never answer are still treated as available, as now (open decision 3), but _Generate draft_
+  now says who has never entered availability and how many haven't checked since the last request,
+  with a shortcut to ask.
 
 - **Notification emails:** people without the phone app get their notifications by email too (new
   shifts, reminders, cover, availability requests, forms, tasks and announcements), with a button to

@@ -19,6 +19,7 @@ import type {
   AvailabilityRequest,
   AvailabilityRequestDto,
   AvailabilityRequestInput,
+  AvailabilitySummaryDto,
   BlockDto,
   BlockRequest,
   BusinessDetailDto,
@@ -273,6 +274,9 @@ export function createApiClient(options: ApiClientOptions) {
     availabilityRequests: {
       /** Open requests for me to check my availability. */
       mine: () => request<MyAvailabilityRequestDto[]>('GET', '/me/availability-requests'),
+      /** Before drafting: who has never entered availability, and the last request's progress. */
+      summary: (shopId: string) =>
+        request<AvailabilitySummaryDto>('GET', `/shops/${shopId}/availability-summary`),
       /** Recent requests at a shop, with who has checked. */
       list: (shopId: string) =>
         request<AvailabilityRequestDto[]>('GET', `/shops/${shopId}/availability-requests`),

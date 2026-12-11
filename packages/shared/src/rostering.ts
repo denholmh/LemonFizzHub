@@ -205,6 +205,15 @@ export interface AvailabilityRequestDto {
   people: AvailabilityRequestPersonDto[];
 }
 
+/** Before drafting: who at a shop has never entered availability, and the last request's progress. */
+export interface AvailabilitySummaryDto {
+  /** People in businesses that trade at the shop. */
+  total: number;
+  /** Never entered: the draft treats them as free any time. */
+  neverEntered: AvailabilityRequestPersonDto[];
+  lastRequest: { id: string; dueOn: string; createdAt: string; done: number; total: number } | null;
+}
+
 /** An open request for the signed-in person to check their availability. */
 export interface MyAvailabilityRequestDto {
   id: string;
