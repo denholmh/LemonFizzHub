@@ -270,6 +270,24 @@ export const applyAgreementHoursSchema = z.object({
   businessIds: z.array(z.uuid()).max(500).optional(),
 });
 
+/** Rent a charge adds for a block's uplift: weekly, monthly and block rent, not one-off charges. */
+export const upliftOn = (cents: number, frequency: AgreementFrequency, percent: number) =>
+  frequency === 'once' || percent === 0 ? 0 : Math.round((cents * percent) / 100);
+
+export const RENT_STATUSES = ['nothing', 'unpaid', 'part', 'paid'] as const;
+export type RentStatus = (typeof RENT_STATUSES)[number];
+export const RENT_STATUS_LABELS: Record<RentStatus, string> = {
+  nothing: 'Nothing due',
+  unpaid: 'Not paid',
+  part: 'Part paid',
+  paid: 'Paid',
+};
+export function rentStatus(dueCents: number, paidCents: number): RentStatus {
+  if (dueCents <= 0) return 'nothing';
+  if (paidCents >= dueCents) return 'paid';
+  return paidCents > 0 ? 'part' : 'unpaid';
+}
+
 export interface RentRowDto {
   business: NamedRef;
   agreements: {
@@ -277,16 +295,66 @@ export interface RentRowDto {
     type: string;
     space: string | null;
     frequency: AgreementFrequency;
+    /** With the block's uplift. */
     dueCents: number;
+    upliftCents: number;
   }[];
+  /** What the agreements come to, with the uplift. */
+  calculatedCents: number;
+  /** A change made by hand, and why. */
+  adjustmentCents: number;
+  adjustmentNote: string | null;
+  /** Calculated plus the adjustment, never below nothing. */
   dueCents: number;
+  paidCents: number;
+  paidOn: string | null;
+  paymentNote: string | null;
+  outstandingCents: number;
+  status: RentStatus;
 }
 
 export interface RentDto {
   block: NamedRef & { startsOn: string; endsOn: string };
   shop: NamedRef;
+  upliftPercent: number;
   rows: RentRowDto[];
   totalCents: number;
+  paidCents: number;
+  outstandingCents: number;
+}
+
+export const rentUpliftSchema = z.object({ percent: z.number().int().min(0).max(200) });
+export type RentUpliftRequest = z.input<typeof rentUpliftSchema>;
+
+const signedCents = z.number().int().min(-100_000_000).max(100_000_000);
+export const rentRecordSchema = z
+  .object({
+    adjustmentCents: signedCents.default(0),
+    adjustmentNote: optionalText(500),
+    paidCents: z.number().int().min(0).max(100_000_000).default(0),
+    paidOn: date.nullish().transform((v) => v ?? null),
+    paymentNote: optionalText(500),
+  })
+  .refine((r) => r.adjustmentCents === 0 || r.adjustmentNote, {
+    message: 'Say why the rent was changed',
+    path: ['adjustmentNote'],
+  })
+  .refine((r) => r.paidCents === 0 || r.paidOn, {
+    message: 'Add the date it was paid',
+    path: ['paidOn'],
+  });
+export type RentRecordRequest = z.input<typeof rentRecordSchema>;
+
+/** A business's rent this block, as it sees it. */
+export interface MyRentDto {
+  business: NamedRef;
+  shop: NamedRef;
+  block: NamedRef & { startsOn: string; endsOn: string };
+  upliftPercent: number;
+  dueCents: number;
+  paidCents: number;
+  outstandingCents: number;
+  status: RentStatus;
 }
 
 // ─── Renewals ────────────────────────────────────────────────────────────────

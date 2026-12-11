@@ -9,7 +9,9 @@ import {
   moneyLabel,
   RENEWAL_DECISIONS,
   RENEWAL_LABELS,
+  RENT_STATUS_LABELS,
   type RenewalDecision,
+  type RentStatus,
   signatureWords,
   timeRangeLabel,
 } from '@lemonfizz/shared';
@@ -87,6 +89,7 @@ function BusinessSection({ business: b }: { business: MyBusinessDto }) {
         <ComingUp business={b} />
         <div className="stack">
           <Hours business={b} />
+          {b.rent.length ? <Rent business={b} /> : null}
           {b.agreements.length ? <Agreements business={b} /> : null}
           <People business={b} />
         </div>
@@ -246,6 +249,43 @@ function People({ business: b }: { business: MyBusinessDto }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const RENT_PILLS: Record<RentStatus, string> = {
+  nothing: 'pill',
+  unpaid: 'pill pill-danger',
+  part: 'pill pill-lemon',
+  paid: 'pill pill-leaf',
+};
+
+/** Rent at each shop this block: due, paid, and what's still to pay. */
+function Rent({ business: b }: { business: MyBusinessDto }) {
+  return (
+    <section
+      className="card stack"
+      aria-labelledby={`rent-${b.id}`}
+      style={{ '--gap': '0.5rem' } as React.CSSProperties}
+    >
+      <h3 id={`rent-${b.id}`}>Rent this block</h3>
+      <ul className="list">
+        {b.rent.map((r) => (
+          <li key={r.block.id} className="list-row">
+            <span className="grow">
+              <strong>{r.shop.name}</strong> <span className="muted">{r.block.name}</span>
+              <span className="small" style={{ display: 'block' }}>
+                {moneyLabel(r.dueCents)} due
+                {r.paidCents ? ` · ${moneyLabel(r.paidCents)} paid` : ''}
+                {r.outstandingCents && r.paidCents ? ` · ${moneyLabel(r.outstandingCents)} to pay` : ''}
+                {r.upliftPercent ? ` · includes a ${r.upliftPercent}% seasonal uplift` : ''}
+              </span>
+            </span>
+            <span className={RENT_PILLS[r.status]}>{RENT_STATUS_LABELS[r.status]}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="small muted">Something not right? Ask in your chat with Lemon Fizz.</p>
     </section>
   );
 }

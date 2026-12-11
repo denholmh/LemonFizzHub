@@ -231,8 +231,12 @@ describe('agreements', () => {
     expect((await api(env, 'GET', `/blocks/${block.id}/rent`, as(jane))).status).toBe(403);
     const csv = (await api<{ csv: string }>(env, 'GET', `/blocks/${block.id}/rent/export`, as(claire))).body
       .csv;
-    expect(csv).toContain('Business,Agreement,Space,Charged,Due this block ($)');
-    expect(csv).toContain(`Fern & Fig,Shelf,Shelf A3,week,${(due / 100).toFixed(2)}`);
+    expect(csv).toContain(
+      'Business,Agreements,From agreements ($),Changed by hand ($),Why,Due this block ($)',
+    );
+    expect(csv).toContain(
+      `Fern & Fig,"Shelf (Shelf A3), week",${(due / 100).toFixed(2)},0.00,,${(due / 100).toFixed(2)}`,
+    );
   });
 
   it('shows a vendor their own agreements, with prices, but not drafts', async () => {

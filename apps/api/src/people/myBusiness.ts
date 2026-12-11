@@ -1,7 +1,7 @@
 import type { BusinessShiftDto, MyBusinessDto } from '@lemonfizz/shared';
 import { and, asc, eq, gte, inArray, lt, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { agreementsForBusinesses } from '../agreements/routes';
+import { agreementsForBusinesses, rentForBusinesses } from '../agreements/routes';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
 import {
@@ -88,6 +88,7 @@ export function myBusinessRoutes(app: FastifyInstance, ctx: AppContext) {
       .where(and(eq(conversations.kind, 'business'), inArray(conversations.businessId, ids)));
 
     const theirAgreements = await agreementsForBusinesses(db, ctx.fileLinks, ids);
+    const rent = await rentForBusinesses(db, hours);
 
     return mine.map((b) => ({
       id: b.id,
@@ -115,6 +116,7 @@ export function myBusinessRoutes(app: FastifyInstance, ctx: AppContext) {
         ),
       conversationId: chats.find((c) => c.businessId === b.id)?.id ?? null,
       agreements: theirAgreements.filter((a) => a.business.id === b.id),
+      rent: rent.filter((r) => r.business.id === b.id),
     }));
   });
 }

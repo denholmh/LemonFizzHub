@@ -2630,3 +2630,14 @@ a.attention > span:last-child {
   border-top: 1px solid var(--border);
   padding-top: 0.75rem;
 }
+
+/* Rent: the block's totals at a glance. */
+.rent-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  font-size: 1.05rem;
+}
+.text-danger {
+  color: var(--danger);
+}

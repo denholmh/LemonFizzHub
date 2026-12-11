@@ -317,11 +317,14 @@ export const blocks = pgTable(
     renewalDeadline: day(),
     /** When the week-before reminder about it went. */
     renewalRemindedAt: timestamp({ withTimezone: true }),
+    /** Extra on weekly, monthly and block rent during this block, e.g. 20 for Christmas. */
+    rentUpliftPercent: integer().notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
     index('blocks_shop_idx').on(t.shopId, t.startsOn),
     check('blocks_dates_check', sql`${t.endsOn} >= ${t.startsOn}`),
+    check('blocks_uplift_check', sql`${t.rentUpliftPercent} between 0 and 200`),
   ],
 );
 
@@ -805,6 +808,34 @@ export const renewalDecisions = pgTable(
     decidedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('renewal_decisions_agreement_block_key').on(t.agreementId, t.blockId)],
+);
+
+/**
+ * A business's rent for a block, beyond what its agreements work out: a change made by hand (with
+ * why), and what's been paid. Only kept once an admin records something.
+ */
+export const blockRent = pgTable(
+  'block_rent',
+  {
+    blockId: uuid()
+      .notNull()
+      .references(() => blocks.id, { onDelete: 'cascade' }),
+    businessId: uuid()
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    adjustmentCents: integer().notNull().default(0),
+    adjustmentNote: text(),
+    paidCents: integer().notNull().default(0),
+    paidOn: day(),
+    paymentNote: text(),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.blockId, t.businessId] }),
+    index('block_rent_business_idx').on(t.businessId),
+    check('block_rent_paid_check', sql`${t.paidCents} >= 0`),
+  ],
 );
 
 /**

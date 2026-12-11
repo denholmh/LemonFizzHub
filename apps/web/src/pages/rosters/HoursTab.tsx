@@ -217,7 +217,7 @@ export function HoursTab({ roster }: { roster: RosterDto }) {
       </div>
       <p className="hint">
         Completed counts published shifts that have started. Hours worked at one shop can be credited to
-        another from the shift. Agreements will set required hours automatically once they're added.
+        another from the shift. Required hours can be worked out from agreements, and changed by hand.
       </p>
 
       <CommitmentDialog block={block} row={editing} onClose={() => setEditing(null)} />

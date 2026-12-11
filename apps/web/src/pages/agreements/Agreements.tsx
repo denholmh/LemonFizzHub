@@ -13,11 +13,14 @@ import {
   moneyLabel,
   type NamedRef,
   RENEWAL_LABELS,
+  RENT_STATUS_LABELS,
+  type RentRowDto,
+  type RentStatus,
   type SpaceDto,
   signatureWords,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, Download, FileSignature, Pencil, Plus, Send, Trash } from 'lucide-react';
+import { Calculator, Download, FileSignature, Pencil, Percent, Plus, Send, Trash } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { AttachmentField, MessageAttachments, usePendingFiles } from '../../components/Attachments';
 import { Button, Dialog, EmptyState, FormError, IconButton, Spinner, useToast } from '../../components/ui';
@@ -1029,14 +1032,34 @@ function AgreementHoursDialog({ block, onClose }: { block: BlockDto | null; onCl
   );
 }
 
+const RENT_PILLS: Record<RentStatus, string> = {
+  nothing: 'pill',
+  unpaid: 'pill pill-danger',
+  part: 'pill pill-lemon',
+  paid: 'pill pill-leaf',
+};
+/** "+$20.00", "−$15.00". */
+const signedMoney = (cents: number) => `${cents < 0 ? '−' : '+'}${moneyLabel(Math.abs(cents))}`;
+
+/**
+ * Rent for the block: what each business owes from its agreements (with the block's uplift, such as
+ * for Christmas), any change made by hand, what's been paid, and what's still to pay.
+ */
 function RentCard({ block }: { block: BlockDto }) {
+  const me = useMe();
   const toast = useToast();
+  const queryClient = useQueryClient();
+  const manage = can(me, 'agreements.manage', block.shopId);
   const rent = useQuery({
     queryKey: agreementKeys.rent(block.id),
     queryFn: () => api.agreements.rent(block.id),
   });
   const [exporting, setExporting] = useState(false);
-  if (!rent.data || rent.data.rows.length === 0) return null;
+  const [editing, setEditing] = useState<RentRowDto | null>(null);
+  const [upliftOpen, setUpliftOpen] = useState(false);
+  const [paying, setPaying] = useState<string | null>(null);
+  if (!rent.data || (rent.data.rows.length === 0 && rent.data.upliftPercent === 0)) return null;
+  const r = rent.data;
 
   async function exportRent() {
     setExporting(true);
@@ -1050,39 +1073,408 @@ function RentCard({ block }: { block: BlockDto }) {
     }
   }
 
+  /** Everything due, paid today. */
+  async function markPaid(row: RentRowDto) {
+    setPaying(row.business.id);
+    try {
+      const next = await api.agreements.recordRent(block.id, row.business.id, {
+        adjustmentCents: row.adjustmentCents,
+        adjustmentNote: row.adjustmentNote,
+        paidCents: row.dueCents,
+        paidOn: today(),
+        paymentNote: row.paymentNote,
+      });
+      queryClient.setQueryData(agreementKeys.rent(block.id), next);
+      toast(`${row.business.name} marked as paid`);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not record the payment.'), 'error');
+    } finally {
+      setPaying(null);
+    }
+  }
+
   return (
     <section
       className="card stack rent-card"
       aria-labelledby={`rent-${block.id}`}
-      style={{ '--gap': '0.5rem', width: '100%' } as React.CSSProperties}
+      style={{ '--gap': '0.75rem', width: '100%' } as React.CSSProperties}
     >
       <div className="card-header" style={{ marginBottom: 0 }}>
         <h3 id={`rent-${block.id}`}>Rent this block</h3>
-        <Button size="sm" icon={<Download />} busy={exporting} onClick={() => void exportRent()}>
-          Export CSV
-        </Button>
+        <span className="row wrap">
+          {manage ? (
+            <Button size="sm" icon={<Percent />} onClick={() => setUpliftOpen(true)}>
+              {r.upliftPercent ? `Uplift ${r.upliftPercent}%` : 'Add an uplift'}
+            </Button>
+          ) : null}
+          <Button size="sm" icon={<Download />} busy={exporting} onClick={() => void exportRent()}>
+            Export CSV
+          </Button>
+        </span>
       </div>
-      <p>
-        <strong>{moneyLabel(rent.data.totalCents)}</strong>{' '}
-        <span className="muted">due from {plural(rent.data.rows.length, 'business')}</span>
+      <p className="rent-totals">
+        <span>
+          <strong>{moneyLabel(r.totalCents)}</strong> <span className="muted">due</span>
+        </span>
+        <span>
+          <strong>{moneyLabel(r.paidCents)}</strong> <span className="muted">paid</span>
+        </span>
+        <span>
+          <strong className={r.outstandingCents ? 'text-danger' : undefined}>
+            {moneyLabel(r.outstandingCents)}
+          </strong>{' '}
+          <span className="muted">still to pay</span>
+        </span>
       </p>
-      <details>
-        <summary className="small">By business</summary>
-        <ul className="plain-list small">
-          {rent.data.rows.map((r) => (
-            <li key={r.business.id}>
-              <strong>{r.business.name}</strong> {moneyLabel(r.dueCents)}{' '}
-              <span className="muted">
-                ({r.agreements.map((a) => `${a.type}${a.space ? `, ${a.space}` : ''}`).join('; ')})
-              </span>
-            </li>
-          ))}
-        </ul>
-      </details>
+      {r.rows.length ? (
+        <div className="table-wrap">
+          <table className="table">
+            <caption className="visually-hidden">Rent by business for {block.name}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Business</th>
+                <th scope="col">Due</th>
+                <th scope="col">Paid</th>
+                <th scope="col">Status</th>
+                {manage ? (
+                  <th scope="col">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {r.rows.map((row) => (
+                <tr key={row.business.id}>
+                  <th scope="row">
+                    {row.business.name}
+                    <span className="small muted" style={{ display: 'block', fontWeight: 400 }}>
+                      {row.agreements.length
+                        ? row.agreements.map((a) => `${a.type}${a.space ? `, ${a.space}` : ''}`).join('; ')
+                        : 'No agreements in force'}
+                    </span>
+                  </th>
+                  <td>
+                    {moneyLabel(row.dueCents)}
+                    {row.adjustmentCents ? (
+                      <span className="small muted" style={{ display: 'block' }}>
+                        {signedMoney(row.adjustmentCents)} by hand: {row.adjustmentNote}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td>
+                    {row.paidCents ? moneyLabel(row.paidCents) : '—'}
+                    {row.paidOn ? (
+                      <span className="small muted" style={{ display: 'block' }}>
+                        {dayLabel(row.paidOn)}
+                        {row.paymentNote ? `, ${row.paymentNote}` : ''}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td>
+                    <span className={RENT_PILLS[row.status]}>
+                      {row.status === 'part'
+                        ? `${moneyLabel(row.outstandingCents)} to pay`
+                        : RENT_STATUS_LABELS[row.status]}
+                    </span>
+                  </td>
+                  {manage ? (
+                    <td>
+                      <span className="row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                        {row.outstandingCents > 0 ? (
+                          <Button
+                            size="sm"
+                            busy={paying === row.business.id}
+                            aria-label={`Mark paid: ${row.business.name}`}
+                            onClick={() => void markPaid(row)}
+                          >
+                            Mark paid
+                          </Button>
+                        ) : null}
+                        <IconButton
+                          label={`Change rent or payment for ${row.business.name}`}
+                          size="sm"
+                          onClick={() => setEditing(row)}
+                        >
+                          <Pencil />
+                        </IconButton>
+                      </span>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">No agreements are in force during this block.</p>
+      )}
       <p className="small muted">
-        What the agreements charge for the block, pro rata. Payments aren't tracked yet.
+        What the agreements charge for the block, pro rata
+        {r.upliftPercent
+          ? `, with a ${r.upliftPercent}% uplift on weekly, monthly and block rent (not one-off charges)`
+          : ''}
+        . Payments are recorded here by hand until invoicing is connected.
       </p>
+      <RentRecordDialog block={block} row={editing} onClose={() => setEditing(null)} />
+      <UpliftDialog
+        block={block}
+        open={upliftOpen}
+        current={r.upliftPercent}
+        onClose={() => setUpliftOpen(false)}
+      />
     </section>
+  );
+}
+
+function UpliftDialog({
+  block,
+  open,
+  current,
+  onClose,
+}: {
+  block: BlockDto;
+  open: boolean;
+  current: number;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [percent, setPercent] = useState(String(current));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) {
+      setPercent(String(current));
+      setError(null);
+    }
+  }, [open, current]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.agreements.setRentUplift(block.id, { percent: Number(percent) || 0 });
+      queryClient.setQueryData(agreementKeys.rent(block.id), next);
+      toast(next.upliftPercent ? `Uplift set to ${next.upliftPercent}%` : 'Uplift removed');
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not set the uplift.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={`Rent uplift, ${block.name}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={`${id}-form`} variant="primary" busy={busy}>
+            Save uplift
+          </Button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="stack" onSubmit={save}>
+        <div className="field">
+          <label htmlFor={`${id}-percent`}>Uplift (%)</label>
+          <input
+            id={`${id}-percent`}
+            className="input"
+            type="number"
+            min={0}
+            max={200}
+            step={1}
+            inputMode="numeric"
+            aria-describedby={`${id}-hint`}
+            value={percent}
+            onChange={(e) => setPercent(e.target.value)}
+            style={{ maxWidth: '8rem' }}
+          />
+          <span id={`${id}-hint`} className="hint">
+            Extra on weekly, monthly and block rent for this block only, such as 20 for Christmas. One-off
+            charges aren't uplifted. 0 for none.
+          </span>
+        </div>
+        <FormError message={error} />
+      </form>
+    </Dialog>
+  );
+}
+
+/** A change to a business's rent for the block (with why), and what it has paid. */
+function RentRecordDialog({
+  block,
+  row,
+  onClose,
+}: {
+  block: BlockDto;
+  row: RentRowDto | null;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [adjustment, setAdjustment] = useState('');
+  const [adjustmentNote, setAdjustmentNote] = useState('');
+  const [paid, setPaid] = useState('');
+  const [paidOn, setPaidOn] = useState('');
+  const [paymentNote, setPaymentNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!row) return;
+    setAdjustment(row.adjustmentCents ? (row.adjustmentCents / 100).toFixed(2) : '');
+    setAdjustmentNote(row.adjustmentNote ?? '');
+    setPaid(row.paidCents ? (row.paidCents / 100).toFixed(2) : '');
+    setPaidOn(row.paidOn ?? '');
+    setPaymentNote(row.paymentNote ?? '');
+    setError(null);
+  }, [row]);
+
+  const adjustmentCents = Math.round((Number(adjustment) || 0) * 100);
+  const due = row ? Math.max(0, row.calculatedCents + adjustmentCents) : 0;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!row) return;
+    const paidCents = Math.round((Number(paid) || 0) * 100);
+    if (adjustmentCents !== 0 && !adjustmentNote.trim()) return setError('Say why the rent was changed.');
+    if (paidCents > 0 && !paidOn) return setError('Add the date it was paid.');
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.agreements.recordRent(block.id, row.business.id, {
+        adjustmentCents,
+        adjustmentNote,
+        paidCents,
+        paidOn: paidCents > 0 ? paidOn : null,
+        paymentNote,
+      });
+      queryClient.setQueryData(agreementKeys.rent(block.id), next);
+      toast(`Saved for ${row.business.name}`);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save it.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={!!row}
+      onClose={onClose}
+      title={`Rent for ${row?.business.name ?? ''}, ${block.name}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={`${id}-form`} variant="primary" busy={busy}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="stack" onSubmit={save}>
+        <p className="small">
+          From agreements: <strong>{moneyLabel(row?.calculatedCents ?? 0)}</strong>
+          {row?.agreements.some((a) => a.upliftCents)
+            ? `, including ${moneyLabel(row.agreements.reduce((n, a) => n + a.upliftCents, 0))} uplift`
+            : ''}
+          . Due with your change: <strong>{moneyLabel(due)}</strong>.
+        </p>
+        <fieldset className="field stack" style={{ '--gap': '0.5rem' } as React.CSSProperties}>
+          <legend>Change by hand</legend>
+          <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+            <div className="field">
+              <label htmlFor={`${id}-adj`}>Amount ($)</label>
+              <input
+                id={`${id}-adj`}
+                className="input"
+                type="number"
+                step={0.01}
+                inputMode="decimal"
+                aria-describedby={`${id}-adj-hint`}
+                value={adjustment}
+                onChange={(e) => setAdjustment(e.target.value)}
+                style={{ maxWidth: '9rem' }}
+              />
+            </div>
+            <div className="field grow">
+              <label htmlFor={`${id}-adj-note`}>Why</label>
+              <input
+                id={`${id}-adj-note`}
+                className="input"
+                maxLength={500}
+                value={adjustmentNote}
+                onChange={(e) => setAdjustmentNote(e.target.value)}
+              />
+            </div>
+          </div>
+          <span id={`${id}-adj-hint`} className="hint">
+            Negative for a discount or credit, such as −20 for a week the shop was closed.
+          </span>
+        </fieldset>
+        <fieldset className="field stack" style={{ '--gap': '0.5rem' } as React.CSSProperties}>
+          <legend>Paid</legend>
+          <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+            <div className="field">
+              <label htmlFor={`${id}-paid`}>Amount paid ($)</label>
+              <input
+                id={`${id}-paid`}
+                className="input"
+                type="number"
+                min={0}
+                step={0.01}
+                inputMode="decimal"
+                value={paid}
+                onChange={(e) => setPaid(e.target.value)}
+                style={{ maxWidth: '9rem' }}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-paid-on`}>Paid on</label>
+              <input
+                id={`${id}-paid-on`}
+                className="input"
+                type="date"
+                value={paidOn}
+                onChange={(e) => setPaidOn(e.target.value)}
+              />
+            </div>
+            <Button
+              size="sm"
+              onClick={() => {
+                setPaid((due / 100).toFixed(2));
+                if (!paidOn) setPaidOn(today());
+              }}
+            >
+              Paid in full
+            </Button>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-pay-note`}>
+              Payment note <span className="muted">(optional)</span>
+            </label>
+            <input
+              id={`${id}-pay-note`}
+              className="input"
+              maxLength={500}
+              placeholder="Bank transfer, cash, Square…"
+              value={paymentNote}
+              onChange={(e) => setPaymentNote(e.target.value)}
+            />
+          </div>
+        </fieldset>
+        <FormError message={error} />
+      </form>
+    </Dialog>
   );
 }
 

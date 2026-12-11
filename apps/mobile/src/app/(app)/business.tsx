@@ -9,6 +9,7 @@ import {
   type MyRenewalDto,
   moneyLabel,
   RENEWAL_LABELS,
+  RENT_STATUS_LABELS,
   type RenewalDecision,
   signatureWords,
   timeRangeLabel,
@@ -170,6 +171,50 @@ function Business({ business: b }: { business: MyBusinessDto }) {
           })
         )}
       </Card>
+
+      {b.rent.length ? (
+        <>
+          <SectionTitle>Rent this block</SectionTitle>
+          <Card style={{ gap: 12 }}>
+            {b.rent.map((r) => (
+              <View
+                key={r.block.id}
+                accessible
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>
+                    {r.shop.name}
+                    <Text style={{ fontWeight: '400', color: colors.muted }}> · {r.block.name}</Text>
+                  </Text>
+                  <Muted>
+                    {[
+                      `${moneyLabel(r.dueCents)} due`,
+                      r.paidCents ? `${moneyLabel(r.paidCents)} paid` : null,
+                      r.outstandingCents && r.paidCents ? `${moneyLabel(r.outstandingCents)} to pay` : null,
+                      r.upliftPercent ? `includes a ${r.upliftPercent}% seasonal uplift` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Muted>
+                </View>
+                <Tag
+                  label={RENT_STATUS_LABELS[r.status]}
+                  tone={
+                    r.status === 'paid'
+                      ? 'leaf'
+                      : r.status === 'unpaid'
+                        ? 'alert'
+                        : r.status === 'part'
+                          ? 'lemon'
+                          : 'plain'
+                  }
+                />
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
 
       {b.agreements.length ? (
         <>

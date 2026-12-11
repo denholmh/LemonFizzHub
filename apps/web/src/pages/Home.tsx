@@ -4,6 +4,7 @@ import {
   dayLabel,
   hoursLabel,
   messagePreview,
+  moneyLabel,
   type TodoKind,
   timeRangeLabel,
 } from '@lemonfizz/shared';
@@ -467,7 +468,7 @@ function NeedsAttention() {
     }
   }, [d.isError, shop]);
   if (!d.data) return null;
-  const { cover, unfilled, unconfirmed, hoursShort, forms, tasks } = d.data;
+  const { cover, unfilled, unconfirmed, hoursShort, rent, forms, tasks } = d.data;
   const panels: ReactNode[] = [];
   const shopName = d.data.shops.find((s) => s.id === shop)?.name;
   const filter =
@@ -567,6 +568,32 @@ function NeedsAttention() {
           ))}
         </ul>
         <p className="small muted">Worked, rostered and drafted hours against what's required this block.</p>
+      </section>,
+    );
+  }
+  if (rent?.length) {
+    panels.push(
+      <section key="rent" className="card attention-list" aria-labelledby="rent-heading">
+        <div className="card-header">
+          <h3 id="rent-heading">Rent still to pay</h3>
+          <Link to="/rosters?tab=hours" className="small">
+            Hours and rent
+          </Link>
+        </div>
+        <ul className="list">
+          {rent.map((r) => (
+            <li key={r.block.id} className="list-row">
+              <span className="grow">
+                <strong>{r.shop.name}</strong>
+                <span className="small muted" style={{ display: 'block' }}>
+                  {r.block.name}, from {plural(r.businesses, 'business')}
+                </span>
+              </span>
+              <span className="pill pill-danger">{moneyLabel(r.outstandingCents)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">This block's rent less what's been recorded as paid.</p>
       </section>,
     );
   }

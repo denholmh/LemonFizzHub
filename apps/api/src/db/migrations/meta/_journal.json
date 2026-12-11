@@ -169,6 +169,13 @@
       "when": 1796954489629,
       "tag": "0023_agreement_documents_signing",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796955211163,
+      "tag": "0024_rent_uplift_payments",
+      "breakpoints": true
     }
   ]
 }

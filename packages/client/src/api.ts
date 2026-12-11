@@ -89,6 +89,8 @@ import type {
   RenewalRequest,
   RenewalsDto,
   RentDto,
+  RentRecordRequest,
+  RentUpliftRequest,
   ResolveCoverRequest,
   RosterAccessRequest,
   RosterDto,
@@ -312,6 +314,11 @@ export function createApiClient(options: ApiClientOptions) {
       applyBlockHours: (blockId: string, businessIds?: string[]) =>
         request<AgreementHoursDto>('POST', `/blocks/${blockId}/agreement-hours`, { businessIds }),
       rent: (blockId: string) => request<RentDto>('GET', `/blocks/${blockId}/rent`),
+      setRentUplift: (blockId: string, body: RentUpliftRequest) =>
+        request<RentDto>('PUT', `/blocks/${blockId}/rent/uplift`, body),
+      /** A change to a business's rent for the block, and what it has paid. */
+      recordRent: (blockId: string, businessId: string, body: RentRecordRequest) =>
+        request<RentDto>('PUT', `/blocks/${blockId}/rent/${businessId}`, body),
       /** For a vendor: renewal deadlines coming up, with their agreements and answers. */
       myRenewals: () => request<MyRenewalDto[]>('GET', '/me/renewals'),
       answerRenewal: (agreementId: string, blockId: string, body: RenewalRequest) =>

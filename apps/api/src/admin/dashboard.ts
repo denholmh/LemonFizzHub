@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Actor } from '../access/actor';
+import { rentForBlock } from '../agreements/routes';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
 import {
@@ -27,6 +28,8 @@ const seesRoster = (actor: Actor, shopId: string | null) =>
   actor.can('roster.view', shopId) || actor.can('roster.manage', shopId);
 const seesHours = (actor: Actor, shopId: string | null) =>
   actor.can('hours.manage', shopId) || seesRoster(actor, shopId);
+const seesMoney = (actor: Actor, shopId: string) =>
+  actor.can('agreements.manage', shopId) || actor.can('finance.view', shopId);
 
 export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
   const db = ctx.db;
@@ -41,7 +44,9 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
     const { shopId: focus } = parse(dashboardQuery, req.query);
     const now = new Date();
     const allShops = await db.select().from(shops).where(eq(shops.active, true)).orderBy(asc(shops.name));
-    const mine = allShops.filter((s) => seesHours(actor, s.id) || actor.can('roster.manage', s.id));
+    const mine = allShops.filter(
+      (s) => seesHours(actor, s.id) || actor.can('roster.manage', s.id) || seesMoney(actor, s.id),
+    );
     if (focus && !mine.some((s) => s.id === focus)) throw forbidden("You don't look after that shop");
     const inFocus = (shopId: string | null) => !focus || shopId === focus;
     const rosterShops = allShops.filter((s) => seesRoster(actor, s.id));
@@ -156,6 +161,25 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
       hoursShort = hoursShort.slice(0, 8);
     }
 
+    // ── Rent still to pay in each shop's current block ──
+    let rent: DashboardDto['rent'] = null;
+    const moneyShops = allShops.filter((s) => seesMoney(actor, s.id) && inFocus(s.id));
+    if (moneyShops.length) {
+      rent = [];
+      for (const shop of moneyShops) {
+        const block = await blockOn(db, shop.id, todayIn(tzOr(shop.timezone)));
+        if (!block) continue;
+        const r = await rentForBlock(db, block.id);
+        if (r.outstandingCents === 0) continue;
+        rent.push({
+          shop: { id: shop.id, name: shop.name },
+          block: { id: block.id, name: block.name },
+          outstandingCents: r.outstandingCents,
+          businesses: r.rows.filter((row) => row.outstandingCents > 0).length,
+        });
+      }
+    }
+
     // ── Forms and tasks ──
     let forms: DashboardDto['forms'] = null;
     let taskList: DashboardDto['tasks'] = null;
@@ -219,6 +243,7 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
       unfilled,
       unconfirmed,
       hoursShort,
+      rent,
       forms,
       tasks: taskList,
     };

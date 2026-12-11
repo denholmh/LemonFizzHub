@@ -289,7 +289,16 @@ Compared with the scope before her email:
   terms or documents clears the signature, so it's signed again; notes and status don't. This is a
   click-to-sign record, not a certified e-signature service.
 
-Still to come in this stage: a Christmas uplift, payment status, and onboarding by agreement type.
+- **Rent uplift, changes and payments:** each block can carry a rent uplift (such as 20% for
+  Christmas) on weekly, monthly and block rent, not one-off charges. On the shop's Hours tab, admins who
+  manage agreements can change a business's rent for the block by hand (with why), record what's been
+  paid (amount, date, note) or mark it paid in one step; each business shows as not paid, part paid
+  or paid, with what's still to pay. The CSV has all of it. Vendors see their rent this block and
+  what's left to pay on My business (web and phone), and admins who see money get _Rent still to pay_
+  on the dashboard. Every change is in the audit log. Payments are recorded by hand until Xero or
+  another payment method is connected.
+
+Still to come in this stage: onboarding by agreement type.
 
 ## Later stages
 

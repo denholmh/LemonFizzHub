@@ -34,6 +34,8 @@ export interface DashboardDto {
   unconfirmed: { shifts: number; people: number } | null;
   /** Businesses whose booked hours in the current block fall short, most short first. */
   hoursShort: HoursShortDto[] | null;
+  /** Rent still to pay in each shop's current block, for admins who see money. */
+  rent: { shop: NamedRef; block: NamedRef; outstandingCents: number; businesses: number }[] | null;
   /** Open forms, the least answered first. */
   forms: { id: string; title: string; answered: number; expected: number; closesAt: string | null }[] | null;
   /** Tasks not everyone has finished, overdue first. */

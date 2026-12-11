@@ -5,13 +5,21 @@ import {
   agreementSchema,
   agreementTypeSchema,
   applyAgreementHoursSchema,
+  type MyRentDto,
   minutesOwed,
+  moneyLabel,
+  type NamedRef,
+  RENT_STATUS_LABELS,
   type RentDto,
   rentDue,
+  rentRecordSchema,
+  rentStatus,
+  rentUpliftSchema,
   type SpaceDto,
   signAgreementSchema,
   spaceSchema,
   todayIn,
+  upliftOn,
 } from '@lemonfizz/shared';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -27,6 +35,7 @@ import {
   agreements,
   agreementTypes,
   attachments,
+  blockRent,
   blocks,
   businesses,
   businessMembers,
@@ -44,6 +53,7 @@ import { newId } from '../lib/ids';
 import { notifyUsers, tzOr, usersWithPermission } from '../rostering/common';
 
 const idParams = z.object({ id: z.uuid() });
+const blockBusinessParams = z.object({ id: z.uuid(), businessId: z.uuid() });
 const signer = alias(users, 'signer');
 type AgreementRow = typeof agreements.$inferSelect;
 type TypeRow = typeof agreementTypes.$inferSelect;
@@ -643,17 +653,7 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
     if (!row) throw notFound('Block not found');
     return row;
   }
-  /** Active agreements at the block's shop that overlap it. */
-  const inBlock = (block: typeof blocks.$inferSelect) =>
-    loadAgreements(
-      db,
-      and(
-        eq(agreements.shopId, block.shopId),
-        eq(agreements.status, 'active'),
-        lte(agreements.startsOn, block.endsOn),
-        or(isNull(agreements.endsOn), gte(agreements.endsOn, block.startsOn)),
-      ),
-    );
+  const inBlock = (block: typeof blocks.$inferSelect) => agreementsInBlock(db, block);
 
   async function hoursFor(id: string): Promise<AgreementHoursDto> {
     const { block, shopName } = await loadBlock(id);
@@ -760,44 +760,92 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
     return hoursFor(id);
   });
 
-  async function rentFor(id: string): Promise<RentDto> {
-    const { block, shopName } = await loadBlock(id);
-    const rows = await inBlock(block);
-    const byBusiness = new Map<string, RentDto['rows'][number]>();
-    for (const r of rows) {
-      const e = effective(r.a, r.type);
-      const due = rentDue(e, block.startsOn, block.endsOn);
-      const row = byBusiness.get(r.a.businessId) ?? {
-        business: { id: r.a.businessId, name: r.businessName },
-        agreements: [],
-        dueCents: 0,
-      };
-      row.agreements.push({
-        id: r.a.id,
-        type: r.type.name,
-        space: r.spaceLabel,
-        frequency: e.frequency,
-        dueCents: due,
-      });
-      row.dueCents += due;
-      byBusiness.set(r.a.businessId, row);
-    }
-    const list = [...byBusiness.values()].sort((a, b) => a.business.name.localeCompare(b.business.name));
-    return {
-      block: { id: block.id, name: block.name, startsOn: block.startsOn, endsOn: block.endsOn },
-      shop: { id: block.shopId, name: shopName },
-      rows: list,
-      totalCents: list.reduce((sum, r) => sum + r.dueCents, 0),
-    };
-  }
+  const rentFor = (id: string) => rentForBlock(db, id);
 
-  /** Rent the block's agreements bring in, per business. Financial. */
+  /** Rent the block's agreements bring in, per business, with changes and payments. Financial. */
   app.get('/blocks/:id/rent', async (req): Promise<RentDto> => {
     const actor = requireActor(req);
     const { id } = parse(idParams, req.params);
     const { block } = await loadBlock(id);
     if (!may.money(actor, block.shopId)) throw forbidden();
     return rentFor(id);
+  });
+
+  /** The block's uplift on weekly, monthly and block rent, such as for Christmas. */
+  app.put('/blocks/:id/rent/uplift', async (req): Promise<RentDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const { percent } = parse(rentUpliftSchema, req.body);
+    const { block, shopName } = await loadBlock(id);
+    if (!may.manage(actor, block.shopId)) throw forbidden();
+    if (percent !== block.rentUpliftPercent) {
+      await db.update(blocks).set({ rentUpliftPercent: percent }).where(eq(blocks.id, id));
+      await audit(
+        db,
+        actor,
+        {
+          action: 'rent.uplift_changed',
+          summary: `Set the rent uplift for ${shopName}, ${block.name} to ${percent}%`,
+          target: { type: 'block', id, name: `${shopName}, ${block.name}` },
+          details: { from: block.rentUpliftPercent, to: percent },
+        },
+        req,
+      );
+    }
+    return rentFor(id);
+  });
+
+  /** A change to a business's rent for the block, and what it has paid. */
+  app.put('/blocks/:id/rent/:businessId', async (req): Promise<RentDto> => {
+    const actor = requireActor(req);
+    const { id, businessId } = parse(blockBusinessParams, req.params);
+    const input = parse(rentRecordSchema, req.body);
+    const { block, shopName } = await loadBlock(id);
+    if (!may.manage(actor, block.shopId)) throw forbidden();
+    const [business] = await db
+      .select({ name: businesses.name })
+      .from(businesses)
+      .where(eq(businesses.id, businessId))
+      .limit(1);
+    if (!business) throw notFound('Business not found');
+    const [before] = await db
+      .select()
+      .from(blockRent)
+      .where(and(eq(blockRent.blockId, id), eq(blockRent.businessId, businessId)))
+      .limit(1);
+    const values = { ...input, updatedBy: actor.id, updatedAt: new Date() };
+    await db
+      .insert(blockRent)
+      .values({ blockId: id, businessId, ...values })
+      .onConflictDoUpdate({ target: [blockRent.blockId, blockRent.businessId], set: values });
+    const rent = await rentFor(id);
+    const row = rent.rows.find((r) => r.business.id === businessId);
+    const what = [
+      input.adjustmentCents !== (before?.adjustmentCents ?? 0)
+        ? `rent changed by ${input.adjustmentCents < 0 ? '−' : '+'}${moneyLabel(Math.abs(input.adjustmentCents))}`
+        : null,
+      input.paidCents !== (before?.paidCents ?? 0) ? `${moneyLabel(input.paidCents)} paid` : null,
+    ].filter(Boolean);
+    await audit(
+      db,
+      actor,
+      {
+        action: 'rent.changed',
+        summary: `${business.name} at ${shopName}, ${block.name}: ${what.join(', ') || 'notes updated'}${
+          row ? ` (${moneyLabel(row.outstandingCents)} still to pay)` : ''
+        }`,
+        target: { type: 'business', id: businessId, name: business.name },
+        details: {
+          blockId: id,
+          before: before
+            ? { adjustmentCents: before.adjustmentCents, paidCents: before.paidCents, paidOn: before.paidOn }
+            : null,
+          after: { adjustmentCents: input.adjustmentCents, paidCents: input.paidCents, paidOn: input.paidOn },
+        },
+      },
+      req,
+    );
+    return rent;
   });
 
   app.get('/blocks/:id/rent/export', async (req) => {
@@ -808,11 +856,42 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
     const rent = await rentFor(id);
     const dollars = (cents: number) => (cents / 100).toFixed(2);
     const rows: (string | number)[][] = [
-      ['Business', 'Agreement', 'Space', 'Charged', 'Due this block ($)'],
-      ...rent.rows.flatMap((r) =>
-        r.agreements.map((a) => [r.business.name, a.type, a.space ?? '', a.frequency, dollars(a.dueCents)]),
-      ),
-      ['Total', '', '', '', dollars(rent.totalCents)],
+      [
+        'Business',
+        'Agreements',
+        `From agreements ($)${rent.upliftPercent ? `, with ${rent.upliftPercent}% uplift` : ''}`,
+        'Changed by hand ($)',
+        'Why',
+        'Due this block ($)',
+        'Paid ($)',
+        'Paid on',
+        'Still to pay ($)',
+        'Status',
+      ],
+      ...rent.rows.map((r) => [
+        r.business.name,
+        r.agreements.map((a) => `${a.type}${a.space ? ` (${a.space})` : ''}, ${a.frequency}`).join('; '),
+        dollars(r.calculatedCents),
+        dollars(r.adjustmentCents),
+        r.adjustmentNote ?? '',
+        dollars(r.dueCents),
+        dollars(r.paidCents),
+        r.paidOn ?? '',
+        dollars(r.outstandingCents),
+        RENT_STATUS_LABELS[r.status],
+      ]),
+      [
+        'Total',
+        '',
+        '',
+        '',
+        '',
+        dollars(rent.totalCents),
+        dollars(rent.paidCents),
+        '',
+        dollars(rent.outstandingCents),
+        '',
+      ],
     ];
     await audit(
       db,
@@ -832,7 +911,130 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   });
 }
 
-/** A vendor's own agreements, with prices: theirs to see. */
+/** Active agreements at the block's shop that overlap it. */
+const agreementsInBlock = (db: DbOrTx, block: typeof blocks.$inferSelect) =>
+  loadAgreements(
+    db,
+    and(
+      eq(agreements.shopId, block.shopId),
+      eq(agreements.status, 'active'),
+      lte(agreements.startsOn, block.endsOn),
+      or(isNull(agreements.endsOn), gte(agreements.endsOn, block.startsOn)),
+    ),
+  );
+
+/**
+ * A block's rent per business: what its agreements charge for the days they're in force, pro rata,
+ * with the block's uplift on all but one-off charges; then any change made by hand, and what's
+ * been paid. Businesses with a change or payment recorded are listed even without agreements now.
+ */
+export async function rentForBlock(db: DbOrTx, id: string): Promise<RentDto> {
+  const [found] = await db
+    .select({ block: blocks, shopName: shops.name })
+    .from(blocks)
+    .innerJoin(shops, eq(shops.id, blocks.shopId))
+    .where(eq(blocks.id, id))
+    .limit(1);
+  if (!found) throw notFound('Block not found');
+  const { block, shopName } = found;
+  const uplift = block.rentUpliftPercent;
+  const byBusiness = new Map<string, RentDto['rows'][number]>();
+  const rowFor = (businessId: string, name: string) => {
+    let row = byBusiness.get(businessId);
+    if (!row) {
+      row = {
+        business: { id: businessId, name },
+        agreements: [],
+        calculatedCents: 0,
+        adjustmentCents: 0,
+        adjustmentNote: null,
+        dueCents: 0,
+        paidCents: 0,
+        paidOn: null,
+        paymentNote: null,
+        outstandingCents: 0,
+        status: 'nothing',
+      };
+      byBusiness.set(businessId, row);
+    }
+    return row;
+  };
+  for (const r of await agreementsInBlock(db, block)) {
+    const e = effective(r.a, r.type);
+    const base = rentDue(e, block.startsOn, block.endsOn);
+    const extra = upliftOn(base, e.frequency, uplift);
+    const row = rowFor(r.a.businessId, r.businessName);
+    row.agreements.push({
+      id: r.a.id,
+      type: r.type.name,
+      space: r.spaceLabel,
+      frequency: e.frequency,
+      dueCents: base + extra,
+      upliftCents: extra,
+    });
+    row.calculatedCents += base + extra;
+  }
+  const records = await db
+    .select({ r: blockRent, name: businesses.name })
+    .from(blockRent)
+    .innerJoin(businesses, eq(businesses.id, blockRent.businessId))
+    .where(eq(blockRent.blockId, id));
+  for (const { r, name } of records) {
+    const row = rowFor(r.businessId, name);
+    row.adjustmentCents = r.adjustmentCents;
+    row.adjustmentNote = r.adjustmentNote;
+    row.paidCents = r.paidCents;
+    row.paidOn = r.paidOn;
+    row.paymentNote = r.paymentNote;
+  }
+  const rows = [...byBusiness.values()].sort((a, b) => a.business.name.localeCompare(b.business.name));
+  for (const row of rows) {
+    row.dueCents = Math.max(0, row.calculatedCents + row.adjustmentCents);
+    row.outstandingCents = Math.max(0, row.dueCents - row.paidCents);
+    row.status = rentStatus(row.dueCents, row.paidCents);
+  }
+  const sum = (pick: (r: RentDto['rows'][number]) => number) => rows.reduce((n, r) => n + pick(r), 0);
+  return {
+    block: { id: block.id, name: block.name, startsOn: block.startsOn, endsOn: block.endsOn },
+    shop: { id: block.shopId, name: shopName },
+    upliftPercent: uplift,
+    rows,
+    totalCents: sum((r) => r.dueCents),
+    paidCents: sum((r) => r.paidCents),
+    outstandingCents: sum((r) => r.outstandingCents),
+  };
+}
+
+/** A vendor's rent at each shop's current block, where there's something to show. */
+export async function rentForBusinesses(
+  db: DbOrTx,
+  current: { business: NamedRef; shop: NamedRef; block: { id: string } }[],
+): Promise<MyRentDto[]> {
+  const cache = new Map<string, RentDto>();
+  const out: MyRentDto[] = [];
+  for (const c of current) {
+    let rent = cache.get(c.block.id);
+    if (!rent) {
+      rent = await rentForBlock(db, c.block.id);
+      cache.set(c.block.id, rent);
+    }
+    const row = rent.rows.find((r) => r.business.id === c.business.id);
+    if (!row || (row.dueCents === 0 && row.paidCents === 0)) continue;
+    out.push({
+      business: c.business,
+      shop: c.shop,
+      block: rent.block,
+      upliftPercent: rent.upliftPercent,
+      dueCents: row.dueCents,
+      paidCents: row.paidCents,
+      outstandingCents: row.outstandingCents,
+      status: row.status,
+    });
+  }
+  return out;
+}
+
+/** A vendor's own agreements, with prices and documents: theirs to see. Drafts only once they're asked to sign. */
 export async function agreementsForBusinesses(
   db: DbOrTx,
   links: FileLinks,
