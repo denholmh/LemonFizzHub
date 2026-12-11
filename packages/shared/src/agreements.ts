@@ -242,3 +242,56 @@ export interface RentDto {
   rows: RentRowDto[];
   totalCents: number;
 }
+
+// ─── Renewals ────────────────────────────────────────────────────────────────
+
+/** Staying for the next block, leaving at the end of this one, or wanting a change. No answer: staying. */
+export const RENEWAL_DECISIONS = ['stay', 'leave', 'change'] as const;
+export type RenewalDecision = (typeof RENEWAL_DECISIONS)[number];
+export const RENEWAL_LABELS: Record<RenewalDecision, string> = {
+  stay: 'Staying',
+  leave: 'Leaving',
+  change: 'Wants a change',
+};
+
+export const renewalSchema = z
+  .object({
+    decision: z.enum(RENEWAL_DECISIONS),
+    note: optionalText(500),
+  })
+  .refine((r) => r.decision !== 'change' || !!r.note, {
+    message: 'Say what you’d like to change',
+    path: ['note'],
+  });
+export type RenewalRequest = z.input<typeof renewalSchema>;
+
+/** One agreement's answer for the next block, if there is one. */
+export interface RenewalAnswerDto {
+  decision: RenewalDecision;
+  note: string | null;
+  decidedBy: NamedRef | null;
+  decidedAt: string;
+}
+
+/** For a vendor: a shop's block whose renewal deadline is coming up, with their agreements there. */
+export interface MyRenewalDto {
+  block: NamedRef & { startsOn: string; endsOn: string };
+  shop: NamedRef;
+  deadline: string;
+  agreements: { id: string; type: string; space: string | null; answer: RenewalAnswerDto | null }[];
+}
+
+/** For admins: every agreement running to the end of the block, and its answer. */
+export interface RenewalsDto {
+  block: NamedRef & { startsOn: string; endsOn: string };
+  shop: NamedRef;
+  deadline: string | null;
+  rows: {
+    agreementId: string;
+    business: NamedRef;
+    type: string;
+    space: string | null;
+    endsOn: string | null;
+    answer: RenewalAnswerDto | null;
+  }[];
+}

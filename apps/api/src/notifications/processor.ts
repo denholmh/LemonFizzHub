@@ -45,6 +45,8 @@ const NOT_EMAILED = new Set<NotificationType>(['cover.advertised', 'cover.withdr
 export function webPathFor(type: string, data: Record<string, unknown>): string {
   if (typeof data.conversationId === 'string') return `/messages/${data.conversationId}`;
   if (type.startsWith('availability.')) return '/shifts?tab=availability';
+  if (type === 'renewal.requested') return '/business';
+  if (type === 'renewal.answered') return '/rosters?tab=hours';
   if (type.startsWith('cover.')) return '/shifts?tab=cover';
   if (type.startsWith('shift.')) return '/shifts';
   if (typeof data.announcementId === 'string') return '/announcements';

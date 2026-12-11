@@ -88,6 +88,7 @@ function routeFor(data: Record<string, unknown> | undefined): string | null {
   if (!data) return null;
   if (typeof data.conversationId === 'string') return `/chat/${data.conversationId}`;
   if (typeof data.availabilityRequestId === 'string') return '/availability';
+  if (data.type === 'renewal.requested') return '/business';
   if (typeof data.type === 'string' && /^(shift|cover)\./.test(data.type)) return '/shifts';
   if (typeof data.announcementId === 'string') return '/announcements';
   if (typeof data.formAssignmentId === 'string') return '/forms';

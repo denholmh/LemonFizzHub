@@ -1,3 +1,4 @@
+import type { MyRenewalDto } from './agreements';
 import type { AnnouncementDto } from './announcements';
 import { coverShiftWords, describeCover } from './cover';
 import { DEFAULT_TIMEZONE } from './domain';
@@ -8,7 +9,7 @@ import { taskProgressWords } from './tasks';
 import { dayLabel, timeRangeLabel, zonedToUtc } from './time';
 
 /** Where a to-do item leads: the apps turn this into a screen. */
-export type TodoKind = 'shifts' | 'cover' | 'availability' | 'form' | 'task' | 'announcement';
+export type TodoKind = 'shifts' | 'cover' | 'availability' | 'renewal' | 'form' | 'task' | 'announcement';
 
 export interface TodoItem {
   key: string;
@@ -38,6 +39,7 @@ export function buildTodo(
     tasks?: MyTaskDto[];
     announcements?: AnnouncementDto[];
     availability?: MyAvailabilityRequestDto[];
+    renewals?: MyRenewalDto[];
   },
   now = Date.now(),
 ): TodoItem[] {
@@ -80,6 +82,21 @@ export function buildTodo(
       id: r.id,
       title: `Check your availability for ${r.shop.name}`,
       detail: "Save it, even if nothing's changed, so they know you've checked",
+      dueAt,
+      urgent: soon(dueAt),
+    });
+  }
+
+  for (const r of sources.renewals ?? []) {
+    const waiting = r.agreements.filter((a) => !a.answer).length;
+    if (waiting === 0) continue;
+    const dueAt = zonedToUtc(r.deadline, '23:59', DEFAULT_TIMEZONE).toISOString();
+    items.push({
+      key: `renewal:${r.block.id}`,
+      kind: 'renewal',
+      id: r.block.id,
+      title: `Staying at ${r.shop.name} next block?`,
+      detail: `Stay, leave or change${waiting > 1 ? `, for ${waiting} agreements` : ''}. If we don't hear, you stay.`,
       dueAt,
       urgent: soon(dueAt),
     });

@@ -4,13 +4,18 @@ import {
   FREQUENCY_LABELS,
   hoursLabel,
   type MyBusinessDto,
+  type MyRenewalDto,
   moneyLabel,
+  RENEWAL_DECISIONS,
+  RENEWAL_LABELS,
+  type RenewalDecision,
   timeRangeLabel,
 } from '@lemonfizz/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Briefcase, CircleAlert, Mail, MessagesSquare, Phone } from 'lucide-react';
+import { type FormEvent, useId, useState } from 'react';
 import { Link } from 'react-router';
-import { Avatar, EmptyState, PageHeader, Spinner } from '../components/ui';
+import { Avatar, Button, EmptyState, FormError, PageHeader, Spinner, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { errorMessage, percent } from '../lib/rostering';
@@ -45,6 +50,7 @@ export function MyBusinessPage() {
         </EmptyState>
       ) : (
         <div className="stack" style={{ '--gap': '2rem' } as React.CSSProperties}>
+          <NextBlock />
           {list.data.map((b) => (
             <BusinessSection key={b.id} business={b} />
           ))}
@@ -277,5 +283,128 @@ function Agreements({ business: b }: { business: MyBusinessDto }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Renewal deadlines coming up: stay, leave or change, for each agreement. No answer means staying. */
+function NextBlock() {
+  const renewals = useQuery({
+    queryKey: ['agreements', 'renewals', 'mine'],
+    queryFn: api.agreements.myRenewals,
+  });
+  if (!renewals.data?.length) return null;
+  return (
+    <>
+      {renewals.data.map((r) => (
+        <section
+          key={r.block.id}
+          className="card stack next-block"
+          aria-labelledby={`renew-${r.block.id}`}
+          style={{ '--gap': '0.75rem' } as React.CSSProperties}
+        >
+          <div>
+            <h2 id={`renew-${r.block.id}`} style={{ fontSize: '1.15rem' }}>
+              Staying at {r.shop.name} after {r.block.name}?
+            </h2>
+            <p className="small muted">
+              Tell us by {dayLabel(r.deadline)} for each of your agreements there. If we don't hear, you stay
+              on the same terms.
+            </p>
+          </div>
+          {r.agreements.map((a) => (
+            <RenewalAnswer key={a.id} blockId={r.block.id} agreement={a} />
+          ))}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function RenewalAnswer({
+  blockId,
+  agreement: a,
+}: {
+  blockId: string;
+  agreement: MyRenewalDto['agreements'][number];
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [decision, setDecision] = useState<RenewalDecision | null>(a.answer?.decision ?? null);
+  const [note, setNote] = useState(a.answer?.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dirty = decision !== (a.answer?.decision ?? null) || (note || '') !== (a.answer?.note ?? '');
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!decision) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.agreements.answerRenewal(a.id, blockId, { decision, note });
+      await queryClient.invalidateQueries({ queryKey: ['agreements', 'renewals', 'mine'] });
+      toast('Thanks, Lemon Fizz has your answer');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save your answer.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="stack renewal-answer"
+      onSubmit={save}
+      style={{ '--gap': '0.4rem' } as React.CSSProperties}
+    >
+      <fieldset className="field">
+        <legend>
+          {a.type}
+          {a.space ? `, ${a.space}` : ''}
+          {a.answer ? (
+            <span className="muted small">
+              {' '}
+              · answered: {RENEWAL_LABELS[a.answer.decision].toLowerCase()}
+            </span>
+          ) : null}
+        </legend>
+        <div className="row wrap" style={{ '--gap': '1rem' } as React.CSSProperties}>
+          {RENEWAL_DECISIONS.map((d) => (
+            <label key={d} className="check">
+              <input
+                type="radio"
+                name={`${id}-decision`}
+                checked={decision === d}
+                onChange={() => setDecision(d)}
+              />
+              <span>{d === 'stay' ? 'Staying' : d === 'leave' ? 'Leaving' : 'I’d like a change'}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {decision === 'change' || decision === 'leave' ? (
+        <div className="field">
+          <label htmlFor={`${id}-note`}>
+            {decision === 'change' ? 'What would you like to change?' : 'Anything to add?'}
+            {decision === 'leave' ? <span className="muted"> (optional)</span> : null}
+          </label>
+          <textarea
+            id={`${id}-note`}
+            className="textarea"
+            rows={2}
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+      ) : null}
+      <FormError message={error} />
+      <div className="row">
+        <Button type="submit" size="sm" variant="primary" busy={busy} disabled={!decision || !dirty}>
+          {a.answer ? 'Change answer' : 'Send answer'}
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -5,16 +5,22 @@ import {
   FREQUENCY_LABELS,
   hoursLabel,
   type MyBusinessDto,
+  type MyRenewalDto,
   moneyLabel,
+  RENEWAL_LABELS,
+  type RenewalDecision,
   timeRangeLabel,
 } from '@lemonfizz/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { AccessibilityInfo, Alert, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 import {
   Button,
   Card,
+  Choices,
   EmptyState,
+  Field,
   Loading,
   Muted,
   Progress,
@@ -23,7 +29,7 @@ import {
   TOUCH,
 } from '../../components/ui';
 import { api } from '../../lib/api';
-import { percent, relativeDay } from '../../lib/rostering';
+import { errorMessage, percent, relativeDay } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
 
 /**
@@ -46,6 +52,7 @@ export default function MyBusiness() {
       contentContainerStyle={{ padding: 16, gap: 16 }}
       refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}
     >
+      <NextBlock />
       {list.data.map((b) => (
         <Business key={b.id} business={b} />
       ))}
@@ -227,6 +234,99 @@ function Business({ business: b }: { business: MyBusinessDto }) {
           </View>
         ))}
       </Card>
+    </View>
+  );
+}
+
+/** Renewal deadlines coming up: stay, leave or change, for each agreement. No answer means staying. */
+function NextBlock() {
+  const renewals = useQuery({
+    queryKey: ['agreements', 'renewals', 'mine'],
+    queryFn: api.agreements.myRenewals,
+  });
+  if (!renewals.data?.length) return null;
+  return (
+    <>
+      {renewals.data.map((r) => (
+        <Card key={r.block.id} style={{ gap: 12, borderLeftWidth: 5, borderLeftColor: colors.zest }}>
+          <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: '700', color: colors.ink }}>
+            Staying at {r.shop.name} after {r.block.name}?
+          </Text>
+          <Muted>
+            Tell us by {dayLabel(r.deadline)} for each of your agreements there. If we don't hear, you stay on
+            the same terms.
+          </Muted>
+          {r.agreements.map((a) => (
+            <RenewalAnswer key={a.id} blockId={r.block.id} agreement={a} />
+          ))}
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function RenewalAnswer({
+  blockId,
+  agreement: a,
+}: {
+  blockId: string;
+  agreement: MyRenewalDto['agreements'][number];
+}) {
+  const queryClient = useQueryClient();
+  const [decision, setDecision] = useState<RenewalDecision>(a.answer?.decision ?? 'stay');
+  const [note, setNote] = useState(a.answer?.note ?? '');
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    try {
+      await api.agreements.answerRenewal(a.id, blockId, { decision, note });
+      await queryClient.invalidateQueries({ queryKey: ['agreements', 'renewals', 'mine'] });
+      AccessibilityInfo.announceForAccessibility('Answer sent');
+    } catch (err) {
+      Alert.alert('Could not send', errorMessage(err, 'Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>
+        {a.type}
+        {a.space ? `, ${a.space}` : ''}
+        {a.answer ? (
+          <Text style={{ fontWeight: '400', color: colors.muted }}>
+            {' '}
+            · {RENEWAL_LABELS[a.answer.decision].toLowerCase()}
+          </Text>
+        ) : null}
+      </Text>
+      <Choices
+        label={`${a.type}: after this block`}
+        value={decision}
+        onChange={setDecision}
+        options={[
+          { value: 'stay', label: 'Staying' },
+          { value: 'leave', label: 'Leaving' },
+          { value: 'change', label: 'I’d like a change' },
+        ]}
+      />
+      {decision !== 'stay' ? (
+        <Field
+          label={decision === 'change' ? 'What would you like to change?' : 'Anything to add? (optional)'}
+          value={note}
+          onChangeText={setNote}
+          maxLength={500}
+          multiline
+        />
+      ) : null}
+      <Button
+        label={a.answer ? 'Change answer' : 'Send answer'}
+        busy={busy}
+        disabled={decision === 'change' && !note.trim()}
+        onPress={() => void save()}
+      />
     </View>
   );
 }

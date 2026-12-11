@@ -1,5 +1,6 @@
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { remindRenewals } from './agreements/renewals';
 import { sendDueAnnouncements } from './announcements/routes';
 import { pruneAudit } from './audit/log';
 import { loadConfig, primaryWebOrigin } from './config';
@@ -53,7 +54,8 @@ worker.on('ready', () => log.info('worker ready'));
  * past their deadline go to the admins, forms closing (or tasks due) within a day remind
  * whoever hasn't finished, newcomers get onboarding tasks, people on tomorrow's shifts get a
  * reminder from 5pm, and people asked to check their availability by tomorrow who haven't get
- * one from 9am. Every hour: remove
+ * one from 9am, as do businesses yet to say if they're staying, a week before the renewal
+ * deadline. Every hour: remove
  * uploads nobody sent, and email people without the phone app about chats waiting for them (once
  * a day at most). Every day: drop audit events over two years old.
  */
@@ -80,6 +82,8 @@ const scheduled = async () => {
       if (shiftReminders) log.info({ shiftReminders }, 'shift reminders sent');
       const availabilityReminders = await remindAvailabilityRequests({ db, notifyQueue: queue });
       if (availabilityReminders) log.info({ availabilityReminders }, 'availability reminders sent');
+      const renewalReminders = await remindRenewals({ db, notifyQueue: queue });
+      if (renewalReminders) log.info({ renewalReminders }, 'renewal reminders sent');
     }
     if (tick % 60 === 30) {
       const digests = await sendChatDigests({ db, mailer, webOrigin: primaryWebOrigin(config), log });

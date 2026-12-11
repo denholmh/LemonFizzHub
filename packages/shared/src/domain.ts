@@ -53,6 +53,8 @@ export const NOTIFICATION_TYPES = [
   'form.assigned',
   'form.reminder',
   'availability.requested',
+  'renewal.requested',
+  'renewal.answered',
   'system',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

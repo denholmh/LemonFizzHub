@@ -12,6 +12,7 @@ import {
   hoursLabel,
   moneyLabel,
   type NamedRef,
+  RENEWAL_LABELS,
   type SpaceDto,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1040,6 +1041,87 @@ function RentCard({ block }: { block: BlockDto }) {
       <p className="small muted">
         What the agreements charge for the block, pro rata. Payments aren't tracked yet.
       </p>
+    </section>
+  );
+}
+
+// ─── Renewals ────────────────────────────────────────────────────────────────
+
+/** On the Hours tab: who's staying after the block, who's leaving, who wants a change. */
+export function BlockRenewals({ shopId, block }: { shopId: string; block: BlockDto }) {
+  const me = useMe();
+  const seen = can(me, 'agreements.manage', shopId) || can(me, 'people.view_confidential', shopId);
+  const canEnd = can(me, 'agreements.manage', shopId);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const renewals = useQuery({
+    queryKey: ['agreements', 'renewals', block.id],
+    queryFn: () => api.agreements.renewals(block.id),
+    enabled: seen,
+  });
+  const [busy, setBusy] = useState(false);
+  if (!seen || !renewals.data || renewals.data.rows.length === 0) return null;
+  const rows = renewals.data.rows;
+  const count = (d: string | null) => rows.filter((r) => (r.answer?.decision ?? null) === d).length;
+  const leavingOpen = rows.filter(
+    (r) => r.answer?.decision === 'leave' && (!r.endsOn || r.endsOn > block.endsOn),
+  );
+
+  async function endLeavers() {
+    setBusy(true);
+    try {
+      const res = await api.agreements.endLeavers(block.id);
+      await queryClient.invalidateQueries({ queryKey: agreementKeys.all });
+      toast(`${plural(res.ended, 'agreement')} now end on ${dayLabel(block.endsOn)}`);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not end them.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      className="card stack"
+      aria-labelledby={`renewals-${block.id}`}
+      style={{ '--gap': '0.6rem', width: '100%' } as React.CSSProperties}
+    >
+      <div className="card-header" style={{ marginBottom: 0 }}>
+        <h3 id={`renewals-${block.id}`}>After {block.name}</h3>
+        {renewals.data.deadline ? (
+          <span className="small muted">Answers due {dayLabel(renewals.data.deadline)}</span>
+        ) : null}
+      </div>
+      <div className="row wrap" style={{ '--gap': '0.4rem' } as React.CSSProperties}>
+        <span className="pill pill-leaf">{count('stay')} staying</span>
+        <span className="pill pill-danger">{count('leave')} leaving</span>
+        <span className="pill pill-lemon">{count('change')} want a change</span>
+        <span className="pill">{count(null)} not answered (they stay)</span>
+      </div>
+      <details open={rows.length <= 12}>
+        <summary className="small">Each agreement</summary>
+        <ul className="plain-list small">
+          {rows.map((r) => (
+            <li key={r.agreementId}>
+              <strong>{r.business.name}</strong>{' '}
+              <span className="muted">
+                {r.type}
+                {r.space ? `, ${r.space}` : ''}
+              </span>
+              {': '}
+              {r.answer ? RENEWAL_LABELS[r.answer.decision] : <span className="muted">No answer yet</span>}
+              {r.answer?.note ? <em> “{r.answer.note}”</em> : null}
+            </li>
+          ))}
+        </ul>
+      </details>
+      {canEnd && leavingOpen.length ? (
+        <div className="row">
+          <Button size="sm" busy={busy} onClick={() => void endLeavers()}>
+            End {plural(leavingOpen.length, 'leaving agreement')} on {dayLabel(block.endsOn)}
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

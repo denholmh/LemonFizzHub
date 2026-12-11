@@ -272,8 +272,16 @@ Compared with the scope before her email:
   block_ totals what the agreements charge, pro rata, with a CSV export.
 - **Vendors see their own agreements** on My business, on the web and the phone.
 
-Still to come in this stage: documents and signatures on agreements, a Christmas uplift, renewals
-(stay, leave or change per space), payment status, and onboarding by agreement type.
+- **Renewals:** from four weeks before a block's renewal deadline, businesses with agreements that would
+  run past the block are asked, on My business (web and phone) and in _Things to do_, whether they're
+  staying, leaving or want a change (with a note), for each agreement. No answer means staying. A
+  reminder goes a week before the deadline to those who haven't answered; leaving or wanting a change
+  tells the admins who manage agreements at once. On the shop's Hours tab, admins see the answers and
+  can end the leavers' agreements on the block's last day in one step. After the deadline only admins
+  can record an answer.
+
+Still to come in this stage: documents and signatures on agreements, a Christmas uplift, payment
+status, and onboarding by agreement type.
 
 ## Later stages
 

@@ -346,6 +346,7 @@ const TODO_LINKS: Record<TodoKind, (id: string | null) => string> = {
   shifts: () => '/shifts',
   cover: () => '/shifts?tab=cover',
   availability: () => '/shifts?tab=availability',
+  renewal: () => '/business',
   form: (id) => `/forms/${id}`,
   task: () => '/tasks',
   announcement: () => '/announcements',
@@ -355,6 +356,7 @@ const TODO_ICONS: Record<TodoKind, ReactNode> = {
   shifts: <CalendarDays aria-hidden />,
   cover: <LifeBuoy aria-hidden />,
   availability: <CalendarCheck aria-hidden />,
+  renewal: <Store aria-hidden />,
   form: <ClipboardList aria-hidden />,
   task: <ListChecks aria-hidden />,
   announcement: <Megaphone aria-hidden />,
@@ -378,8 +380,14 @@ function ThingsToDo() {
     queryFn: api.availabilityRequests.mine,
     enabled: isVendor,
   });
+  const renewals = useQuery({
+    queryKey: ['agreements', 'renewals', 'mine'],
+    queryFn: api.agreements.myRenewals,
+    enabled: isVendor,
+  });
   const items = buildTodo({
     availability: availability.data,
+    renewals: renewals.data,
     shifts: shifts.data,
     cover: cover.data,
     forms: forms.data,

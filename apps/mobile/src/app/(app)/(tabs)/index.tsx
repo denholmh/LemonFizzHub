@@ -129,6 +129,7 @@ const TODO_ROUTES: Record<TodoKind, (id: string | null) => Href> = {
   shifts: () => '/shifts',
   cover: () => '/shifts',
   availability: () => '/availability',
+  renewal: () => '/business',
   form: (id) => `/forms/${id}`,
   task: () => '/tasks',
   announcement: () => '/announcements',
@@ -149,8 +150,14 @@ function TodoCard() {
     queryFn: api.availabilityRequests.mine,
     enabled: isVendor,
   });
+  const renewals = useQuery({
+    queryKey: ['agreements', 'renewals', 'mine'],
+    queryFn: api.agreements.myRenewals,
+    enabled: isVendor,
+  });
   const items = buildTodo({
     availability: availability.data,
+    renewals: renewals.data,
     shifts: shifts.data,
     cover: cover.data,
     forms: useMyForms().data,

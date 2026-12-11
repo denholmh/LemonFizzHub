@@ -7,7 +7,7 @@ import { api } from '../../lib/api';
 import { downloadText } from '../../lib/download';
 import { can, errorMessage, percent, rosterKeys, today, useBlocks } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
-import { AgreementHoursButton, BlockRent } from '../agreements/Agreements';
+import { AgreementHoursButton, BlockRenewals, BlockRent } from '../agreements/Agreements';
 
 /** The block covering today, else the next one, else the latest. */
 export function currentBlock(blocks: BlockDto[]): BlockDto | undefined {
@@ -116,6 +116,7 @@ export function HoursTab({ roster }: { roster: RosterDto }) {
         </span>
       </div>
       <BlockRent shopId={shopId} block={block} />
+      <BlockRenewals shopId={shopId} block={block} />
 
       <div className="grid stats">
         <Stat label="Required" value={hoursLabel(totals.required)} />

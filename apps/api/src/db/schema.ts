@@ -28,6 +28,7 @@ import {
   DEVICE_PLATFORMS,
   EMAIL_NOTIFICATION_PREFS,
   type Question,
+  RENEWAL_DECISIONS,
   RESPONDER_KINDS,
   ROSTER_KINDS,
   RULE_KINDS,
@@ -82,6 +83,7 @@ export const devicePlatform = pgEnum('device_platform', DEVICE_PLATFORMS);
 export const emailNotificationPref = pgEnum('email_notification_pref', EMAIL_NOTIFICATION_PREFS);
 export const agreementFrequency = pgEnum('agreement_frequency', AGREEMENT_FREQUENCIES);
 export const agreementStatus = pgEnum('agreement_status', AGREEMENT_STATUSES);
+export const renewalDecision = pgEnum('renewal_decision', RENEWAL_DECISIONS);
 export const rosterKind = pgEnum('roster_kind', ROSTER_KINDS);
 export const shiftStatus = pgEnum('shift_status', SHIFT_STATUSES);
 export const assignmentSource = pgEnum('assignment_source', ASSIGNMENT_SOURCES);
@@ -313,6 +315,8 @@ export const blocks = pgTable(
     endsOn: day().notNull(),
     /** Last day for vendors to say whether they're staying for the next block. */
     renewalDeadline: day(),
+    /** When the week-before reminder about it went. */
+    renewalRemindedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -773,6 +777,28 @@ export const agreements = pgTable(
     check('agreements_dates_check', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`),
     check('agreements_discount_check', sql`${t.discountPercent} between 0 and 100`),
   ],
+);
+
+/**
+ * A business's answer for an agreement at the end of a block: staying for the next one, leaving,
+ * or wanting a change. One per agreement per block; no answer means staying.
+ */
+export const renewalDecisions = pgTable(
+  'renewal_decisions',
+  {
+    id: uuid().primaryKey(),
+    agreementId: uuid()
+      .notNull()
+      .references(() => agreements.id, { onDelete: 'cascade' }),
+    blockId: uuid()
+      .notNull()
+      .references(() => blocks.id, { onDelete: 'cascade' }),
+    decision: renewalDecision().notNull(),
+    note: text(),
+    decidedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    decidedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('renewal_decisions_agreement_block_key').on(t.agreementId, t.blockId)],
 );
 
 /**
