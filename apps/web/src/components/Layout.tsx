@@ -19,6 +19,7 @@ import {
   Moon,
   Search,
   ShieldCheck,
+  Sparkles,
   Store,
   Sun,
   Users,
@@ -29,6 +30,7 @@ import { api } from '../lib/api';
 import { relative } from '../lib/format';
 import { formsToDo, useMyForms } from '../lib/forms';
 import { useNotifications, useUnreadMessages, useUnreadNotifications } from '../lib/queries';
+import { useFeatures } from '../lib/rostering';
 import { useMe, useSession } from '../lib/session';
 import { type ThemePref, useTheme } from '../lib/theme';
 import { useAnnouncements } from '../pages/Announcements';
@@ -61,6 +63,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const formsWaiting = formsToDo(useMyForms().data).length;
   const tasksWaiting = tasksToDo(useMyTasks().data).length;
   const location = useLocation();
+  const features = useFeatures();
   const [navOpen, setNavOpen] = useState(false);
 
   // Close the mobile drawer whenever the route changes.
@@ -78,6 +81,7 @@ export function Layout({ children }: { children: ReactNode }) {
             label: me.businesses.length > 1 ? 'My businesses' : 'My business',
             icon: <Store />,
           },
+          ...(features.data?.fizz ? [{ to: '/fizz', label: 'Ask Fizz', icon: <Sparkles /> }] : []),
         ]
       : []),
     {

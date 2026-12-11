@@ -318,6 +318,12 @@ Compared with the scope before her email:
   out, and announcements not everyone has confirmed, alongside rent still to pay. Each follows the
   shop filter.
 
+- **Fizz, text first (from Later):** _Ask Fizz_ on the web and phone answers questions about the
+  person's own shifts, hours, availability and things to do, finds open shifts, shows who could cover
+  a shift, and proposes blocking out days, taking a shift or saying they can't work one, each
+  confirmed with a button. It works through the app's own endpoints as the person, so it sees only
+  what they could; other people's names never go to the AI. Needs the Claude API key. Voice is next.
+
 That completes the Soon stage, apart from what needs outside services: payments and invoices
 through Xero, and website applications that set up a vendor automatically, are in Integrations.
 

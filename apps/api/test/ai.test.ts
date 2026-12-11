@@ -79,12 +79,18 @@ describe('AI assistant', () => {
   });
 
   it('is off without a Claude API key', async () => {
-    expect((await api<FeaturesDto>(env, 'GET', '/features', as(claire))).body).toEqual({ ai: false });
+    expect((await api<FeaturesDto>(env, 'GET', '/features', as(claire))).body).toEqual({
+      ai: false,
+      fizz: false,
+    });
     const res = await interpret(claire, 'Blackwood', 'Maya can only do 2 hour shifts');
     expect(res.status).toBe(503);
     expect(res.body.error).toBe('ai_unavailable');
     env.ctx.assistant = fake;
-    expect((await api<FeaturesDto>(env, 'GET', '/features', as(claire))).body).toEqual({ ai: true });
+    expect((await api<FeaturesDto>(env, 'GET', '/features', as(claire))).body).toEqual({
+      ai: true,
+      fizz: false,
+    });
   });
 
   it('turns a description into rule suggestions without sending names', async () => {

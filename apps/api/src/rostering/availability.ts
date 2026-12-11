@@ -2,7 +2,10 @@ import {
   type AvailabilityDto,
   type AvailabilityFit,
   type AvailabilityMode,
+  addDays,
   availabilitySchema,
+  blockOutSchema,
+  DATE_RE,
   DEFAULT_TIMEZONE,
   minutesOf,
   timeRangeLabel,
@@ -19,7 +22,7 @@ import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
 import type { DbOrTx } from '../db/client';
 import { availabilityExceptions, availabilityProfiles, availabilityWeekly, users } from '../db/schema';
-import { forbidden, notFound, parse } from '../lib/errors';
+import { badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 
 export interface DayAvailability {
@@ -188,6 +191,41 @@ export function availabilityRoutes(app: FastifyInstance, ctx: AppContext) {
           target: availabilityProfiles.userId,
           set: { note: input.note, updatedAt: new Date() },
         });
+    });
+    return getAvailability(ctx.db, actor.id);
+  });
+
+  /**
+   * Marks whole days as unavailable, keeping everything else: what Fizz's "block out these dates"
+   * does once the person confirms. Days already in the past are left alone.
+   */
+  app.post('/me/availability/block-out', async (req) => {
+    const actor = requireActor(req);
+    const input = parse(blockOutSchema, req.body);
+    const today = todayIn(DEFAULT_TIMEZONE);
+    const dates = [...new Set(input.dates)].filter(
+      (d) => DATE_RE.test(d) && d >= today && d <= addDays(today, 366),
+    );
+    if (dates.length === 0) throw badRequest('Choose days from today onwards');
+    await ctx.db.transaction(async (tx) => {
+      await tx
+        .delete(availabilityExceptions)
+        .where(and(eq(availabilityExceptions.userId, actor.id), inArray(availabilityExceptions.date, dates)));
+      await tx.insert(availabilityExceptions).values(
+        dates.map((date) => ({
+          id: newId(),
+          userId: actor.id,
+          date,
+          mode: 'none' as const,
+          note: input.note,
+          startsAt: null,
+          endsAt: null,
+        })),
+      );
+      await tx
+        .insert(availabilityProfiles)
+        .values({ userId: actor.id, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: availabilityProfiles.userId, set: { updatedAt: new Date() } });
     });
     return getAvailability(ctx.db, actor.id);
   });

@@ -30,7 +30,7 @@ const switchedOff = () =>
 export function aiRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get('/features', async (req): Promise<FeaturesDto> => {
     requireActor(req);
-    return { ai: !!ctx.assistant };
+    return { ai: !!ctx.assistant, fizz: !!ctx.fizz };
   });
 
   /**

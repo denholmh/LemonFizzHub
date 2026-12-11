@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
 import { claudeAssistant, type RosterAssistant } from './ai/assistant';
+import { claudeFizz, type FizzModel } from './ai/fizz';
 import { AccessTokens } from './auth/tokens';
 import type { Config } from './config';
 import { createDb, type Db } from './db/client';
@@ -37,6 +38,8 @@ export interface AppContext {
   engine: RosterEngine;
   /** The AI assistant, or null when no Claude API key is set. */
   assistant: RosterAssistant | null;
+  /** Fizz, the assistant for everyone; null without a Claude API key. */
+  fizz: FizzModel | null;
   /** Shared files, and the signed links that serve them. */
   files: FileStore;
   fileLinks: FileLinks;
@@ -47,6 +50,7 @@ export interface ContextOverrides {
   mailer?: Mailer;
   engine?: RosterEngine;
   assistant?: RosterAssistant | null;
+  fizz?: FizzModel | null;
 }
 
 export function createContext(
@@ -70,6 +74,12 @@ export function createContext(
         ? overrides.assistant
         : config.ANTHROPIC_API_KEY
           ? claudeAssistant(config.ANTHROPIC_API_KEY, config.AI_MODEL, log)
+          : null,
+    fizz:
+      overrides.fizz !== undefined
+        ? overrides.fizz
+        : config.ANTHROPIC_API_KEY
+          ? claudeFizz(config.ANTHROPIC_API_KEY, config.AI_MODEL, log)
           : null,
     files: diskStore(config.FILES_DIR),
     fileLinks: new FileLinks(config.JWT_SECRET),

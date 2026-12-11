@@ -26,6 +26,7 @@ import type {
   AvailabilityRequestInput,
   AvailabilitySummaryDto,
   BlockDto,
+  BlockOutRequest,
   BlockRequest,
   BusinessDetailDto,
   BusinessDocumentDto,
@@ -54,6 +55,8 @@ import type {
   DraftStatusDto,
   FeaturesDto,
   FillResultDto,
+  FizzReplyDto,
+  FizzRequest,
   FormAssignmentDto,
   FormDto,
   FormRequest,
@@ -286,6 +289,8 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     me: () => request<MeDto>('GET', '/me'),
+    /** Fizz, the assistant: send the recent conversation, get a reply with anything to confirm. */
+    fizz: (body: FizzRequest) => request<FizzReplyDto>('POST', '/fizz', body),
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),
     /** The businesses I belong to: people, shops, hours and who's on which shift. */
     myBusinesses: () => request<MyBusinessDto[]>('GET', '/me/businesses'),
@@ -565,6 +570,9 @@ export function createApiClient(options: ApiClientOptions) {
       mine: () => request<AvailabilityDto>('GET', '/me/availability'),
       save: (availability: AvailabilityRequest) =>
         request<AvailabilityDto>('PUT', '/me/availability', availability),
+      /** Marks whole days as unavailable, keeping everything else. */
+      blockOut: (body: BlockOutRequest) =>
+        request<AvailabilityDto>('POST', '/me/availability/block-out', body),
       of: (userId: string) => request<AvailabilityDto>('GET', `/people/${userId}/availability`),
     },
 

@@ -7,6 +7,7 @@ import { dashboardRoutes } from './admin/dashboard';
 import { adminRoutes } from './admin/routes';
 import { renewalRoutes } from './agreements/renewals';
 import { agreementRoutes } from './agreements/routes';
+import { fizzRoutes } from './ai/fizz';
 import { aiRoutes } from './ai/routes';
 import { announcementRoutes } from './announcements/routes';
 import { auditRoutes } from './audit/log';
@@ -106,6 +107,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   importRoutes(app, ctx, realtime);
   rosteringRoutes(app, ctx, realtime);
   aiRoutes(app, ctx);
+  fizzRoutes(app, ctx);
   announcementRoutes(app, ctx);
   knowledgeRoutes(app, ctx);
   formRoutes(app, ctx);

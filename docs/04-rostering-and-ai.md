@@ -266,11 +266,24 @@ When a vendor taps _Unable to work this shift_, the system lists eligible replac
 that shop, available, no clashes, within their rules), ranked so that people under target come first.
 The ranking is deterministic; Claude can draft the message to send them.
 
-### Later: Fizz
+### Fizz (built, text)
 
-The same tool layer, with a vendor's permissions, powers the future Fizz assistant ("When is my next
-shift?", "Block out these dates", "Who might cover my shift?"). Fizz confirms before changing anything
-and can never see more than the person could see in the app.
+_Ask Fizz_ (web and phone, for people in a business, when a Claude API key is set) answers questions
+such as "When is my next shift?", "How are my hours this block?", "What do I need to do?", "Any open
+shifts I could take?", "Block out the 24th and 26th", or "Who might cover my Saturday?".
+
+- **Tools run as the person.** Each tool calls the app's own endpoints internally with the person's own
+  sign-in (`my_shifts`, `open_shifts`, `my_hours`, `things_to_do`, `my_availability`, `cover_options`),
+  so every permission check applies and Fizz can never see more than they could in the app. Rent,
+  agreements and documents aren't offered to it.
+- **Nothing changes without a tap.** `propose_block_out`, `propose_claim` and `propose_cant_work` only
+  check the request and return a button; tapping it calls the normal endpoint (block out days,
+  claim the shift, or open My shifts to choose how a shift is covered).
+- **Other people stay in the app.** `cover_options` gives the model a count only; the names appear on
+  the person's screen as a card.
+- **Not stored.** The app sends the last few turns with each message; the server keeps nothing but the
+  usual request log, and the loop stops after six steps. Tools are strict and the loop is our own code.
+- Voice comes later, on the same tools.
 
 ## Guardrails
 

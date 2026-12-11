@@ -594,6 +594,8 @@ export interface RuleInterpretationDto {
 export interface FeaturesDto {
   /** The AI assistant: rules in plain English and draft explanations. Needs a Claude API key. */
   ai: boolean;
+  /** Fizz, the assistant in the app. */
+  fizz: boolean;
 }
 
 export interface RosterRuleDto {

@@ -1,5 +1,5 @@
 import { colors } from '@lemonfizz/shared';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -34,6 +34,7 @@ function Row({ label, hint, onPress }: { label: string; hint?: string; onPress: 
 }
 
 export default function More() {
+  const features = useQuery({ queryKey: ['features'], queryFn: api.features, staleTime: 600_000 });
   const me = useMe();
   const { signOut } = useSession();
 
@@ -58,6 +59,13 @@ export default function More() {
             label={me.businesses.length > 1 ? 'My businesses' : 'My business'}
             hint="Your people, hours and who's on which shift"
             onPress={() => router.push('/business')}
+          />
+        ) : null}
+        {features.data?.fizz && me.businesses.length ? (
+          <Row
+            label="Ask Fizz"
+            hint="Your shifts, hours and availability, in plain words"
+            onPress={() => router.push('/fizz')}
           />
         ) : null}
         <Row label="Announcements" onPress={() => router.push('/announcements')} />

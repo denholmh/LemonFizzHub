@@ -8,6 +8,7 @@ export * from './documents';
 export * from './domain';
 export * from './dto';
 export * from './files';
+export * from './fizz';
 export * from './forms';
 export * from './import';
 export * from './knowledge';

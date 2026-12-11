@@ -2641,3 +2641,63 @@ a.attention > span:last-child {
 .text-danger {
   color: var(--danger);
 }
+
+/* Fizz: a short conversation, answers on the left, yours on the right. */
+.fizz {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.fizz-log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 12rem;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+.fizz-hello {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  color: var(--muted);
+}
+.fizz-hello svg {
+  color: var(--lemon-strong);
+  flex-shrink: 0;
+}
+.fizz-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  max-width: 85%;
+}
+.fizz-turn.mine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.fizz-bubble {
+  background: var(--surface-hover);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.85rem;
+  white-space: pre-wrap;
+}
+.fizz-turn.mine .fizz-bubble {
+  background: var(--lemon-soft);
+}
+.fizz-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.85rem;
+  background: var(--surface);
+}
+.fizz-compose {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+.fizz-compose .textarea {
+  flex: 1;
+}
