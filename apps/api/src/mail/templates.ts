@@ -101,3 +101,53 @@ export function notificationEmail(params: {
 
   return { to, subject: title, text, html };
 }
+
+/** Once a day at most: chats with messages waiting, for people without the phone app. */
+export function chatDigestEmail(params: {
+  to: string;
+  name: string;
+  chats: { name: string; unread: number; latest: string }[];
+  link: string;
+  settingsLink: string;
+}): MailMessage {
+  const { to, name, chats, link, settingsLink } = params;
+  const first = name.split(' ')[0] ?? name;
+  const total = chats.reduce((sum, c) => sum + c.unread, 0);
+  const subject = `${total} unread ${total === 1 ? 'message' : 'messages'} in Lemon Fizz Hub`;
+  const clip = (s: string) => (s.length > 140 ? `${s.slice(0, 139)}…` : s);
+  const why =
+    "You're getting this because you don't have the Lemon Fizz Hub app on a phone. It comes once a day at most.";
+  const text = [
+    `Hi ${first},`,
+    '',
+    `You have ${subject.replace(' in Lemon Fizz Hub', '')}:`,
+    '',
+    ...chats.map((c) => `${c.name} (${c.unread} new): ${clip(c.latest)}`),
+    '',
+    `Read and reply: ${link}`,
+    '',
+    why,
+    `Change how you hear from us on your profile: ${settingsLink}`,
+  ].join('\n');
+  const items = chats
+    .map(
+      (c) =>
+        `<li style="margin:0 0 12px"><strong>${escapeHtml(c.name)}</strong> <span style="color:#6B6F76">(${c.unread} new)</span><br><span style="color:#23262B">${escapeHtml(clip(c.latest))}</span></li>`,
+    )
+    .join('');
+  const html = `<!doctype html>
+<html lang="en"><body style="margin:0;background:#FFF9E6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#23262B">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+    <table role="presentation" width="100%" style="max-width:480px;background:#fff;border-radius:18px;padding:28px">
+      <tr><td>
+        <p style="font-size:16px;margin:0 0 12px">Hi ${escapeHtml(first)},</p>
+        <h1 style="margin:0 0 16px;font-size:22px">${escapeHtml(subject)}</h1>
+        <ul style="padding-left:20px;font-size:16px;line-height:1.45">${items}</ul>
+        <p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#FFD84D;color:#23262B;font-weight:700;font-size:17px;padding:14px 22px;border-radius:14px;text-decoration:none">Read and reply</a></p>
+        <p style="font-size:14px;color:#6B6F76;line-height:1.5">${escapeHtml(why)} <a href="${escapeHtml(settingsLink)}" style="color:#1F7A4D">Change how you hear from us</a>.</p>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>`;
+  return { to, subject, text, html };
+}

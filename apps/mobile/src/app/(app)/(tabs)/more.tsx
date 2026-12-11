@@ -212,7 +212,7 @@ function EmailRow() {
   return (
     <ToggleRow
       label="Email me as well"
-      hint={`Notifications also go to ${me.email}. Never chat messages.`}
+      hint={`Notifications also go to ${me.email}. Not chat messages.`}
       value={on}
       disabled={busy}
       onChange={(next) => void change(next)}

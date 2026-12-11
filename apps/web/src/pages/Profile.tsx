@@ -233,7 +233,8 @@ function EmailChoice() {
       ))}
       <p className="small muted">
         New shifts, reminders, cover, availability requests, forms, tasks and announcements go to {me.email}.
-        Chat messages are never emailed.
+        Chat messages aren't emailed one by one: without the app, you get one email a day at most about chats
+        waiting for you.
       </p>
     </fieldset>
   );

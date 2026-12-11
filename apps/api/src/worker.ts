@@ -9,6 +9,7 @@ import { diskStore } from './files/store';
 import { remindDueForms, sendDueForms } from './forms/routes';
 import { createLogger } from './logger';
 import { createMailer } from './mail/mailer';
+import { sendChatDigests } from './notifications/chatDigest';
 import { createProcessor } from './notifications/processor';
 import { createPushProvider } from './notifications/push';
 import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
@@ -28,6 +29,7 @@ const { db, sql } = createDb(config.DATABASE_URL, { max: 5 });
 const redis = new Redis(config.REDIS_URL);
 const queue = createNotifyQueue(config.REDIS_URL);
 const files = diskStore(config.FILES_DIR);
+const mailer = createMailer(config, log);
 
 const worker = new Worker<NotifyJob>(
   NOTIFY_QUEUE,
@@ -37,7 +39,7 @@ const worker = new Worker<NotifyJob>(
     realtime: createRedisEmitter(redis),
     queue,
     log,
-    mailer: createMailer(config, log),
+    mailer,
     webOrigin: primaryWebOrigin(config),
   }),
   { connection: { url: config.REDIS_URL }, concurrency: 5 },
@@ -50,8 +52,9 @@ worker.on('ready', () => log.info('worker ready'));
  * Every minute: send scheduled announcements and forms that are due. Every five: cover requests
  * past their deadline go to the admins, forms closing (or tasks due) within a day remind
  * whoever hasn't finished, people on tomorrow's shifts get a reminder from 5pm, and people
- * asked to check their availability by tomorrow who haven't get one from 9am. Every hour: remove uploads nobody sent. Every day: drop audit events
- * over two years old.
+ * asked to check their availability by tomorrow who haven't get one from 9am. Every hour: remove
+ * uploads nobody sent, and email people without the phone app about chats waiting for them (once
+ * a day at most). Every day: drop audit events over two years old.
  */
 let checking = false;
 let tick = 0;
@@ -74,6 +77,10 @@ const scheduled = async () => {
       if (shiftReminders) log.info({ shiftReminders }, 'shift reminders sent');
       const availabilityReminders = await remindAvailabilityRequests({ db, notifyQueue: queue });
       if (availabilityReminders) log.info({ availabilityReminders }, 'availability reminders sent');
+    }
+    if (tick % 60 === 30) {
+      const digests = await sendChatDigests({ db, mailer, webOrigin: primaryWebOrigin(config), log });
+      if (digests) log.info({ digests }, 'unread chat emails sent');
     }
     if (tick % 60 === 0) {
       const removed = await removeStaleUploads({ db, files });

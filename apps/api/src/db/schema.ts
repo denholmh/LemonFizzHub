@@ -107,6 +107,8 @@ export const users = pgTable(
     shiftReminders: boolean().notNull().default(true),
     /** When notifications also go by email: only without the phone app (auto), always, or never. */
     emailNotifications: emailNotificationPref().notNull().default('auto'),
+    /** When the last daily email about unread chats went. */
+    chatDigestAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     lastActiveAt: timestamp({ withTimezone: true }),

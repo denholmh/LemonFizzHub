@@ -134,6 +134,13 @@
       "when": 1796951836497,
       "tag": "0018_email_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796952416284,
+      "tag": "0019_chat_digest",
+      "breakpoints": true
     }
   ]
 }

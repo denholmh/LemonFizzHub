@@ -194,7 +194,9 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   shifts, reminders, cover, availability requests, forms, tasks and announcements), with a button to
   the right page, so nobody who hasn't installed the app misses a shift. Anyone can choose _only
   without the app_ (the default), _always_ or _never_ on their profile, or _Email me as well_ on the
-  phone. Chat messages and paid-cover offers to many people aren't emailed.
+  phone. Paid-cover offers to many people aren't emailed. Chat messages aren't emailed one by one:
+  people without the app get one email a day at most, in the daytime, listing chats with messages
+  waiting for them, unless they've been on the website since.
 
 - **Shift reminders:** from 5pm the day before each published shift (shop time), the person on it gets
   a notification with the time and place, and a nudge to confirm it if they haven't. People told about
