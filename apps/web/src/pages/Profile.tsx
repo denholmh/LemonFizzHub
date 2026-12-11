@@ -83,6 +83,8 @@ export function ProfilePage() {
         </form>
       </section>
 
+      <ShiftReminders />
+
       {me.businesses.length ? (
         <section className="card" aria-labelledby="biz-heading">
           <h2 id="biz-heading" style={{ marginBottom: '0.5rem' }}>
@@ -132,5 +134,46 @@ export function ProfilePage() {
         </Button>
       </div>
     </div>
+  );
+}
+
+/** A reminder the afternoon before each shift: on unless they turn it off. */
+function ShiftReminders() {
+  const me = useMe();
+  const { setUser } = useSession();
+  const toast = useToast();
+  // Changes at once; put back if it can't be saved.
+  const [on, setOn] = useState(me.shiftReminders);
+  const [busy, setBusy] = useState(false);
+
+  async function change(next: boolean) {
+    setOn(next);
+    setBusy(true);
+    try {
+      setUser(await api.updateMe({ shiftReminders: next }));
+      toast(next ? "You'll get a reminder before each shift" : 'Shift reminders turned off');
+    } catch {
+      setOn(!next);
+      toast('Could not change your reminders', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      className="card stack"
+      aria-labelledby="reminders-heading"
+      style={{ '--gap': '0.5rem' } as React.CSSProperties}
+    >
+      <h2 id="reminders-heading">Reminders</h2>
+      <label className="check">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void change(e.target.checked)} />
+        <span>Remind me the afternoon before each shift</span>
+      </label>
+      <p className="small muted">
+        A notification from 5pm the day before, with the time and place, on your phone and here.
+      </p>
+    </section>
   );
 }

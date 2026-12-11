@@ -30,6 +30,7 @@ export const NOTIFICATION_TYPES = [
   'shift.published',
   'shift.changed',
   'shift.acknowledge_required',
+  'shift.reminder',
   'cover.requested',
   'cover.accepted',
   'cover.declined',

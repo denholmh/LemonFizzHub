@@ -173,6 +173,11 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
 - **Exports:** hours for a shop's block as CSV (required, worked, still to come, in drafts, short by),
   alongside form answers. Both are recorded in the audit log.
 
+- **Shift reminders:** from 5pm the day before each published shift (shop time), the person on it gets
+  a notification with the time and place, and a nudge to confirm it if they haven't. People told about
+  the shift in the last six hours aren't reminded again; moving a shift brings a new reminder. Anyone
+  can turn reminders off on their web profile or the phone's _More_ tab.
+
 - **Things to do:** the web and phone homes list everything waiting on the person, most pressing
   first: new shifts to confirm, cover they've been asked to give, forms to fill in, tasks to finish and
   announcements to confirm. Each opens the right screen. Built from what the apps already load, by one

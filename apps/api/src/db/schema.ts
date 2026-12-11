@@ -101,6 +101,8 @@ export const users = pgTable(
     status: userStatus().notNull().default('invited'),
     /** The owner can do everything, including managing other admins. */
     isOwner: boolean().notNull().default(false),
+    /** A reminder the afternoon before each shift. Each person can turn it off. */
+    shiftReminders: boolean().notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     lastActiveAt: timestamp({ withTimezone: true }),
@@ -480,6 +482,8 @@ export const shiftAssignments = pgTable(
     status: assignmentStatus().notNull().default('active'),
     during: tstzrange().notNull(),
     acknowledgedAt: timestamp({ withTimezone: true }),
+    /** When the day-before reminder went (or was skipped); cleared when the shift moves. */
+    remindedAt: timestamp({ withTimezone: true }),
     createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     endedAt: timestamp({ withTimezone: true }),

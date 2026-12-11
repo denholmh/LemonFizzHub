@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { AccessibilityInfo, Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { Button, Card, Muted, TOUCH, ToggleRow } from '../../../components/ui';
+import { api } from '../../../lib/api';
 import {
   CALENDAR_TITLE,
   calendarSyncSupported,
@@ -45,8 +46,9 @@ export default function More() {
         {me.businesses.length ? <Muted>{me.businesses.map((b) => b.name).join(', ')}</Muted> : null}
       </Card>
 
-      <Card style={{ paddingVertical: 4 }}>
+      <Card style={{ paddingVertical: 10, gap: 10 }}>
         <CalendarSyncRow />
+        <ShiftRemindersRow />
       </Card>
 
       <Card style={{ paddingVertical: 4 }}>
@@ -144,3 +146,36 @@ const s = StyleSheet.create({
   rowText: { fontSize: 17, color: colors.ink },
   chevron: { fontSize: 24, color: colors.muted },
 });
+
+/** A reminder the afternoon before each shift: on unless they turn it off. */
+function ShiftRemindersRow() {
+  const me = useMe();
+  const { setUser } = useSession();
+  // Changes at once; put back if it can't be saved.
+  const [on, setOn] = useState(me.shiftReminders);
+  const [busy, setBusy] = useState(false);
+
+  async function change(next: boolean) {
+    setOn(next);
+    setBusy(true);
+    try {
+      setUser(await api.updateMe({ shiftReminders: next }));
+      AccessibilityInfo.announceForAccessibility(next ? 'Shift reminders on' : 'Shift reminders off');
+    } catch {
+      setOn(!next);
+      notify('Something went wrong', 'Your reminders could not be changed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ToggleRow
+      label="Shift reminders"
+      hint="A notification from 5pm the day before each shift"
+      value={on}
+      disabled={busy}
+      onChange={(next) => void change(next)}
+    />
+  );
+}

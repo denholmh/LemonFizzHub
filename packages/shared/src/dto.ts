@@ -29,6 +29,8 @@ export interface MeDto {
   name: string;
   email: string;
   phone: string | null;
+  /** Gets a reminder the afternoon before each shift. */
+  shiftReminders: boolean;
   isOwner: boolean;
   /** True when the user is the owner or holds any admin role. */
   isAdmin: boolean;

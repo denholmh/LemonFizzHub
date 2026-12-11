@@ -84,6 +84,8 @@ export type CreateGroupRequest = z.infer<typeof createGroupSchema>;
 export const updateMeSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   phone: z.string().trim().max(40).nullable().optional(),
+  /** A reminder the afternoon before each shift. */
+  shiftReminders: z.boolean().optional(),
 });
 export type UpdateMeRequest = z.infer<typeof updateMeSchema>;
 

@@ -573,6 +573,8 @@ export class ShiftService {
               during: rangeSql(next.startsAt, next.endsAt),
               ...(creditFollows ? { creditedShopId: next.shopId } : {}),
               ...(row.shift.status === 'published' ? { acknowledgedAt: null } : {}),
+              // A new time, so a new reminder.
+              ...(timesChanged ? { remindedAt: null } : {}),
             })
             .where(eq(shiftAssignments.id, a.id));
         }

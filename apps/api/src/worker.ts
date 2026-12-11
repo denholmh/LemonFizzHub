@@ -13,11 +13,12 @@ import { createPushProvider } from './notifications/push';
 import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
 import { createRedisEmitter } from './realtime/emitter';
 import { escalateOverdueCover } from './rostering/cover';
+import { remindUpcomingShifts } from './rostering/reminders';
 import { remindDueTasks } from './tasks/routes';
 
 /**
  * Background worker: push notifications, inbox fan-out, scheduled announcements, cover
- * deadlines and tidying unsent uploads; later roster reminders. Runs as its own container.
+ * deadlines, shift reminders and tidying unsent uploads. Runs as its own container.
  */
 const config = loadConfig();
 const log = createLogger(config, 'worker');
@@ -43,8 +44,8 @@ worker.on('ready', () => log.info('worker ready'));
 
 /**
  * Every minute: send scheduled announcements and forms that are due. Every five: cover requests
- * past their deadline go to the admins, and forms closing (or tasks due) within a day remind
- * whoever hasn't finished. Every hour: remove uploads nobody sent. Every day: drop audit events
+ * past their deadline go to the admins, forms closing (or tasks due) within a day remind
+ * whoever hasn't finished, and people on tomorrow's shifts get a reminder from 5pm. Every hour: remove uploads nobody sent. Every day: drop audit events
  * over two years old.
  */
 let checking = false;
@@ -64,6 +65,8 @@ const scheduled = async () => {
       if (reminded) log.info({ reminded }, 'form reminders sent');
       const taskReminders = await remindDueTasks({ db, notifyQueue: queue });
       if (taskReminders) log.info({ taskReminders }, 'task reminders sent');
+      const shiftReminders = await remindUpcomingShifts({ db, notifyQueue: queue });
+      if (shiftReminders) log.info({ shiftReminders }, 'shift reminders sent');
     }
     if (tick % 60 === 0) {
       const removed = await removeStaleUploads({ db, files });
