@@ -76,6 +76,7 @@ import type {
   MyHoursDto,
   MyRenewalDto,
   MyTaskDto,
+  NamedRef,
   NotificationDto,
   OpeningHoursDto,
   OpeningHoursRequest,
@@ -289,6 +290,8 @@ export function createApiClient(options: ApiClientOptions) {
     /** Spaces, agreement types and agreements (confidential), and what they mean for a block. */
     agreements: {
       types: () => request<AgreementTypeDto[]>('GET', '/agreement-types'),
+      /** Names only, for choosing who forms and tasks go to. */
+      typeNames: () => request<NamedRef[]>('GET', '/agreement-types/names'),
       createType: (body: AgreementTypeRequest) => request<AgreementTypeDto>('POST', '/agreement-types', body),
       updateType: (id: string, body: AgreementTypeRequest) =>
         request<AgreementTypeDto>('PATCH', `/agreement-types/${id}`, body),

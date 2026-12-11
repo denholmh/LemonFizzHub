@@ -16,7 +16,7 @@ import { requireActor, requirePermission } from '../auth/plugin';
 import type { AppContext } from '../context';
 import type { DbOrTx } from '../db/client';
 import { businesses, taskAssignments, tasks, taskTargets, users } from '../db/schema';
-import { audienceNames, businessesOf, membersOf, type Target } from '../lib/audience';
+import { audienceNames, businessesOf, expandTargets, membersOf, type Target } from '../lib/audience';
 import { notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import type { NotifyQueue } from '../notifications/queue';
@@ -88,15 +88,20 @@ export async function remindDueTasks(deps: Deps, now = new Date()): Promise<numb
  * audience who hasn't got it, and wasn't left out on purpose, gets it and is told. Runs every few
  * minutes in the worker, so nobody has to remember to send it.
  */
-export async function addLateJoiners(deps: Deps): Promise<number> {
+export async function addLateJoiners(
+  deps: Deps,
+  options: { onlyAgreementTypes?: boolean } = {},
+): Promise<number> {
   const open = await deps.db.select().from(tasks).where(eq(tasks.autoAdd, true));
   let added = 0;
   for (const t of open) {
     const targets = await deps.db
-      .select({ kind: taskTargets.kind, id: taskTargets.targetId })
+      .select({ kind: taskTargets.kind, id: taskTargets.targetId, shopId: taskTargets.shopId })
       .from(taskTargets)
       .where(eq(taskTargets.taskId, t.id));
-    const audience: Target[] = targets.map((x) => ({ kind: x.kind, id: x.id }));
+    // Straight after an agreement changes, only onboarding that follows agreements needs a look.
+    if (options.onlyAgreementTypes && !targets.some((x) => x.kind === 'agreement_type')) continue;
+    const audience: Target[] = targets.map((x) => ({ kind: x.kind, id: x.id, shopId: x.shopId }));
     const have = await deps.db
       .select({ userId: taskAssignments.userId, businessId: taskAssignments.businessId })
       .from(taskAssignments)
@@ -104,7 +109,7 @@ export async function addLateJoiners(deps: Deps): Promise<number> {
     const skip = new Set([...t.autoSkip, ...have.map((a) => a.userId ?? a.businessId ?? '')]);
     const fresh =
       t.responder === 'person'
-        ? [...(await recipientsOf(deps.db, audience))]
+        ? [...(await recipientsOf(deps.db, await expandTargets(deps.db, audience)))]
             .filter((id) => !skip.has(id))
             .map((userId) => ({ userId, businessId: null }))
         : [...(await businessesOf(deps.db, audience))]
@@ -145,7 +150,12 @@ export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
     const targets = await db
-      .select({ ownerId: taskTargets.taskId, kind: taskTargets.kind, targetId: taskTargets.targetId })
+      .select({
+        ownerId: taskTargets.taskId,
+        kind: taskTargets.kind,
+        targetId: taskTargets.targetId,
+        shopId: taskTargets.shopId,
+      })
       .from(taskTargets)
       .where(inArray(taskTargets.taskId, ids));
     const audience = await audienceNames(db, targets);
@@ -190,11 +200,14 @@ export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
     const actor = requirePermission(req, MANAGE);
     const input = parse(taskSchema, req.body);
     const id = newId();
-    const audience: Target[] = input.audience.map((t) => ({ kind: t.kind, id: t.id }));
+    const audience: Target[] = input.audience.map((t) => ({ kind: t.kind, id: t.id, shopId: t.shopId }));
 
     const reached =
       input.responder === 'person'
-        ? [...(await recipientsOf(db, audience))].map((userId) => ({ userId, businessId: null }))
+        ? [...(await recipientsOf(db, await expandTargets(db, audience)))].map((userId) => ({
+            userId,
+            businessId: null,
+          }))
         : [...(await businessesOf(db, audience))].map((businessId) => ({ userId: null, businessId }));
     // Newcomers only: those already in the audience are left out, now and later.
     const newcomersOnly = input.autoAdd && input.newcomersOnly;
@@ -212,9 +225,15 @@ export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
         autoAdd: input.autoAdd,
         autoSkip: newcomersOnly ? reached.map((a) => a.userId ?? a.businessId ?? '') : [],
       });
-      await tx
-        .insert(taskTargets)
-        .values(audience.map((t) => ({ id: newId(), taskId: id, kind: t.kind, targetId: t.id })));
+      await tx.insert(taskTargets).values(
+        audience.map((t) => ({
+          id: newId(),
+          taskId: id,
+          kind: t.kind,
+          targetId: t.id,
+          shopId: t.shopId ?? null,
+        })),
+      );
       if (assignees.length) {
         await tx.insert(taskAssignments).values(assignees.map((a) => ({ id: newId(), taskId: id, ...a })));
       }

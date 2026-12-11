@@ -33,6 +33,7 @@ import {
   ROSTER_KINDS,
   RULE_KINDS,
   SHIFT_STATUSES,
+  TARGET_KINDS,
   type TaskItem,
   USER_STATUSES,
 } from '@lemonfizz/shared';
@@ -94,6 +95,8 @@ export const coverOption = pgEnum('cover_option', COVER_OPTIONS);
 export const coverStatus = pgEnum('cover_status', COVER_STATUSES);
 export const coverOfferStatus = pgEnum('cover_offer_status', COVER_OFFER_STATUSES);
 export const audienceKind = pgEnum('audience_kind', AUDIENCE_KINDS);
+/** Who forms and tasks go to: the audiences above, plus businesses holding an agreement type. */
+export const targetKind = pgEnum('target_kind', TARGET_KINDS);
 
 // ─── Identity ────────────────────────────────────────────────────────────────
 
@@ -1034,8 +1037,10 @@ export const formAssignmentTargets = pgTable(
     assignmentId: uuid()
       .notNull()
       .references(() => formAssignments.id, { onDelete: 'cascade' }),
-    kind: audienceKind().notNull(),
+    kind: targetKind().notNull(),
     targetId: uuid(),
+    /** For an agreement type: only agreements at this shop. */
+    shopId: uuid().references(() => shops.id, { onDelete: 'cascade' }),
   },
   (t) => [index('form_assignment_targets_assignment_idx').on(t.assignmentId)],
 );
@@ -1094,8 +1099,10 @@ export const taskTargets = pgTable(
     taskId: uuid()
       .notNull()
       .references(() => tasks.id, { onDelete: 'cascade' }),
-    kind: audienceKind().notNull(),
+    kind: targetKind().notNull(),
     targetId: uuid(),
+    /** For an agreement type: only agreements at this shop. */
+    shopId: uuid().references(() => shops.id, { onDelete: 'cascade' }),
   },
   (t) => [index('task_targets_task_idx').on(t.taskId)],
 );

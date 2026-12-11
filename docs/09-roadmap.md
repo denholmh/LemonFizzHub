@@ -298,7 +298,15 @@ Compared with the scope before her email:
   on the dashboard. Every change is in the audit log. Payments are recorded by hand until Xero or
   another payment method is connected.
 
-Still to come in this stage: onboarding by agreement type.
+- **Onboarding by agreement type and shop:** forms and tasks can go to _Businesses with an agreement_
+  of a type, at one shop or any (active, or a draft they've been asked to sign). A task set to also
+  go to people who join later reaches a business as soon as it gets such an agreement (when it's
+  added, changed or sent for signing), so each kind of agreement can have its own checklist: sign the
+  agreement, set up payment, submit availability, join Square, read the welcome and labelling
+  guides, finish training. Vendors tick it off on the web or phone; admins see who's done it.
+
+That completes the Soon stage, apart from what needs outside services: payments and invoices
+through Xero, and website applications that set up a vendor automatically, are in Integrations.
 
 ## Later stages
 

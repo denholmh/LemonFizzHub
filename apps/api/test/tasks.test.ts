@@ -1,10 +1,11 @@
-import type {
-  AuthResponse,
-  BusinessDetailDto,
-  MyTaskDto,
-  ShopSummary,
-  TaskDto,
-  TaskProgressDto,
+import {
+  type AuthResponse,
+  type BusinessDetailDto,
+  type MyTaskDto,
+  type ShopSummary,
+  type TaskDto,
+  type TaskProgressDto,
+  todayIn,
 } from '@lemonfizz/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -256,5 +257,115 @@ describe('onboarding tasks', () => {
     expect(sent.body.assigned).toBeGreaterThan(0);
     expect((await mine(ravi)).some((t) => t.taskId === sent.body.id)).toBe(true);
     expect(await addLateJoiners(deps())).toBe(0);
+  });
+});
+
+describe('onboarding by agreement type', () => {
+  const deps = () => ({ db: env.ctx.db, notifyQueue: env.ctx.notifyQueue });
+  let shelf: { id: string; name: string };
+  let gumNut: BusinessDetailDto;
+  let gemma: AuthResponse;
+  let task: TaskDto;
+
+  it('lists agreement type names for people who send forms and tasks', async () => {
+    const made = await as<{ id: string; name: string }>(claire, 'POST', '/agreement-types', {
+      name: 'Shelf',
+      priceCents: 4500,
+      frequency: 'week',
+    });
+    shelf = made.body;
+    expect((await as(jane, 'GET', '/agreement-types/names')).status).toBe(403);
+    const names = (await as<{ id: string; name: string }[]>(claire, 'GET', '/agreement-types/names')).body;
+    expect(names).toEqual([{ id: shelf.id, name: 'Shelf' }]);
+  });
+
+  it('checks the target: only agreement types narrow to a shop', async () => {
+    const bad = await as(claire, 'POST', '/tasks', {
+      title: 'Odd',
+      audience: [{ kind: 'shop', id: shop('Blackwood'), shopId: shop('Blackwood') }],
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it("goes to a business as soon as it's asked to sign an agreement of that type at that shop", async () => {
+    const sent = await as<TaskDto>(claire, 'POST', '/tasks', {
+      title: 'Shelf onboarding at Blackwood',
+      items: [
+        { id: 'sign00001', label: 'Sign your agreement' },
+        { id: 'label0001', label: 'Read the labelling guide' },
+        { id: 'square001', label: 'Join Square' },
+      ],
+      responder: 'business',
+      audience: [{ kind: 'agreement_type', id: shelf.id, shopId: shop('Blackwood') }],
+      autoAdd: true,
+    });
+    expect(sent.status).toBe(201);
+    task = sent.body;
+    expect(task.assigned).toBe(0);
+    expect(task.audience).toEqual([
+      {
+        kind: 'agreement_type',
+        target: { id: shelf.id, name: 'Shelf' },
+        shop: { id: shop('Blackwood'), name: 'Blackwood' },
+      },
+    ]);
+
+    gumNut = (await as<BusinessDetailDto>(claire, 'POST', '/businesses', { name: 'Gum Nut Goods' })).body;
+    await as(claire, 'POST', `/businesses/${gumNut.id}/people`, {
+      email: 'gemma@example.com',
+      name: 'Gemma Nut',
+    });
+    gemma = await signIn(env, 'gemma@example.com');
+    // A draft they haven't been shown yet doesn't count.
+    const draft = await as<{ id: string }>(claire, 'POST', `/businesses/${gumNut.id}/agreements`, {
+      shopId: shop('Blackwood'),
+      typeId: shelf.id,
+      startsOn: todayIn('Australia/Adelaide'),
+      status: 'draft',
+    });
+    expect(draft.status).toBe(201);
+    expect((await mine(gemma)).some((t) => t.taskId === task.id)).toBe(false);
+    // Asked to sign: the checklist arrives straight away, without waiting for the worker.
+    expect((await as(claire, 'POST', `/agreements/${draft.body.id}/request-signature`)).status).toBe(200);
+    const hers = (await mine(gemma)).find((t) => t.taskId === task.id);
+    expect(hers?.items.map((i) => i.label)).toEqual([
+      'Sign your agreement',
+      'Read the labelling guide',
+      'Join Square',
+    ]);
+    await waitFor(async () =>
+      (await env.ctx.db.select().from(notifications).where(eq(notifications.userId, gemma.user.id))).some(
+        (n) => n.type === 'task.assigned' && n.title === 'Task: Shelf onboarding at Blackwood',
+      ),
+    );
+    expect(await addLateJoiners(deps())).toBe(0);
+  });
+
+  it('leaves out the same type at another shop, and other types', async () => {
+    const other = (await as<BusinessDetailDto>(claire, 'POST', '/businesses', { name: 'Fig Tree Co' })).body;
+    await as(claire, 'POST', `/businesses/${other.id}/agreements`, {
+      shopId: shop('Mount Barker'),
+      typeId: shelf.id,
+      startsOn: todayIn('Australia/Adelaide'),
+    });
+    expect(await addLateJoiners(deps())).toBe(0);
+    const progress = (await as<TaskDto[]>(claire, 'GET', '/tasks')).body.find((t) => t.id === task.id);
+    expect(progress?.assigned).toBe(1);
+  });
+
+  it('reaches every holder at any shop when no shop is given', async () => {
+    const sent = await as<TaskDto>(claire, 'POST', '/tasks', {
+      title: 'Shelf price check',
+      responder: 'business',
+      audience: [{ kind: 'agreement_type', id: shelf.id }],
+    });
+    expect(sent.body.assigned).toBe(2);
+    // Per person: the logins of those businesses (Fig Tree Co has none yet).
+    const each = await as<TaskDto>(claire, 'POST', '/tasks', {
+      title: 'Shelf safety briefing',
+      audience: [{ kind: 'agreement_type', id: shelf.id }],
+    });
+    expect(each.body.assigned).toBe(1);
+    expect((await mine(gemma)).some((t) => t.taskId === each.body.id)).toBe(true);
   });
 });

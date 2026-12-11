@@ -1,29 +1,50 @@
-import type { AudienceDto, AudienceKind } from '@lemonfizz/shared';
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import {
+  type AudienceKind,
+  DEFAULT_TIMEZONE,
+  type TargetDto,
+  type TargetKind,
+  todayIn,
+} from '@lemonfizz/shared';
+import { and, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { DbOrTx } from '../db/client';
-import { businesses, businessMembers, businessShops, groupMembers, groups, shops, users } from '../db/schema';
+import {
+  agreements,
+  agreementTypes,
+  businesses,
+  businessMembers,
+  businessShops,
+  groupMembers,
+  groups,
+  shops,
+  users,
+} from '../db/schema';
 
-/** One audience entry: a kind and what it points at (nothing for everyone). */
-export type Target = { kind: AudienceKind; id: string | null };
+/** One audience entry: a kind and what it points at (nothing for everyone); a shop for agreement types. */
+export type Target = { kind: TargetKind; id: string | null; shopId?: string | null };
 
-/** Audience entries with names, grouped by whatever they belong to (an announcement, a form…). */
+/** Audience entries with names, grouped by whatever they belong to (a form, a task…). */
 export async function audienceNames(
   db: DbOrTx,
-  rows: { ownerId: string; kind: AudienceKind; targetId: string | null }[],
-): Promise<Map<string, AudienceDto[]>> {
-  const ids = (kind: AudienceKind) => [
+  rows: { ownerId: string; kind: TargetKind; targetId: string | null; shopId?: string | null }[],
+): Promise<Map<string, TargetDto[]>> {
+  const ids = (kind: TargetKind) => [
     ...new Set(rows.filter((r) => r.kind === kind && r.targetId).map((r) => r.targetId as string)),
   ];
   const names = new Map<string, string>();
   const load = async (list: { id: string; name: string }[]) => {
     for (const r of list) names.set(r.id, r.name);
   };
-  if (ids('shop').length)
+  const shopIds = [...new Set([...ids('shop'), ...rows.flatMap((r) => (r.shopId ? [r.shopId] : []))])];
+  if (shopIds.length)
+    await load(
+      await db.select({ id: shops.id, name: shops.name }).from(shops).where(inArray(shops.id, shopIds)),
+    );
+  if (ids('agreement_type').length)
     await load(
       await db
-        .select({ id: shops.id, name: shops.name })
-        .from(shops)
-        .where(inArray(shops.id, ids('shop'))),
+        .select({ id: agreementTypes.id, name: agreementTypes.name })
+        .from(agreementTypes)
+        .where(inArray(agreementTypes.id, ids('agreement_type'))),
     );
   if (ids('group').length)
     await load(
@@ -47,14 +68,60 @@ export async function audienceNames(
         .where(inArray(users.id, ids('person'))),
     );
 
-  const out = new Map<string, AudienceDto[]>();
+  const out = new Map<string, TargetDto[]>();
   for (const r of rows) {
     const list = out.get(r.ownerId) ?? [];
     list.push({
       kind: r.kind,
       target: r.targetId ? { id: r.targetId, name: names.get(r.targetId) ?? 'Removed' } : null,
+      shop: r.shopId ? { id: r.shopId, name: names.get(r.shopId) ?? 'Removed' } : null,
     });
     out.set(r.ownerId, list);
+  }
+  return out;
+}
+
+/**
+ * Businesses holding an agreement of a type (at the shop, if one is given) that's in force or
+ * coming: active, or a draft they've been asked to sign, and not ended before today.
+ */
+async function holdersOf(db: DbOrTx, typeId: string, shopId: string | null | undefined): Promise<string[]> {
+  const today = todayIn(DEFAULT_TIMEZONE);
+  const rows = await db
+    .selectDistinct({ id: agreements.businessId })
+    .from(agreements)
+    .innerJoin(businesses, eq(businesses.id, agreements.businessId))
+    .where(
+      and(
+        eq(agreements.typeId, typeId),
+        shopId ? eq(agreements.shopId, shopId) : undefined,
+        or(
+          eq(agreements.status, 'active'),
+          and(eq(agreements.status, 'draft'), isNotNull(agreements.signatureRequestedAt)),
+        ),
+        or(isNull(agreements.endsOn), gte(agreements.endsOn, today)),
+        ne(businesses.status, 'former'),
+      ),
+    );
+  return rows.map((r) => r.id);
+}
+
+/**
+ * The audience with agreement types turned into the businesses holding them now, so the other
+ * resolvers (people, businesses) only see the announcement kinds.
+ */
+export async function expandTargets(
+  db: DbOrTx,
+  audience: Target[],
+): Promise<{ kind: AudienceKind; id: string | null }[]> {
+  const out: { kind: AudienceKind; id: string | null }[] = [];
+  for (const t of audience) {
+    if (t.kind !== 'agreement_type') {
+      out.push({ kind: t.kind, id: t.id });
+      continue;
+    }
+    if (!t.id) continue;
+    for (const id of await holdersOf(db, t.id, t.shopId)) out.push({ kind: 'business', id });
   }
   return out;
 }
@@ -66,7 +133,8 @@ const CURRENT = ['active', 'upcoming'] as const;
  * current business; a shop, the businesses trading there; a group or person, the businesses those
  * people belong to; a business, itself. Former businesses are left out.
  */
-export async function businessesOf(db: DbOrTx, audience: Target[]): Promise<Set<string>> {
+export async function businessesOf(db: DbOrTx, targets: Target[]): Promise<Set<string>> {
+  const audience = await expandTargets(db, targets);
   const ids = (kind: AudienceKind) =>
     audience.filter((t) => t.kind === kind && t.id).map((t) => t.id as string);
   const out = new Set<string>();

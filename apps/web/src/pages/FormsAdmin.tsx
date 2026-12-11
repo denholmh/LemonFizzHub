@@ -25,7 +25,12 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { AudiencePicker, type AudienceTarget, audienceWords } from '../components/AudiencePicker';
+import {
+  AudiencePicker,
+  type AudienceTarget,
+  audienceRequest,
+  audienceWords,
+} from '../components/AudiencePicker';
 import {
   Button,
   Dialog,
@@ -386,7 +391,7 @@ function SendForm({ form, onClose }: { form: FormDto | null; onClose: () => void
     setError(null);
     try {
       const sent = await api.forms.send(form.id, {
-        audience: audience.map((t) => ({ kind: t.kind, id: t.id })),
+        audience: audienceRequest(audience),
         responder,
         opensAt: later && opensAt ? new Date(opensAt).toISOString() : null,
         closesAt: closesAt ? new Date(closesAt).toISOString() : null,

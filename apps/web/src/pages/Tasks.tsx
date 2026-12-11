@@ -11,7 +11,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ListChecks, Pencil, Plus, Trash, Users, X } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { AudiencePicker, type AudienceTarget, audienceWords } from '../components/AudiencePicker';
+import {
+  AudiencePicker,
+  type AudienceTarget,
+  audienceRequest,
+  audienceWords,
+} from '../components/AudiencePicker';
 import {
   Button,
   Dialog,
@@ -382,7 +387,7 @@ function TaskEditor({
       if (editing === 'new') {
         const sent = await api.tasks.create({
           ...details,
-          audience: audience.map((t) => ({ kind: t.kind, id: t.id })),
+          audience: audienceRequest(audience),
           responder,
           autoAdd,
           newcomersOnly: autoAdd && newcomersOnly,
@@ -560,7 +565,7 @@ function TaskEditor({
                   </label>
                   <span className="hint">
                     Newcomers get it within a few minutes of joining a business, or of their business starting
-                    at the shop.
+                    at the shop; for an agreement type, as soon as their business gets that agreement.
                   </span>
                 </>
               ) : null}

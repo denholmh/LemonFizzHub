@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AUDIENCE_KINDS, type AudienceDto } from './announcements';
+import { AUDIENCE_KINDS, AUDIENCE_LABELS } from './announcements';
 import type { NamedRef } from './rostering';
 
 // ─── Questions ───────────────────────────────────────────────────────────────
@@ -191,10 +191,39 @@ export interface FormDto {
 export const RESPONDER_KINDS = ['person', 'business'] as const;
 export type ResponderKind = (typeof RESPONDER_KINDS)[number];
 
-export const audienceTargetSchema = z.object({
-  kind: z.enum(AUDIENCE_KINDS),
-  id: z.uuid().nullable(),
-});
+/**
+ * Who forms and tasks go to: the announcement audiences, plus businesses holding an agreement of a
+ * type (at one shop, or any), so onboarding can follow the agreement.
+ */
+export const TARGET_KINDS = [...AUDIENCE_KINDS, 'agreement_type'] as const;
+export type TargetKind = (typeof TARGET_KINDS)[number];
+export const TARGET_LABELS: Record<TargetKind, string> = {
+  ...AUDIENCE_LABELS,
+  agreement_type: 'Businesses with an agreement',
+};
+
+/** A saved target with names: "Shelf agreements at Blackwood". */
+export interface TargetDto {
+  kind: TargetKind;
+  /** The shop, group, business, person or agreement type; null for everyone. */
+  target: NamedRef | null;
+  /** For agreement types: only agreements at this shop. */
+  shop: NamedRef | null;
+}
+
+export const audienceTargetSchema = z
+  .object({
+    kind: z.enum(TARGET_KINDS),
+    id: z.uuid().nullable(),
+    shopId: z
+      .uuid()
+      .nullish()
+      .transform((v) => v ?? null),
+  })
+  .refine((t) => t.kind === 'agreement_type' || !t.shopId, {
+    message: 'Only agreement types can be narrowed to a shop',
+    path: ['shopId'],
+  });
 
 const optionalTime = z.iso
   .datetime()
@@ -230,7 +259,7 @@ export interface FormAssignmentDto {
   formId: string | null;
   title: string;
   responder: ResponderKind;
-  audience: AudienceDto[];
+  audience: TargetDto[];
   state: FormAssignmentState;
   opensAt: string;
   closesAt: string | null;

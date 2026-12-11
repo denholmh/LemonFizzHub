@@ -176,6 +176,13 @@
       "when": 1796955211163,
       "tag": "0024_rent_uplift_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796955759399,
+      "tag": "0025_agreement_type_targets",
+      "breakpoints": true
     }
   ]
 }

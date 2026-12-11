@@ -51,6 +51,7 @@ import { toCsv } from '../lib/csv';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { notifyUsers, tzOr, usersWithPermission } from '../rostering/common';
+import { addLateJoiners } from '../tasks/routes';
 
 const idParams = z.object({ id: z.uuid() });
 const blockBusinessParams = z.object({ id: z.uuid(), businessId: z.uuid() });
@@ -163,6 +164,8 @@ const TERMS = [
 
 export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime: RealtimeApi) {
   const db = ctx.db;
+  /** Onboarding tasks that follow agreement types go out as soon as an agreement makes someone eligible. */
+  const onboard = () => addLateJoiners({ db, notifyQueue: ctx.notifyQueue }, { onlyAgreementTypes: true });
   const resyncChats = async () => {
     for (const change of await syncAllDerivedConversations(db)) {
       realtime.toUsers([...change.added, ...change.removed], 'conversation.updated', {
@@ -199,6 +202,17 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   const nameTaken = (err: unknown) =>
     (err as { code?: string; cause?: { code?: string } }).code === '23505' ||
     (err as { cause?: { code?: string } }).cause?.code === '23505';
+
+  /** Just the names, for choosing who forms and tasks go to; no prices. */
+  app.get('/agreement-types/names', async (req): Promise<NamedRef[]> => {
+    const actor = requireActor(req);
+    if (!canListTypes(actor) && !actor.can('forms.manage', null)) throw forbidden();
+    return db
+      .select({ id: agreementTypes.id, name: agreementTypes.name })
+      .from(agreementTypes)
+      .where(eq(agreementTypes.active, true))
+      .orderBy(asc(agreementTypes.name));
+  });
 
   app.get('/agreement-types', async (req): Promise<AgreementTypeDto[]> => {
     if (!canListTypes(requireActor(req))) throw forbidden();
@@ -469,6 +483,7 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       },
       req,
     );
+    await onboard();
     const [dto] = await withDocuments(db, ctx.fileLinks, [agreementDto(row, true)]);
     return reply.code(201).send(dto);
   });
@@ -522,6 +537,7 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       },
       req,
     );
+    await onboard();
     const [dto] = await withDocuments(db, ctx.fileLinks, [agreementDto(row, true)]);
     if (!dto) throw notFound('Agreement not found');
     return dto;
@@ -565,6 +581,7 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       },
       req,
     );
+    await onboard();
     const [dto] = await withDocuments(db, ctx.fileLinks, [agreementDto(await loadOne(id), true)]);
     if (!dto) throw notFound('Agreement not found');
     return dto;

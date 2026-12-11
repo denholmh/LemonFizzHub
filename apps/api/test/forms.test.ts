@@ -118,7 +118,9 @@ describe('sending and answering', () => {
       title: 'December stocktake',
     });
     expect(sent.expected).toBeGreaterThan(1);
-    expect(sent.audience).toEqual([{ kind: 'shop', target: { id: shop('Blackwood'), name: 'Blackwood' } }]);
+    expect(sent.audience).toEqual([
+      { kind: 'shop', target: { id: shop('Blackwood'), name: 'Blackwood' }, shop: null },
+    ]);
 
     const mine = (await as<MyFormDto[]>(maya, 'GET', '/forms/mine')).body;
     const found = mine.find((f) => f.assignmentId === sent.id);

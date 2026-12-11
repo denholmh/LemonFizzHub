@@ -27,7 +27,7 @@ import {
   forms,
   users,
 } from '../db/schema';
-import { audienceNames, businessesOf, membersOf, type Target } from '../lib/audience';
+import { audienceNames, businessesOf, expandTargets, membersOf, type Target } from '../lib/audience';
 import { toCsv } from '../lib/csv';
 import { badRequest, conflict, HttpError, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
@@ -61,12 +61,16 @@ const whenWords = (d: Date) =>
 async function responders(db: DbOrTx, a: AssignmentRow) {
   const audience: Target[] = (
     await db
-      .select({ kind: formAssignmentTargets.kind, id: formAssignmentTargets.targetId })
+      .select({
+        kind: formAssignmentTargets.kind,
+        id: formAssignmentTargets.targetId,
+        shopId: formAssignmentTargets.shopId,
+      })
       .from(formAssignmentTargets)
       .where(eq(formAssignmentTargets.assignmentId, a.id))
-  ).map((t) => ({ kind: t.kind, id: t.id }));
+  ).map((t) => ({ kind: t.kind, id: t.id, shopId: t.shopId }));
   if (a.responder === 'person') {
-    const people = [...(await recipientsOf(db, audience))];
+    const people = [...(await recipientsOf(db, await expandTargets(db, audience)))];
     return { rows: people.map((userId) => ({ userId, businessId: null })), tell: people };
   }
   const ids = [...(await businessesOf(db, audience))];
@@ -160,6 +164,7 @@ export function formRoutes(app: FastifyInstance, ctx: AppContext) {
         ownerId: formAssignmentTargets.assignmentId,
         kind: formAssignmentTargets.kind,
         targetId: formAssignmentTargets.targetId,
+        shopId: formAssignmentTargets.shopId,
       })
       .from(formAssignmentTargets)
       .where(inArray(formAssignmentTargets.assignmentId, ids));
@@ -306,9 +311,15 @@ export function formRoutes(app: FastifyInstance, ctx: AppContext) {
         closesAt,
         createdBy: actor.id,
       });
-      await tx
-        .insert(formAssignmentTargets)
-        .values(input.audience.map((t) => ({ id: newId(), assignmentId, kind: t.kind, targetId: t.id })));
+      await tx.insert(formAssignmentTargets).values(
+        input.audience.map((t) => ({
+          id: newId(),
+          assignmentId,
+          kind: t.kind,
+          targetId: t.id,
+          shopId: t.shopId,
+        })),
+      );
     });
     if (opensAt <= now) await deliverAssignment({ db, notifyQueue: ctx.notifyQueue }, assignmentId, now);
 

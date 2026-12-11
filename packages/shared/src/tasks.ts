@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { AudienceDto } from './announcements';
-import { audienceTargetSchema, RESPONDER_KINDS, type ResponderKind } from './forms';
+
+import { audienceTargetSchema, RESPONDER_KINDS, type ResponderKind, type TargetDto } from './forms';
 import type { NamedRef } from './rostering';
 
 /** One step of a checklist. The id stays when the task is edited, so ticks stay put. */
@@ -75,7 +75,7 @@ export interface TaskDto {
   items: TaskItem[];
   dueAt: string | null;
   responder: ResponderKind;
-  audience: AudienceDto[];
+  audience: TargetDto[];
   createdBy: NamedRef | null;
   createdAt: string;
   /** People or businesses it went to, and how many have finished. */
