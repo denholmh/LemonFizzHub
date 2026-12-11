@@ -1,12 +1,30 @@
-import { type DashboardDto, OPEN_COVER_STATUSES, todayIn, utcToZoned } from '@lemonfizz/shared';
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import {
+  addDays,
+  type DashboardDto,
+  DEFAULT_TIMEZONE,
+  DOCUMENT_WARNING_DAYS,
+  documentName,
+  documentStatus,
+  OPEN_COVER_STATUSES,
+  todayIn,
+  utcToZoned,
+} from '@lemonfizz/shared';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Actor } from '../access/actor';
+import { renewalCounts } from '../agreements/renewals';
 import { rentForBlock } from '../agreements/routes';
 import { requireActor } from '../auth/plugin';
 import type { AppContext } from '../context';
 import {
+  agreements,
+  agreementTypes,
+  announcementReceipts,
+  announcements,
+  businessDocuments,
+  businesses,
+  businessShops,
   coverRequests,
   formAssignments,
   formResponses,
@@ -14,6 +32,7 @@ import {
   shiftAssignments,
   shifts,
   shops,
+  spaces,
   taskAssignments,
   tasks,
 } from '../db/schema';
@@ -30,6 +49,11 @@ const seesHours = (actor: Actor, shopId: string | null) =>
   actor.can('hours.manage', shopId) || seesRoster(actor, shopId);
 const seesMoney = (actor: Actor, shopId: string) =>
   actor.can('agreements.manage', shopId) || actor.can('finance.view', shopId);
+/** Agreements, renewals, spaces and documents: confidential vendor records. */
+const seesRecords = (actor: Actor, shopId: string) =>
+  actor.can('agreements.manage', shopId) || actor.can('people.view_confidential', shopId);
+/** A business booked this far past its required hours counts as more than its share. */
+const OVER_MINUTES = 120;
 
 export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
   const db = ctx.db;
@@ -45,7 +69,11 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
     const now = new Date();
     const allShops = await db.select().from(shops).where(eq(shops.active, true)).orderBy(asc(shops.name));
     const mine = allShops.filter(
-      (s) => seesHours(actor, s.id) || actor.can('roster.manage', s.id) || seesMoney(actor, s.id),
+      (s) =>
+        seesHours(actor, s.id) ||
+        actor.can('roster.manage', s.id) ||
+        seesMoney(actor, s.id) ||
+        seesRecords(actor, s.id),
     );
     if (focus && !mine.some((s) => s.id === focus)) throw forbidden("You don't look after that shop");
     const inFocus = (shopId: string | null) => !focus || shopId === focus;
@@ -136,13 +164,31 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
 
     // ── Hours short in each shop's current block ──
     let hoursShort: DashboardDto['hoursShort'] = null;
+    let hoursOver: DashboardDto['hoursOver'] = null;
     const hourShops = allShops.filter((s) => seesHours(actor, s.id) && inFocus(s.id));
     if (hourShops.length) {
       hoursShort = [];
+      hoursOver = [];
       for (const shop of hourShops) {
         const block = await blockOn(db, shop.id, todayIn(tzOr(shop.timezone)));
         if (!block) continue;
         const report = await hoursReport(db, block);
+        const booked = (r: (typeof report.rows)[number]) =>
+          r.completedMinutes + r.allocatedMinutes + r.draftMinutes;
+        // Uneven shares: only worth showing where someone else at the shop is short.
+        const anyShort = report.rows.some((r) => r.requiredMinutes !== null && booked(r) < r.requiredMinutes);
+        for (const r of report.rows) {
+          if (r.requiredMinutes === null || !anyShort) continue;
+          if (booked(r) - r.requiredMinutes < OVER_MINUTES) continue;
+          hoursOver.push({
+            business: r.business,
+            shop: { id: shop.id, name: shop.name },
+            block: { id: block.id, name: block.name },
+            requiredMinutes: r.requiredMinutes,
+            bookedMinutes: booked(r),
+            overMinutes: booked(r) - r.requiredMinutes,
+          });
+        }
         for (const r of report.rows) {
           if (r.requiredMinutes === null) continue;
           const booked = r.completedMinutes + r.allocatedMinutes + r.draftMinutes;
@@ -159,6 +205,133 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
       }
       hoursShort.sort((a, b) => b.shortMinutes - a.shortMinutes);
       hoursShort = hoursShort.slice(0, 8);
+      hoursOver.sort((a, b) => b.overMinutes - a.overMinutes);
+      hoursOver = hoursOver.slice(0, 8);
+    }
+
+    // ── Agreements: unsigned, renewals coming up, empty spaces, documents running out ──
+    let unsigned: DashboardDto['unsigned'] = null;
+    let renewals: DashboardDto['renewals'] = null;
+    let vacancies: DashboardDto['vacancies'] = null;
+    let documents: DashboardDto['documents'] = null;
+    const recordShops = allShops.filter((s) => seesRecords(actor, s.id) && inFocus(s.id));
+    if (recordShops.length) {
+      const ids = recordShops.map((s) => s.id);
+      const today = todayIn(DEFAULT_TIMEZONE);
+      const manageShops = ids.filter((id) => actor.can('agreements.manage', id));
+      if (manageShops.length) {
+        const waiting = await db
+          .select({
+            id: agreements.id,
+            businessId: agreements.businessId,
+            businessName: businesses.name,
+            type: agreementTypes.name,
+            shopId: agreements.shopId,
+            shopName: shops.name,
+            requestedAt: agreements.signatureRequestedAt,
+          })
+          .from(agreements)
+          .innerJoin(businesses, eq(businesses.id, agreements.businessId))
+          .innerJoin(agreementTypes, eq(agreementTypes.id, agreements.typeId))
+          .innerJoin(shops, eq(shops.id, agreements.shopId))
+          .where(
+            and(
+              inArray(agreements.shopId, manageShops),
+              isNotNull(agreements.signatureRequestedAt),
+              isNull(agreements.signedAt),
+              ne(agreements.status, 'ended'),
+            ),
+          )
+          .orderBy(asc(agreements.signatureRequestedAt))
+          .limit(8);
+        unsigned = waiting.map((w) => ({
+          id: w.id,
+          business: { id: w.businessId, name: w.businessName },
+          type: w.type,
+          shop: { id: w.shopId, name: w.shopName },
+          requestedAt: w.requestedAt?.toISOString() ?? '',
+        }));
+      }
+      renewals = await renewalCounts(db, ids);
+
+      const free = await db
+        .select({ shopId: spaces.shopId, label: spaces.label })
+        .from(spaces)
+        .where(
+          and(
+            inArray(spaces.shopId, ids),
+            eq(spaces.outOfUse, false),
+            sql`not exists (select 1 from ${agreements} where ${agreements.spaceId} = ${spaces.id}
+              and ${agreements.status} = 'active' and ${agreements.startsOn} <= ${today}
+              and (${agreements.endsOn} is null or ${agreements.endsOn} >= ${today}))`,
+          ),
+        )
+        .orderBy(asc(spaces.label));
+      vacancies = recordShops
+        .map((s) => ({
+          shop: { id: s.id, name: s.name },
+          spaces: free.filter((f) => f.shopId === s.id).map((f) => f.label),
+        }))
+        .filter((v) => v.spaces.length > 0);
+
+      const docShops = ids.filter(
+        (id) => actor.can('people.view_confidential', id) || actor.can('agreements.manage', id),
+      );
+      const holders = await db
+        .selectDistinct({ id: businessShops.businessId })
+        .from(businessShops)
+        .where(inArray(businessShops.shopId, docShops));
+      const due = holders.length
+        ? await db
+            .select({ d: businessDocuments, businessName: businesses.name })
+            .from(businessDocuments)
+            .innerJoin(businesses, eq(businesses.id, businessDocuments.businessId))
+            .where(
+              and(
+                inArray(
+                  businessDocuments.businessId,
+                  holders.map((h) => h.id),
+                ),
+                ne(businesses.status, 'former'),
+                isNotNull(businessDocuments.expiresOn),
+                lte(businessDocuments.expiresOn, addDays(today, DOCUMENT_WARNING_DAYS)),
+              ),
+            )
+            .orderBy(asc(businessDocuments.expiresOn))
+            .limit(8)
+        : [];
+      documents = due.map(({ d, businessName }) => ({
+        id: d.id,
+        business: { id: d.businessId, name: businessName },
+        name: documentName(d),
+        expiresOn: d.expiresOn ?? today,
+        status: documentStatus(d.expiresOn, today) === 'expired' ? 'expired' : 'expiring',
+      }));
+    }
+
+    // ── Announcements waiting to be acknowledged, last month ──
+    let unacknowledged: DashboardDto['unacknowledged'] = null;
+    if (actor.scopeOf('announcements.publish') !== 'none') {
+      const since = new Date(now.getTime() - 30 * DAY_MS);
+      const rows = await db
+        .select({
+          id: announcements.id,
+          title: announcements.title,
+          recipients: sql<number>`count(${announcementReceipts.userId})::int`,
+          acknowledged: sql<number>`count(${announcementReceipts.acknowledgedAt})::int`,
+        })
+        .from(announcements)
+        .innerJoin(announcementReceipts, eq(announcementReceipts.announcementId, announcements.id))
+        .where(
+          and(
+            eq(announcements.requiresAck, true),
+            gte(announcements.sentAt, since),
+            or(isNull(announcements.expiresAt), gte(announcements.expiresAt, now)),
+          ),
+        )
+        .groupBy(announcements.id, announcements.title, announcements.sentAt)
+        .orderBy(desc(announcements.sentAt));
+      unacknowledged = rows.filter((r) => r.acknowledged < r.recipients).slice(0, 5);
     }
 
     // ── Rent still to pay in each shop's current block ──
@@ -243,6 +416,12 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
       unfilled,
       unconfirmed,
       hoursShort,
+      hoursOver,
+      unsigned,
+      renewals,
+      vacancies,
+      documents,
+      unacknowledged,
       rent,
       forms,
       tasks: taskList,

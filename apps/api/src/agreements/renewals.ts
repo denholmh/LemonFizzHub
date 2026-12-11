@@ -81,6 +81,31 @@ async function askingBlocks(db: DbOrTx, shopIds?: string[]) {
     );
 }
 
+/** For the dashboard: blocks asking for renewal answers at these shops, with the answers so far. */
+export async function renewalCounts(db: DbOrTx, shopIds: string[]) {
+  if (shopIds.length === 0) return [];
+  const out = [];
+  for (const { block, shopName } of await askingBlocks(db, shopIds)) {
+    const rows = await rollingOver(db, block);
+    if (rows.length === 0) continue;
+    const answered = await answers(
+      db,
+      block.id,
+      rows.map((r) => r.a.id),
+    );
+    const decided = rows.map((r) => answered.get(r.a.id)?.decision ?? null);
+    out.push({
+      shop: { id: block.shopId, name: shopName },
+      block: { id: block.id, name: block.name },
+      deadline: block.renewalDeadline ?? '',
+      leaving: decided.filter((d) => d === 'leave').length,
+      change: decided.filter((d) => d === 'change').length,
+      waiting: decided.filter((d) => d === null).length,
+    });
+  }
+  return out.sort((a, b) => a.deadline.localeCompare(b.deadline));
+}
+
 /**
  * A week before a block's renewal deadline (from 9am shop time), businesses with agreements that
  * would roll over and no answer yet are asked whether they're staying. Once per block.

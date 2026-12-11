@@ -89,3 +89,119 @@ describe('admin dashboard', () => {
     expect(d.unfilled).not.toBeNull();
   });
 });
+
+describe('dashboard: agreements, documents and updates', () => {
+  const as = (who: AuthResponse) => ({ token: who.accessToken });
+  const today = todayIn('Australia/Adelaide');
+  let blackwood: string;
+  let business: string;
+
+  beforeAll(async () => {
+    const shops = (await api<{ id: string; name: string }[]>(env, 'GET', '/shops', as(claire))).body;
+    blackwood = shops.find((s) => s.name === 'Blackwood')?.id ?? '';
+    business = (
+      await api<{ id: string }>(env, 'POST', '/businesses', { ...as(claire), body: { name: 'Quandong Co' } })
+    ).body.id;
+  });
+
+  it('lists empty spaces, and drops one once an agreement holds it', async () => {
+    const make = async (label: string) =>
+      (
+        await api<{ id: string }>(env, 'POST', `/shops/${blackwood}/spaces`, {
+          ...as(claire),
+          body: { label, kind: 'Shelf' },
+        })
+      ).body.id;
+    const [a1, a2] = [await make('Q1'), await make('Q2')];
+    const free = async () =>
+      (await dashboard(claire)).body.vacancies?.find((v) => v.shop.id === blackwood)?.spaces ?? [];
+    expect(await free()).toEqual(expect.arrayContaining(['Q1', 'Q2']));
+    const type = (
+      await api<{ id: string }>(env, 'POST', '/agreement-types', {
+        ...as(claire),
+        body: { name: 'Quandong shelf', priceCents: 1000, frequency: 'week' },
+      })
+    ).body.id;
+    await api(env, 'POST', `/businesses/${business}/agreements`, {
+      ...as(claire),
+      body: { shopId: blackwood, spaceId: a1, typeId: type, startsOn: today },
+    });
+    expect(await free()).not.toContain('Q1');
+    expect(await free()).toContain('Q2');
+    expect(a2).toBeTruthy();
+    // Jane doesn't see confidential records.
+    expect((await dashboard(jane)).body.vacancies).toBeNull();
+
+    // Asked to sign and not yet signed.
+    const draft = (
+      await api<{ id: string }>(env, 'POST', `/businesses/${business}/agreements`, {
+        ...as(claire),
+        body: { shopId: blackwood, spaceId: a2, typeId: type, startsOn: today, status: 'draft' },
+      })
+    ).body.id;
+    await api(env, 'POST', `/agreements/${draft}/request-signature`, as(claire));
+    const unsigned = (await dashboard(claire)).body.unsigned ?? [];
+    expect(unsigned.map((u) => [u.business.name, u.type, u.shop.name])).toContainEqual([
+      'Quandong Co',
+      'Quandong shelf',
+      'Blackwood',
+    ]);
+    expect((await dashboard(jane)).body.unsigned).toBeNull();
+  });
+
+  it('lists documents running out at the shops the admin sees', async () => {
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob([new Uint8Array(Buffer.from('%PDF-1.4\n%%EOF\n'))], { type: 'application/pdf' }),
+      'Insurance.pdf',
+    );
+    const file = (await (
+      await fetch(`${env.baseUrl}/files`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${claire.accessToken}` },
+        body: form,
+      })
+    ).json()) as { id: string };
+    await api(env, 'POST', `/businesses/${business}/documents`, {
+      ...as(claire),
+      body: { kind: 'insurance', expiresOn: addDays(today, 5), attachmentIds: [file.id] },
+    });
+    const docs = (await dashboard(claire)).body.documents ?? [];
+    expect(docs).toContainEqual(
+      expect.objectContaining({
+        business: expect.objectContaining({ name: 'Quandong Co' }),
+        name: 'Public liability insurance',
+        status: 'expiring',
+      }),
+    );
+  });
+
+  it('shows announcements not everyone has confirmed, to those who publish them', async () => {
+    const sent = await api<{ id: string }>(env, 'POST', '/announcements', {
+      ...as(claire),
+      body: {
+        title: 'New fire exits',
+        body: 'Please read.',
+        send: 'now',
+        audience: [{ kind: 'everyone' }],
+        requiresAck: true,
+      },
+    });
+    expect(sent.status).toBe(201);
+    const row = (await dashboard(claire)).body.unacknowledged?.find((a) => a.id === sent.body.id);
+    expect(row).toMatchObject({ title: 'New fire exits', acknowledged: 0 });
+    expect(row?.recipients).toBeGreaterThan(0);
+    // Jane publishes announcements too.
+    expect((await dashboard(jane)).body.unacknowledged?.some((a) => a.id === sent.body.id)).toBe(true);
+  });
+
+  it('shows uneven shares only where someone else is short', async () => {
+    const d = (await dashboard(claire)).body;
+    expect(d.hoursOver).not.toBeNull();
+    for (const over of d.hoursOver ?? []) {
+      expect(over.overMinutes).toBeGreaterThanOrEqual(120);
+      expect(d.hoursShort?.some((s) => s.shop.id === over.shop.id) ?? false).toBe(true);
+    }
+  });
+});

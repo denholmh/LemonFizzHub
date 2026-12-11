@@ -471,7 +471,21 @@ function NeedsAttention() {
     }
   }, [d.isError, shop]);
   if (!d.data) return null;
-  const { cover, unfilled, unconfirmed, hoursShort, rent, forms, tasks } = d.data;
+  const {
+    cover,
+    unfilled,
+    unconfirmed,
+    hoursShort,
+    hoursOver,
+    unsigned,
+    renewals,
+    vacancies,
+    documents,
+    unacknowledged,
+    rent,
+    forms,
+    tasks,
+  } = d.data;
   const panels: ReactNode[] = [];
   const shopName = d.data.shops.find((s) => s.id === shop)?.name;
   const filter =
@@ -571,6 +585,165 @@ function NeedsAttention() {
           ))}
         </ul>
         <p className="small muted">Worked, rostered and drafted hours against what's required this block.</p>
+      </section>,
+    );
+  }
+  if (hoursOver?.length) {
+    panels.push(
+      <section key="hours-over" className="card attention-list" aria-labelledby="hours-over-heading">
+        <div className="card-header">
+          <h3 id="hours-over-heading">More than their share</h3>
+          <Link to="/rosters?tab=hours" className="small">
+            Hours
+          </Link>
+        </div>
+        <ul className="list">
+          {hoursOver.map((h) => (
+            <li key={`${h.business.id}:${h.shop.id}`} className="list-row">
+              <span className="grow">
+                <strong>{h.business.name}</strong>
+                <span className="small muted" style={{ display: 'block' }}>
+                  {h.shop.name}, {hoursLabel(h.bookedMinutes)} of {hoursLabel(h.requiredMinutes)}
+                </span>
+              </span>
+              <span className="pill pill-lemon">{hoursLabel(h.overMinutes)} over</span>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">Booked well past what's required while others at the shop are short.</p>
+      </section>,
+    );
+  }
+  if (documents?.length) {
+    panels.push(
+      <section key="documents" className="card attention-list" aria-labelledby="documents-heading">
+        <div className="card-header">
+          <h3 id="documents-heading">Insurance and documents running out</h3>
+        </div>
+        <ul className="list">
+          {documents.map((doc) => (
+            <li key={doc.id}>
+              <Link to={`/businesses/${doc.business.id}`} className="list-row">
+                <span className="grow">
+                  <strong>{doc.business.name}</strong>
+                  <span className="small muted" style={{ display: 'block' }}>
+                    {doc.name}
+                  </span>
+                </span>
+                <span className={doc.status === 'expired' ? 'pill pill-danger' : 'pill pill-lemon'}>
+                  {doc.status === 'expired' ? 'Ran out' : 'Runs out'} {dayLabel(doc.expiresOn)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">The businesses have been reminded to upload the new ones.</p>
+      </section>,
+    );
+  }
+  if (unsigned?.length) {
+    panels.push(
+      <section key="unsigned" className="card attention-list" aria-labelledby="unsigned-heading">
+        <div className="card-header">
+          <h3 id="unsigned-heading">Agreements waiting to be signed</h3>
+        </div>
+        <ul className="list">
+          {unsigned.map((u) => (
+            <li key={u.id}>
+              <Link to={`/businesses/${u.business.id}`} className="list-row">
+                <span className="grow">
+                  <strong>{u.business.name}</strong>
+                  <span className="small muted" style={{ display: 'block' }}>
+                    {u.type} at {u.shop.name}
+                  </span>
+                </span>
+                <span className="small muted">Asked {shortTime(u.requestedAt)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>,
+    );
+  }
+  if (renewals?.length) {
+    panels.push(
+      <section key="renewals" className="card attention-list" aria-labelledby="renewals-heading">
+        <div className="card-header">
+          <h3 id="renewals-heading">Renewals coming up</h3>
+          <Link to="/rosters?tab=hours" className="small">
+            Answers
+          </Link>
+        </div>
+        <ul className="list">
+          {renewals.map((r) => (
+            <li key={r.block.id} className="stack" style={{ '--gap': '0.35rem' } as React.CSSProperties}>
+              <span>
+                <strong>{r.shop.name}</strong>
+                <span className="small muted" style={{ display: 'block' }}>
+                  After {r.block.name}, answers due {dayLabel(r.deadline)}
+                </span>
+              </span>
+              <span className="row wrap" style={{ '--gap': '0.35rem' } as React.CSSProperties}>
+                {r.leaving ? <span className="pill pill-danger">{r.leaving} leaving</span> : null}
+                {r.change ? <span className="pill pill-lemon">{r.change} want a change</span> : null}
+                {r.waiting ? <span className="pill">{r.waiting} not answered</span> : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">No answer means staying.</p>
+      </section>,
+    );
+  }
+  if (vacancies?.length) {
+    panels.push(
+      <section key="vacancies" className="card attention-list" aria-labelledby="vacancies-heading">
+        <div className="card-header">
+          <h3 id="vacancies-heading">Empty spaces</h3>
+          <Link to="/locations" className="small">
+            Spaces
+          </Link>
+        </div>
+        <ul className="list">
+          {vacancies.map((v) => (
+            <li key={v.shop.id} className="list-row">
+              <span className="grow">
+                <strong>{v.shop.name}</strong>
+                <span className="small muted" style={{ display: 'block' }}>
+                  {v.spaces.slice(0, 6).join(', ')}
+                  {v.spaces.length > 6 ? ` and ${v.spaces.length - 6} more` : ''}
+                </span>
+              </span>
+              <span className="pill">{plural(v.spaces.length, 'space')}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">Spaces in use with no active agreement today.</p>
+      </section>,
+    );
+  }
+  if (unacknowledged?.length) {
+    panels.push(
+      <section key="unacknowledged" className="card attention-list" aria-labelledby="unack-heading">
+        <div className="card-header">
+          <h3 id="unack-heading">Updates not yet confirmed</h3>
+          <Link to="/announcements" className="small">
+            Announcements
+          </Link>
+        </div>
+        <ul className="list">
+          {unacknowledged.map((a) => (
+            <li key={a.id} className="list-row">
+              <span className="grow">
+                <strong>{a.title}</strong>
+              </span>
+              <span className="pill">
+                {a.acknowledged} of {a.recipients}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">Announcements asking people to confirm they've read them.</p>
       </section>,
     );
   }

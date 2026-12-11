@@ -312,6 +312,12 @@ Compared with the scope before her email:
   once it has run out, the business and those admins are told. Renewing one (a new file and date)
   starts the reminders again, and admins are told when a business adds or renews a document.
 
+- **Dashboard, part two:** for admins who can act on them, the Today page also shows businesses booked
+  well past their hours where others at the shop are short (uneven shares), agreements waiting to be
+  signed, renewals coming up with the answers so far, empty spaces, insurance and documents running
+  out, and announcements not everyone has confirmed, alongside rent still to pay. Each follows the
+  shop filter.
+
 That completes the Soon stage, apart from what needs outside services: payments and invoices
 through Xero, and website applications that set up a vendor automatically, are in Integrations.
 
