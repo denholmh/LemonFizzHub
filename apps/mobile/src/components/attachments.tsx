@@ -58,17 +58,21 @@ export function MessageFiles({ attachments }: { attachments: AttachmentDto[] }) 
           <Pressable
             key={a.id}
             accessibilityRole="link"
-            accessibilityLabel={`${a.kind === 'video' ? 'Video' : 'File'} ${a.fileName}, ${fileSizeLabel(a.size)}. Opens outside the app`}
+            // Starts with what's shown, so voice control can find it by name.
+            accessibilityLabel={`${a.fileName} ${a.kind === 'video' ? 'Video' : a.kind === 'pdf' ? 'PDF' : 'File'}, ${fileSizeLabel(a.size)}, opens outside the app`}
             onPress={() => void Linking.openURL(api.files.url(a.url))}
             style={({ pressed }) => [s.fileCard, pressed && { opacity: 0.7 }]}
           >
-            <Text style={s.fileIcon}>{a.kind === 'video' ? '▶' : a.kind === 'pdf' ? 'PDF' : '📄'}</Text>
+            <Text style={s.fileIcon} aria-hidden>
+              {a.kind === 'video' ? '▶' : '📄'}
+            </Text>
             <View style={{ flexShrink: 1 }}>
               <Text style={s.fileName} numberOfLines={1}>
-                {a.fileName}
+                {/* The space keeps the name and the size apart when read as one line. */}
+                {`${a.fileName} `}
               </Text>
               <Text style={s.fileMeta}>
-                {a.kind === 'video' ? 'Video' : a.kind === 'pdf' ? 'PDF' : 'File'} · {fileSizeLabel(a.size)}
+                {a.kind === 'video' ? 'Video' : a.kind === 'pdf' ? 'PDF' : 'File'}, {fileSizeLabel(a.size)}
               </Text>
             </View>
           </Pressable>

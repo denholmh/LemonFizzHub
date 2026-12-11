@@ -33,6 +33,7 @@ import { useMe } from '../../lib/session';
 import { AgreementsCard } from '../agreements/Agreements';
 import { BusinessDialog } from './BusinessDialog';
 import { businessKeys, invalidateBusinesses, STATUS_PILL } from './common';
+import { BusinessDocumentsCard } from './Documents';
 import { AddPersonDialog, PersonDialog, RemoveBusinessDialog } from './PeopleDialogs';
 
 export function BusinessPage() {
@@ -97,6 +98,7 @@ export function BusinessPage() {
         <div className="stack">
           <ShopsCard business={b} />
           {seesAgreements ? <AgreementsCard businessId={b.id} businessName={b.name} /> : null}
+          {seesAgreements ? <BusinessDocumentsCard businessId={b.id} canChange={b.can.edit} /> : null}
           <HoursCard business={b} />
         </div>
         <DetailsCard business={b} onEdit={() => setEditing(true)} />

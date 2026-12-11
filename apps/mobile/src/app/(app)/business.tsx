@@ -19,6 +19,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { AccessibilityInfo, Alert, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { MessageFiles } from '../../components/attachments';
+import { DocumentsSection } from '../../components/documents';
 import {
   Button,
   Card,
@@ -215,6 +216,8 @@ function Business({ business: b }: { business: MyBusinessDto }) {
           </Card>
         </>
       ) : null}
+
+      <DocumentsSection businessId={b.id} documents={b.documents} />
 
       {b.agreements.length ? (
         <>

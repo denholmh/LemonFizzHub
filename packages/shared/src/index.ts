@@ -4,6 +4,7 @@ export * from './audit';
 export * from './businesses';
 export * from './cover';
 export * from './dashboard';
+export * from './documents';
 export * from './domain';
 export * from './dto';
 export * from './files';

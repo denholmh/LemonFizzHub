@@ -17,6 +17,7 @@ import {
 } from '../db/schema';
 import { currentHours } from '../rostering/hours';
 import { listShifts } from '../rostering/shifts';
+import { documentsFor } from './documents';
 
 const FORTNIGHT_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -89,6 +90,7 @@ export function myBusinessRoutes(app: FastifyInstance, ctx: AppContext) {
 
     const theirAgreements = await agreementsForBusinesses(db, ctx.fileLinks, ids);
     const rent = await rentForBusinesses(db, hours);
+    const documents = await documentsFor(db, ctx.fileLinks, ids);
 
     return mine.map((b) => ({
       id: b.id,
@@ -117,6 +119,7 @@ export function myBusinessRoutes(app: FastifyInstance, ctx: AppContext) {
       conversationId: chats.find((c) => c.businessId === b.id)?.id ?? null,
       agreements: theirAgreements.filter((a) => a.business.id === b.id),
       rent: rent.filter((r) => r.business.id === b.id),
+      documents: documents.filter((d) => d.business.id === b.id),
     }));
   });
 }

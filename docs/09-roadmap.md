@@ -305,6 +305,13 @@ Compared with the scope before her email:
   agreement, set up payment, submit availability, join Square, read the welcome and labelling
   guides, finish training. Vendors tick it off on the web or phone; admins see who's done it.
 
+- **Insurance and documents:** each business keeps its public liability insurance, licences and
+  certificates on My business (web and phone), with when each runs out; admins who see confidential
+  records see them on the business page, and admins who manage the business can add or remove them
+  (audited). A month before one runs out the business is reminded and gets an item in _Things to do_;
+  once it has run out, the business and those admins are told. Renewing one (a new file and date)
+  starts the reminders again, and admins are told when a business adds or renews a document.
+
 That completes the Soon stage, apart from what needs outside services: payments and invoices
 through Xero, and website applications that set up a vendor automatically, are in Integrations.
 

@@ -14,6 +14,7 @@ import { sendChatDigests } from './notifications/chatDigest';
 import { createProcessor } from './notifications/processor';
 import { createPushProvider } from './notifications/push';
 import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
+import { remindDocuments } from './people/documents';
 import { createRedisEmitter } from './realtime/emitter';
 import { remindAvailabilityRequests } from './rostering/availabilityRequests';
 import { escalateOverdueCover } from './rostering/cover';
@@ -84,6 +85,8 @@ const scheduled = async () => {
       if (availabilityReminders) log.info({ availabilityReminders }, 'availability reminders sent');
       const renewalReminders = await remindRenewals({ db, notifyQueue: queue });
       if (renewalReminders) log.info({ renewalReminders }, 'renewal reminders sent');
+      const documentReminders = await remindDocuments({ db, notifyQueue: queue });
+      if (documentReminders) log.info({ documentReminders }, 'document reminders sent');
     }
     if (tick % 60 === 30) {
       const digests = await sendChatDigests({ db, mailer, webOrigin: primaryWebOrigin(config), log });

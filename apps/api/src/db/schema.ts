@@ -18,6 +18,7 @@ import {
   ASSIGNMENT_STATUSES,
   AUDIENCE_KINDS,
   AVAILABILITY_MODES,
+  BUSINESS_DOCUMENT_KINDS,
   BUSINESS_MEMBER_ROLES,
   BUSINESS_STATUSES,
   CONVERSATION_KINDS,
@@ -955,7 +956,9 @@ export const attachments = pgTable(
     articleId: uuid().references((): AnyPgColumn => knowledgeArticles.id, { onDelete: 'cascade' }),
     /** A document on an agreement: confidential, like the agreement. */
     agreementId: uuid().references((): AnyPgColumn => agreements.id, { onDelete: 'cascade' }),
-    /** Order within the message, announcement, article or agreement. */
+    /** A business's own insurance, licence or certificate: confidential. */
+    businessDocumentId: uuid().references((): AnyPgColumn => businessDocuments.id, { onDelete: 'cascade' }),
+    /** Order within the message, announcement, article, agreement or document. */
     position: integer().notNull().default(0),
     storageKey: text().notNull().unique(),
     fileName: text().notNull(),
@@ -972,16 +975,46 @@ export const attachments = pgTable(
     index('attachments_pending_idx')
       .on(t.uploaderId, t.createdAt)
       .where(
-        sql`${t.messageId} is null and ${t.announcementId} is null and ${t.articleId} is null and ${t.agreementId} is null`,
+        sql`${t.messageId} is null and ${t.announcementId} is null and ${t.articleId} is null and ${t.agreementId} is null and ${t.businessDocumentId} is null`,
       ),
     check('attachments_size_check', sql`${t.sizeBytes} >= 0`),
     check(
       'attachments_one_owner',
-      sql`num_nonnulls(${t.messageId}, ${t.announcementId}, ${t.articleId}, ${t.agreementId}) <= 1`,
+      sql`num_nonnulls(${t.messageId}, ${t.announcementId}, ${t.articleId}, ${t.agreementId}, ${t.businessDocumentId}) <= 1`,
     ),
     index('attachments_announcement_idx').on(t.announcementId, t.position),
     index('attachments_article_idx').on(t.articleId, t.position),
     index('attachments_agreement_idx').on(t.agreementId, t.position),
+    index('attachments_business_document_idx').on(t.businessDocumentId, t.position),
+  ],
+);
+
+export const businessDocumentKind = pgEnum('business_document_kind', BUSINESS_DOCUMENT_KINDS);
+
+/**
+ * A business's insurance, licence or certificate, with when it runs out. Renewing one replaces its
+ * file and date, which starts its reminders again.
+ */
+export const businessDocuments = pgTable(
+  'business_documents',
+  {
+    id: uuid().primaryKey(),
+    businessId: uuid()
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    kind: businessDocumentKind().notNull(),
+    title: text(),
+    expiresOn: day(),
+    uploadedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** When the business was reminded it's running out, and told it has. */
+    remindedAt: timestamp({ withTimezone: true }),
+    expiredNoticeAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('business_documents_business_idx').on(t.businessId),
+    index('business_documents_expiry_idx').on(t.expiresOn),
   ],
 );
 

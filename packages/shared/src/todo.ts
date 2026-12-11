@@ -1,6 +1,7 @@
 import type { AgreementDto, MyRenewalDto } from './agreements';
 import type { AnnouncementDto } from './announcements';
 import { coverShiftWords, describeCover } from './cover';
+import { type BusinessDocumentDto, documentName } from './documents';
 import { DEFAULT_TIMEZONE } from './domain';
 import type { MyFormDto } from './forms';
 import type { CoverListDto, MyAvailabilityRequestDto, ShiftDto } from './rostering';
@@ -15,6 +16,7 @@ export type TodoKind =
   | 'availability'
   | 'renewal'
   | 'sign'
+  | 'document'
   | 'form'
   | 'task'
   | 'announcement';
@@ -50,6 +52,8 @@ export function buildTodo(
     renewals?: MyRenewalDto[];
     /** Agreements waiting for the person's business to sign. */
     toSign?: AgreementDto[];
+    /** The business's insurance, licences and certificates: those running out need replacing. */
+    documents?: BusinessDocumentDto[];
   },
   now = Date.now(),
 ): TodoItem[] {
@@ -121,6 +125,20 @@ export function buildTodo(
       detail: `${a.business.name} at ${a.shop.name}${a.space ? `, ${a.space.name}` : ''}. Read it, then sign in the app.`,
       dueAt: null,
       urgent: false,
+    });
+  }
+
+  for (const d of sources.documents ?? []) {
+    if (d.status !== 'expiring' && d.status !== 'expired') continue;
+    const dueAt = d.expiresOn ? zonedToUtc(d.expiresOn, '23:59', DEFAULT_TIMEZONE).toISOString() : null;
+    items.push({
+      key: `document:${d.id}`,
+      kind: 'document',
+      id: d.id,
+      title: `Upload your new ${documentName(d).toLowerCase()}`,
+      detail: `${d.status === 'expired' ? 'It has run out' : 'It runs out soon'}. For ${d.business.name}.`,
+      dueAt,
+      urgent: d.status === 'expired' || soon(dueAt),
     });
   }
 

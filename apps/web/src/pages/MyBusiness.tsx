@@ -25,6 +25,7 @@ import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { errorMessage, percent } from '../lib/rostering';
 import { useMe } from '../lib/session';
+import { DocumentsCard } from './businesses/Documents';
 
 export const myBusinessKey = ['my-businesses'] as const;
 
@@ -90,6 +91,13 @@ function BusinessSection({ business: b }: { business: MyBusinessDto }) {
         <div className="stack">
           <Hours business={b} />
           {b.rent.length ? <Rent business={b} /> : null}
+          <DocumentsCard
+            businessId={b.id}
+            documents={b.documents}
+            canChange
+            headingLevel="h3"
+            note="Only your business and Lemon Fizz admins see these. We'll remind you a month before one runs out."
+          />
           {b.agreements.length ? <Agreements business={b} /> : null}
           <People business={b} />
         </div>

@@ -105,6 +105,7 @@ function TaskCard({ task: t }: { task: MyTaskDto }) {
             accessibilityRole="checkbox"
             accessibilityLabel={t.items.length ? step.label : `${t.title}: done`}
             accessibilityState={{ checked: step.on, disabled: busy }}
+            aria-checked={step.on}
             disabled={busy}
             onPress={() => void tick(step.itemId, !step.on)}
             style={({ pressed }) => [s.row, step.on && s.rowOn, (pressed || busy) && { opacity: 0.7 }]}

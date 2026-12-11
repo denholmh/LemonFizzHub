@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AgreementDto, MyRentDto } from './agreements';
+import type { BusinessDocumentDto } from './documents';
 import {
   BUSINESS_MEMBER_ROLES,
   BUSINESS_STATUSES,
@@ -112,6 +113,8 @@ export interface MyBusinessDto {
   agreements: AgreementDto[];
   /** Its rent at each shop this block: due, paid and still to pay. */
   rent: MyRentDto[];
+  /** Its insurance, licences and certificates, with when they run out. */
+  documents: BusinessDocumentDto[];
 }
 
 export interface RemoveBusinessResultDto {

@@ -57,6 +57,9 @@ export const NOTIFICATION_TYPES = [
   'renewal.answered',
   'agreement.sign_requested',
   'agreement.signed',
+  'document.added',
+  'document.expiring',
+  'document.expired',
   'system',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

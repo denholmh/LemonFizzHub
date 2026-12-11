@@ -260,6 +260,9 @@ export function notificationTarget(n: NotificationDto): string {
   if (n.type === 'renewal.requested') return '/business';
   if (n.type === 'renewal.answered') return '/rosters?tab=hours';
   if (n.type === 'agreement.sign_requested') return '/business';
+  if (n.type === 'document.added' || (n.type === 'document.expired' && n.data.forAdmins === true))
+    return typeof n.data.businessId === 'string' ? `/businesses/${n.data.businessId}` : '/businesses';
+  if (n.type === 'document.expiring' || n.type === 'document.expired') return '/business';
   if (n.type === 'agreement.signed' && typeof n.data.businessId === 'string')
     return `/businesses/${n.data.businessId}`;
   if (n.type.startsWith('shift.') || n.type.startsWith('cover.')) return '/shifts';

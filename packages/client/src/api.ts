@@ -28,6 +28,8 @@ import type {
   BlockDto,
   BlockRequest,
   BusinessDetailDto,
+  BusinessDocumentDto,
+  BusinessDocumentRequest,
   BusinessSummaryDto,
   CalendarFeedDto,
   CalendarFeedStateDto,
@@ -287,6 +289,16 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),
     /** The businesses I belong to: people, shops, hours and who's on which shift. */
     myBusinesses: () => request<MyBusinessDto[]>('GET', '/me/businesses'),
+    /** A business's insurance, licences and certificates, with when they run out. */
+    businessDocuments: {
+      list: (businessId: string) =>
+        request<BusinessDocumentDto[]>('GET', `/businesses/${businessId}/documents`),
+      create: (businessId: string, body: BusinessDocumentRequest) =>
+        request<BusinessDocumentDto>('POST', `/businesses/${businessId}/documents`, body),
+      update: (id: string, body: BusinessDocumentRequest) =>
+        request<BusinessDocumentDto>('PUT', `/business-documents/${id}`, body),
+      remove: (id: string) => request<void>('DELETE', `/business-documents/${id}`),
+    },
     /** Spaces, agreement types and agreements (confidential), and what they mean for a block. */
     agreements: {
       types: () => request<AgreementTypeDto[]>('GET', '/agreement-types'),

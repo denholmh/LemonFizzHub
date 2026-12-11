@@ -190,6 +190,7 @@ export function Choices<T extends string>({
             accessibilityLabel={o.label}
             accessibilityHint={o.hint}
             accessibilityState={{ checked }}
+            aria-checked={checked}
             onPress={() => onChange(o.value)}
             style={[styles.choice, checked && styles.choiceChecked]}
           >

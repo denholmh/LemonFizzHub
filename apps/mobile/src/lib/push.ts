@@ -88,7 +88,13 @@ function routeFor(data: Record<string, unknown> | undefined): string | null {
   if (!data) return null;
   if (typeof data.conversationId === 'string') return `/chat/${data.conversationId}`;
   if (typeof data.availabilityRequestId === 'string') return '/availability';
-  if (data.type === 'renewal.requested' || data.type === 'agreement.sign_requested') return '/business';
+  if (
+    data.type === 'renewal.requested' ||
+    data.type === 'agreement.sign_requested' ||
+    data.type === 'document.expiring' ||
+    (data.type === 'document.expired' && data.forAdmins !== true)
+  )
+    return '/business';
   if (typeof data.type === 'string' && /^(shift|cover)\./.test(data.type)) return '/shifts';
   if (typeof data.announcementId === 'string') return '/announcements';
   if (typeof data.formAssignmentId === 'string') return '/forms';

@@ -108,6 +108,7 @@ export default function NewAnnouncement() {
                     accessibilityRole="checkbox"
                     accessibilityLabel={`Everyone at ${shop.name}`}
                     accessibilityState={{ checked: on }}
+                    aria-checked={on}
                     onPress={() => toggle(shop.id)}
                     style={[s.option, on && s.optionOn]}
                   >
