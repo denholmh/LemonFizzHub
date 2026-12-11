@@ -722,6 +722,11 @@ export const spaces = pgTable(
     kind: text(),
     size: text(),
     notes: text(),
+    /** Where it is on the shop's floor plan, in hundredths of a percent of the picture. */
+    planX: integer(),
+    planY: integer(),
+    planW: integer(),
+    planH: integer(),
     outOfUse: boolean().notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -959,6 +964,8 @@ export const attachments = pgTable(
     agreementId: uuid().references((): AnyPgColumn => agreements.id, { onDelete: 'cascade' }),
     /** A business's own insurance, licence or certificate: confidential. */
     businessDocumentId: uuid().references((): AnyPgColumn => businessDocuments.id, { onDelete: 'cascade' }),
+    /** A shop's floor plan picture. */
+    shopPlanId: uuid().references((): AnyPgColumn => shops.id, { onDelete: 'cascade' }),
     /** Order within the message, announcement, article, agreement or document. */
     position: integer().notNull().default(0),
     storageKey: text().notNull().unique(),
@@ -976,17 +983,18 @@ export const attachments = pgTable(
     index('attachments_pending_idx')
       .on(t.uploaderId, t.createdAt)
       .where(
-        sql`${t.messageId} is null and ${t.announcementId} is null and ${t.articleId} is null and ${t.agreementId} is null and ${t.businessDocumentId} is null`,
+        sql`${t.messageId} is null and ${t.announcementId} is null and ${t.articleId} is null and ${t.agreementId} is null and ${t.businessDocumentId} is null and ${t.shopPlanId} is null`,
       ),
     check('attachments_size_check', sql`${t.sizeBytes} >= 0`),
     check(
       'attachments_one_owner',
-      sql`num_nonnulls(${t.messageId}, ${t.announcementId}, ${t.articleId}, ${t.agreementId}, ${t.businessDocumentId}) <= 1`,
+      sql`num_nonnulls(${t.messageId}, ${t.announcementId}, ${t.articleId}, ${t.agreementId}, ${t.businessDocumentId}, ${t.shopPlanId}) <= 1`,
     ),
     index('attachments_announcement_idx').on(t.announcementId, t.position),
     index('attachments_article_idx').on(t.articleId, t.position),
     index('attachments_agreement_idx').on(t.agreementId, t.position),
     index('attachments_business_document_idx').on(t.businessDocumentId, t.position),
+    index('attachments_shop_plan_idx').on(t.shopPlanId),
   ],
 );
 

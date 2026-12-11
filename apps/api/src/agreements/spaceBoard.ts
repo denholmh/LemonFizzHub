@@ -1,4 +1,11 @@
-import { DEFAULT_TIMEZONE, type SpaceBoardDto, type SpaceState, todayIn } from '@lemonfizz/shared';
+import {
+  DEFAULT_TIMEZONE,
+  floorPlanSchema,
+  type SpaceBoardDto,
+  type SpaceState,
+  spaceBoxSchema,
+  todayIn,
+} from '@lemonfizz/shared';
 import { and, asc, desc, eq, gte, isNotNull, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -10,14 +17,17 @@ import {
   agreements,
   agreementTypes,
   applications,
+  attachments,
   blocks,
   businesses,
   renewalDecisions,
   shops,
   spaces,
 } from '../db/schema';
+import { attachmentsOf, removeStored, setAttachments } from '../files/routes';
+import type { FileLinks } from '../files/sign';
 import { toCsv } from '../lib/csv';
-import { forbidden, notFound, parse } from '../lib/errors';
+import { badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { blockOn } from '../rostering/hours';
 
 const idParams = z.object({ id: z.uuid() });
@@ -29,7 +39,12 @@ const counted = or(
   and(eq(agreements.status, 'draft'), isNotNull(agreements.signatureRequestedAt)),
 );
 
-export async function spaceBoard(db: DbOrTx, shopId: string, blockId?: string): Promise<SpaceBoardDto> {
+export async function spaceBoard(
+  db: DbOrTx,
+  links: FileLinks,
+  shopId: string,
+  blockId?: string,
+): Promise<SpaceBoardDto> {
   const [shop] = await db.select({ id: shops.id, name: shops.name }).from(shops).where(eq(shops.id, shopId));
   if (!shop) throw notFound('Shop not found');
   const today = todayIn(DEFAULT_TIMEZONE);
@@ -95,6 +110,10 @@ export async function spaceBoard(db: DbOrTx, shopId: string, blockId?: string): 
       kind: s.kind,
       size: s.size,
       state,
+      box:
+        s.planX !== null && s.planY !== null && s.planW !== null && s.planH !== null
+          ? { x: s.planX, y: s.planY, w: s.planW, h: s.planH }
+          : null,
       holder: now
         ? { business: { id: now.a.businessId, name: now.businessName }, endsOn: now.a.endsOn }
         : null,
@@ -161,6 +180,7 @@ export async function spaceBoard(db: DbOrTx, shopId: string, blockId?: string): 
         }
       : null,
     blocks: allBlocks.map((b) => ({ id: b.id, name: b.name, startsOn: b.startsOn, endsOn: b.endsOn })),
+    plan: (await attachmentsOf(db, links, 'shopPlanId', [shopId])).get(shopId)?.[0] ?? null,
     spaces: board,
     bumpIn,
     bumpOut,
@@ -179,7 +199,41 @@ export function spaceBoardRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = parse(idParams, req.params);
     const { blockId } = parse(boardQuery, req.query);
     if (!sees(actor, id)) throw forbidden();
-    return spaceBoard(db, id, blockId);
+    return spaceBoard(db, ctx.fileLinks, id, blockId);
+  });
+
+  /** A picture of the shop's floor, to place the spaces on. Replacing it keeps where they are. */
+  app.put('/shops/:id/floor-plan', async (req): Promise<SpaceBoardDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const { attachmentId } = parse(floorPlanSchema, req.body);
+    if (!actor.can('settings.manage', null)) throw forbidden();
+    const [shop] = await db.select({ id: shops.id }).from(shops).where(eq(shops.id, id));
+    if (!shop) throw notFound('Shop not found');
+    if (attachmentId) {
+      const [file] = await db.select().from(attachments).where(eq(attachments.id, attachmentId));
+      if (!file?.contentType.startsWith('image/')) throw badRequest('Choose a picture (PNG, JPEG or WebP)');
+    }
+    const dropped = await db.transaction((tx) =>
+      setAttachments(tx, actor.id, { column: 'shopPlanId', id }, attachmentId ? [attachmentId] : []),
+    );
+    await removeStored(ctx.files, dropped);
+    return spaceBoard(db, ctx.fileLinks, id);
+  });
+
+  /** Where a space sits on the plan; null takes it off. */
+  app.put('/spaces/:id/box', async (req): Promise<{ ok: true }> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const { box } = parse(spaceBoxSchema, req.body);
+    if (!actor.can('settings.manage', null)) throw forbidden();
+    const updated = await db
+      .update(spaces)
+      .set({ planX: box?.x ?? null, planY: box?.y ?? null, planW: box?.w ?? null, planH: box?.h ?? null })
+      .where(eq(spaces.id, id))
+      .returning({ id: spaces.id });
+    if (updated.length === 0) throw notFound('Space not found');
+    return { ok: true };
   });
 
   /** Bump-in and bump-out for a block, for the shop floor. */
@@ -188,7 +242,7 @@ export function spaceBoardRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = parse(idParams, req.params);
     const { blockId } = parse(boardQuery, req.query);
     if (!sees(actor, id)) throw forbidden();
-    const board = await spaceBoard(db, id, blockId);
+    const board = await spaceBoard(db, ctx.fileLinks, id, blockId);
     const rows: string[][] = [
       ['Moving', 'Date', 'Business', 'Agreement', 'Space', 'Notes'],
       ...board.bumpIn.map((b) => [

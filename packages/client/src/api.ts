@@ -63,6 +63,7 @@ import type {
   FillResultDto,
   FizzReplyDto,
   FizzRequest,
+  FloorPlanRequest,
   FormAssignmentDto,
   FormDto,
   FormRequest,
@@ -117,6 +118,7 @@ import type {
   ShopSummary,
   SignAgreementRequest,
   SpaceBoardDto,
+  SpaceBoxRequest,
   SpaceDto,
   SpaceRequest,
   TaskDto,
@@ -357,6 +359,10 @@ export function createApiClient(options: ApiClientOptions) {
       /** A shop's spaces, and who comes and goes in a block. */
       spaceBoard: (shopId: string, blockId?: string) =>
         request<SpaceBoardDto>('GET', `/shops/${shopId}/space-board${qs({ blockId })}`),
+      setFloorPlan: (shopId: string, body: FloorPlanRequest) =>
+        request<SpaceBoardDto>('PUT', `/shops/${shopId}/floor-plan`, body),
+      placeSpace: (spaceId: string, body: SpaceBoxRequest) =>
+        request<{ ok: true }>('PUT', `/spaces/${spaceId}/box`, body),
       exportSpaceBoard: (shopId: string, blockId?: string) =>
         request<{ fileName: string; csv: string }>(
           'GET',

@@ -112,4 +112,59 @@ describe('spaces at a shop', () => {
     expect(csv).toContain(`In,${addDays(today, 1)},Soon Co,Shelf,A3,Not signed yet`);
     expect(csv).toContain(`Out,${lastDay},Going Co,Shelf,A4,`);
   });
+
+  it('keeps a floor plan per shop, with each space placed on it', async () => {
+    const PNG = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const upload = async (bytes: Buffer, name: string, type: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(bytes)], { type }), name);
+      const res = await fetch(`${env.baseUrl}/files`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${claire.accessToken}` },
+        body: form,
+      });
+      return (await res.json()) as { id: string };
+    };
+    const pdf = await upload(Buffer.from('%PDF-1.4\n%%EOF\n'), 'plan.pdf', 'application/pdf');
+    expect(
+      (
+        await api(env, 'PUT', `/shops/${blackwood}/floor-plan`, {
+          ...as(claire),
+          body: { attachmentId: pdf.id },
+        })
+      ).status,
+    ).toBe(400);
+    const picture = await upload(PNG, 'Blackwood floor.png', 'image/png');
+    expect(
+      (
+        await api(env, 'PUT', `/shops/${blackwood}/floor-plan`, {
+          ...as(jane),
+          body: { attachmentId: picture.id },
+        })
+      ).status,
+    ).toBe(403);
+    const withPlan = await api<SpaceBoardDto>(env, 'PUT', `/shops/${blackwood}/floor-plan`, {
+      ...as(claire),
+      body: { attachmentId: picture.id },
+    });
+    expect(withPlan.body.plan?.fileName).toBe('Blackwood floor.png');
+
+    const space = withPlan.body.spaces.find((s) => s.label === 'A1');
+    if (!space) throw new Error('no A1');
+    const place = (box: unknown) =>
+      api(env, 'PUT', `/spaces/${space.id}/box`, { ...as(claire), body: { box } });
+    expect((await place({ x: 9500, y: 0, w: 1000, h: 1000 })).status).toBe(400);
+    expect((await place({ x: 1000, y: 2000, w: 1500, h: 800 })).status).toBe(200);
+    const board = (await api<SpaceBoardDto>(env, 'GET', `/shops/${blackwood}/space-board`, as(claire))).body;
+    expect(board.spaces.find((s) => s.id === space.id)?.box).toEqual({ x: 1000, y: 2000, w: 1500, h: 800 });
+    expect((await place(null)).status).toBe(200);
+    expect(
+      (await api<SpaceBoardDto>(env, 'GET', `/shops/${blackwood}/space-board`, as(claire))).body.spaces.find(
+        (s) => s.id === space.id,
+      )?.box,
+    ).toBeNull();
+  });
 });

@@ -339,6 +339,10 @@ Compared with the scope before her email:
   starts and finishes, and whether they've signed), who asked for a change, and the waiting list.
   Applications can go on the waiting list, oldest first, and be offered a space later. Bump-in and
   out prints and exports as CSV.
+- **Floor plans:** admins who manage settings add a picture of each shop's floor (a photo of a sketch
+  is fine) and place each space on it by dragging, or by typing its position and size. The Spaces
+  page shows the plan with every space coloured free, booked, leaving or held; the list stays as the
+  full, accessible view.
 
 That completes the Soon stage, apart from what needs outside services: payments and invoices
 through Xero, and website applications that set up a vendor automatically, are in Integrations.

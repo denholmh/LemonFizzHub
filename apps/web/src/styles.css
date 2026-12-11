@@ -2773,3 +2773,82 @@ a.attention > span:last-child {
   grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
   gap: 1rem;
 }
+
+/* Floor plan: the picture, with each space drawn over it. */
+.floor-plan {
+  position: relative;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+.floor-plan img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.floor-plan.drawing {
+  cursor: crosshair;
+}
+.plan-box {
+  position: absolute;
+  border: 2px solid var(--border-strong);
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #23262b;
+  overflow: hidden;
+}
+.plan-box.free {
+  border-color: #1f7a4d;
+  background: rgb(31 122 77 / 0.25);
+}
+.plan-box.booked {
+  border-color: #b58500;
+  background: rgb(245 184 0 / 0.3);
+}
+.plan-box.leaving {
+  border-color: #b83232;
+  background: rgb(184 50 50 / 0.22);
+}
+.plan-box.out_of_use {
+  border-style: dashed;
+  opacity: 0.6;
+}
+.plan-box.placing {
+  border: 2px dashed var(--leaf);
+  background: rgb(31 122 77 / 0.15);
+}
+.legend::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 2px;
+  margin-right: 0.3em;
+  vertical-align: -0.05em;
+  border: 2px solid var(--border-strong);
+}
+.legend.free::before {
+  border-color: #1f7a4d;
+  background: rgb(31 122 77 / 0.25);
+}
+.legend.booked::before {
+  border-color: #b58500;
+  background: rgb(245 184 0 / 0.3);
+}
+.legend.leaving::before {
+  border-color: #b83232;
+  background: rgb(184 50 50 / 0.22);
+}
+.plan-box.held,
+.legend.held::before {
+  border-color: #646a72;
+  background: rgb(100 106 114 / 0.18);
+}

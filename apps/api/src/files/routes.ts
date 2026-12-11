@@ -30,9 +30,10 @@ export const unowned = () =>
     isNull(attachments.articleId),
     isNull(attachments.agreementId),
     isNull(attachments.businessDocumentId),
+    isNull(attachments.shopPlanId),
   );
 
-type OwnerColumn = 'announcementId' | 'articleId' | 'agreementId' | 'businessDocumentId';
+type OwnerColumn = 'announcementId' | 'articleId' | 'agreementId' | 'businessDocumentId' | 'shopPlanId';
 
 export function toAttachmentDto(row: AttachmentRow, links: FileLinks): AttachmentDto {
   return {

@@ -359,6 +359,24 @@ export interface MyRentDto {
 
 // ─── Spaces at a shop, for a block ───────────────────────────────────────────
 
+/** A space's place on the floor plan, in hundredths of a percent of the picture (0 to 10000). */
+export interface SpaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const coord = z.number().int().min(0).max(10_000);
+export const spaceBoxSchema = z.object({
+  box: z
+    .object({ x: coord, y: coord, w: coord.min(100), h: coord.min(100) })
+    .refine((b) => b.x + b.w <= 10_000 && b.y + b.h <= 10_000, { message: 'Keep it inside the plan' })
+    .nullable(),
+});
+export type SpaceBoxRequest = z.input<typeof spaceBoxSchema>;
+export const floorPlanSchema = z.object({ attachmentId: z.uuid().nullable() });
+export type FloorPlanRequest = z.input<typeof floorPlanSchema>;
+
 export const SPACE_STATES = ['free', 'held', 'leaving', 'booked', 'out_of_use'] as const;
 export type SpaceState = (typeof SPACE_STATES)[number];
 export const SPACE_STATE_LABELS: Record<SpaceState, string> = {
@@ -377,9 +395,13 @@ export interface SpaceBoardDto {
   shop: NamedRef;
   block: (NamedRef & { startsOn: string; endsOn: string; renewalDeadline: string | null }) | null;
   blocks: (NamedRef & { startsOn: string; endsOn: string })[];
+  /** The shop's floor plan picture, if it has one. */
+  plan: AttachmentDto | null;
   spaces: {
     id: string;
     label: string;
+    /** Where it sits on the plan, if placed. */
+    box: SpaceBox | null;
     kind: string | null;
     size: string | null;
     state: SpaceState;
