@@ -11,6 +11,8 @@
  * that stops a shop's blocks overlapping.
  */
 import {
+  AGREEMENT_FREQUENCIES,
+  AGREEMENT_STATUSES,
   type Answers,
   ASSIGNMENT_SOURCES,
   ASSIGNMENT_STATUSES,
@@ -78,6 +80,8 @@ export const businessMemberRole = pgEnum('business_member_role', BUSINESS_MEMBER
 export const conversationKind = pgEnum('conversation_kind', CONVERSATION_KINDS);
 export const devicePlatform = pgEnum('device_platform', DEVICE_PLATFORMS);
 export const emailNotificationPref = pgEnum('email_notification_pref', EMAIL_NOTIFICATION_PREFS);
+export const agreementFrequency = pgEnum('agreement_frequency', AGREEMENT_FREQUENCIES);
+export const agreementStatus = pgEnum('agreement_status', AGREEMENT_STATUSES);
 export const rosterKind = pgEnum('roster_kind', ROSTER_KINDS);
 export const shiftStatus = pgEnum('shift_status', SHIFT_STATUSES);
 export const assignmentSource = pgEnum('assignment_source', ASSIGNMENT_SOURCES);
@@ -691,6 +695,85 @@ export const availabilityProfiles = pgTable('availability_profiles', {
 });
 
 // ─── Chat ────────────────────────────────────────────────────────────────────
+
+// ─── Spaces and agreements ───────────────────────────────────────────────────
+
+/** A rentable space in a shop: a shelf, cabinet, window bay. Who holds it comes from agreements. */
+export const spaces = pgTable(
+  'spaces',
+  {
+    id: uuid().primaryKey(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    label: text().notNull(),
+    kind: text(),
+    size: text(),
+    notes: text(),
+    outOfUse: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('spaces_shop_label_key').on(t.shopId, sql`lower(${t.label})`)],
+);
+
+/** Kinds of agreement (shelf, shift vendor, Young Entrepreneurs): default price, how often, hours owed. */
+export const agreementTypes = pgTable(
+  'agreement_types',
+  {
+    id: uuid().primaryKey(),
+    name: text().notNull(),
+    description: text(),
+    priceCents: integer(),
+    frequency: agreementFrequency().notNull().default('week'),
+    /** Roster hours owed a week, as minutes. */
+    minutesPerWeek: integer(),
+    active: boolean().notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('agreement_types_name_key').on(sql`lower(${t.name})`)],
+);
+
+/**
+ * A business renting at a shop (a space, or none) under a type, between dates. Its own price,
+ * frequency or hours override the type's. Confidential; prices are financial. Ended ones are kept.
+ */
+export const agreements = pgTable(
+  'agreements',
+  {
+    id: uuid().primaryKey(),
+    businessId: uuid()
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id, { onDelete: 'restrict' }),
+    spaceId: uuid().references(() => spaces.id, { onDelete: 'set null' }),
+    typeId: uuid()
+      .notNull()
+      .references(() => agreementTypes.id, { onDelete: 'restrict' }),
+    startsOn: day().notNull(),
+    endsOn: day(),
+    status: agreementStatus().notNull().default('active'),
+    priceCents: integer(),
+    frequency: agreementFrequency(),
+    minutesPerWeek: integer(),
+    discountPercent: integer().notNull().default(0),
+    signedOn: day(),
+    notes: text(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('agreements_business_idx').on(t.businessId),
+    index('agreements_shop_idx').on(t.shopId, t.startsOn),
+    index('agreements_space_idx').on(t.spaceId),
+    check('agreements_dates_check', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`),
+    check('agreements_discount_check', sql`${t.discountPercent} between 0 and 100`),
+  ],
+);
 
 /**
  * An admin asking a shop's vendors to check their availability by a date, before planning the

@@ -19,6 +19,10 @@ export const AUDIT_ACTIONS = {
   'export.form_responses': 'Form answers exported',
   'export.roster': 'Roster exported',
   'export.businesses': 'Businesses exported',
+  'export.rent': 'Rent exported',
+  'agreement.created': 'Agreement added',
+  'agreement.changed': 'Agreement changed',
+  'agreement.deleted': 'Draft agreement deleted',
   'import.people': 'People imported',
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

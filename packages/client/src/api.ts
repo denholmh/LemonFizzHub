@@ -5,6 +5,11 @@ import type {
   AdminPersonDto,
   AdminRoleDto,
   AdminRoleRequest,
+  AgreementDto,
+  AgreementHoursDto,
+  AgreementRequest,
+  AgreementTypeDto,
+  AgreementTypeRequest,
   AnnouncementDto,
   AnnouncementRequest,
   ApiErrorBody,
@@ -79,6 +84,7 @@ import type {
   PublishResultDto,
   ReceiptDto,
   RemoveLocationResultDto,
+  RentDto,
   ResolveCoverRequest,
   RosterAccessRequest,
   RosterDto,
@@ -91,6 +97,8 @@ import type {
   SentAnnouncementDto,
   ShiftDto,
   ShopSummary,
+  SpaceDto,
+  SpaceRequest,
   TaskDto,
   TaskProgressDto,
   TaskRequest,
@@ -271,6 +279,32 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),
     /** The businesses I belong to: people, shops, hours and who's on which shift. */
     myBusinesses: () => request<MyBusinessDto[]>('GET', '/me/businesses'),
+    /** Spaces, agreement types and agreements (confidential), and what they mean for a block. */
+    agreements: {
+      types: () => request<AgreementTypeDto[]>('GET', '/agreement-types'),
+      createType: (body: AgreementTypeRequest) => request<AgreementTypeDto>('POST', '/agreement-types', body),
+      updateType: (id: string, body: AgreementTypeRequest) =>
+        request<AgreementTypeDto>('PATCH', `/agreement-types/${id}`, body),
+      removeType: (id: string) => request<void>('DELETE', `/agreement-types/${id}`),
+      spaces: (shopId: string) => request<SpaceDto[]>('GET', `/shops/${shopId}/spaces`),
+      createSpace: (shopId: string, body: SpaceRequest) =>
+        request<SpaceDto>('POST', `/shops/${shopId}/spaces`, body),
+      updateSpace: (id: string, body: SpaceRequest) => request<SpaceDto>('PATCH', `/spaces/${id}`, body),
+      removeSpace: (id: string) => request<void>('DELETE', `/spaces/${id}`),
+      forBusiness: (businessId: string) =>
+        request<AgreementDto[]>('GET', `/businesses/${businessId}/agreements`),
+      create: (businessId: string, body: AgreementRequest) =>
+        request<AgreementDto>('POST', `/businesses/${businessId}/agreements`, body),
+      update: (id: string, body: AgreementRequest) => request<AgreementDto>('PUT', `/agreements/${id}`, body),
+      remove: (id: string) => request<void>('DELETE', `/agreements/${id}`),
+      blockHours: (blockId: string) =>
+        request<AgreementHoursDto>('GET', `/blocks/${blockId}/agreement-hours`),
+      applyBlockHours: (blockId: string, businessIds?: string[]) =>
+        request<AgreementHoursDto>('POST', `/blocks/${blockId}/agreement-hours`, { businessIds }),
+      rent: (blockId: string) => request<RentDto>('GET', `/blocks/${blockId}/rent`),
+      exportRent: (blockId: string) =>
+        request<{ fileName: string; csv: string }>('GET', `/blocks/${blockId}/rent/export`),
+    },
     availabilityRequests: {
       /** Open requests for me to check my availability. */
       mine: () => request<MyAvailabilityRequestDto[]>('GET', '/me/availability-requests'),
