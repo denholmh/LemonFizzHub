@@ -1,0 +1,239 @@
+import {
+  type BusinessShiftDto,
+  dayLabel,
+  hoursLabel,
+  type MyBusinessDto,
+  timeRangeLabel,
+} from '@lemonfizz/shared';
+import { useQuery } from '@tanstack/react-query';
+import { Briefcase, CircleAlert, Mail, MessagesSquare, Phone } from 'lucide-react';
+import { Link } from 'react-router';
+import { Avatar, EmptyState, PageHeader, Spinner } from '../components/ui';
+import { api } from '../lib/api';
+import { plural } from '../lib/format';
+import { errorMessage, percent } from '../lib/rostering';
+import { useMe } from '../lib/session';
+
+export const myBusinessKey = ['my-businesses'] as const;
+
+/**
+ * A vendor's own business: its people, the shops it trades at, its hours this block, and who
+ * is on which shift in the next fortnight, so a business with several people can see the whole
+ * picture in one place.
+ */
+export function MyBusinessPage() {
+  const list = useQuery({ queryKey: myBusinessKey, queryFn: api.myBusinesses });
+  const many = (list.data?.length ?? 0) > 1;
+
+  return (
+    <div className="page">
+      <PageHeader
+        title={many ? 'My businesses' : 'My business'}
+        description="Your people, your shops, your hours this block, and who's on which shift."
+      />
+      {list.isPending ? (
+        <Spinner />
+      ) : list.isError ? (
+        <div className="callout">
+          <CircleAlert aria-hidden /> {errorMessage(list.error, 'Could not load your business.')}
+        </div>
+      ) : list.data.length === 0 ? (
+        <EmptyState icon={<Briefcase />} title="You're not part of a business">
+          Businesses are set up by Lemon Fizz. Ask an admin if yours should be here.
+        </EmptyState>
+      ) : (
+        <div className="stack" style={{ '--gap': '2rem' } as React.CSSProperties}>
+          {list.data.map((b) => (
+            <BusinessSection key={b.id} business={b} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BusinessSection({ business: b }: { business: MyBusinessDto }) {
+  const titleId = `business-${b.id}`;
+  return (
+    <section className="stack" aria-labelledby={titleId}>
+      <div className="row wrap" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+        <div>
+          <h2 id={titleId}>{b.name}</h2>
+          <p className="small muted">
+            {[b.craft, b.shops.length ? `Trades at ${b.shops.map((s) => s.name).join(', ')}` : null]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </div>
+        {b.conversationId ? (
+          <Link to={`/messages/${b.conversationId}`} className="btn btn-secondary">
+            <MessagesSquare aria-hidden /> Chat with Lemon Fizz
+          </Link>
+        ) : null}
+      </div>
+
+      <div className="grid my-business-grid">
+        <ComingUp business={b} />
+        <div className="stack">
+          <Hours business={b} />
+          <People business={b} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ComingUp({ business: b }: { business: MyBusinessDto }) {
+  const shifts = b.upcoming;
+  const businessId = b.id;
+  const ours = new Set(b.people.map((p) => p.id));
+  const me = useMe();
+  // Already in time order.
+  const days = new Map<string, BusinessShiftDto[]>();
+  for (const s of shifts) days.set(s.date, [...(days.get(s.date) ?? []), s]);
+  return (
+    <section
+      className="card stack"
+      aria-labelledby={`coming-up-${businessId}`}
+      style={{ '--gap': '0.75rem' } as React.CSSProperties}
+    >
+      <div className="card-header" style={{ marginBottom: 0 }}>
+        <h3 id={`coming-up-${businessId}`}>Next two weeks</h3>
+        <span className="small muted">{plural(shifts.length, 'shift')}</span>
+      </div>
+      {shifts.length === 0 ? (
+        <p className="muted">No published shifts for your business in the next two weeks.</p>
+      ) : (
+        [...days.entries()].map(([date, list]) => (
+          <div key={date} className="stack" style={{ '--gap': '0.35rem' } as React.CSSProperties}>
+            <h4 className="small-heading">{dayLabel(date)}</h4>
+            <ul className="list">
+              {list.map((s) => {
+                const mine = s.person.id === me.id;
+                return (
+                  <li key={s.id} className="list-row">
+                    <span className="grow">
+                      <strong>{timeRangeLabel(s.start, s.end)}</strong>{' '}
+                      <span className="muted">
+                        {s.shop && s.shop.name !== s.roster.name
+                          ? `${s.roster.name}, ${s.shop.name}`
+                          : s.roster.name}
+                      </span>
+                      <span className="small" style={{ display: 'block' }}>
+                        {mine ? 'You' : s.person.name}
+                        {ours.has(s.person.id) ? null : <span className="muted">, covering for you</span>}
+                      </span>
+                    </span>
+                    {s.acknowledged ? (
+                      <span className="tag leaf">Confirmed</span>
+                    ) : mine ? (
+                      <Link to="/shifts" className="tag danger">
+                        Confirm it
+                      </Link>
+                    ) : (
+                      <span className="tag">Not confirmed yet</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+function Hours({ business: b }: { business: MyBusinessDto }) {
+  return (
+    <section
+      className="card stack"
+      aria-labelledby={`hours-${b.id}`}
+      style={{ '--gap': '0.75rem' } as React.CSSProperties}
+    >
+      <h3 id={`hours-${b.id}`}>Hours this block</h3>
+      {b.hours.length === 0 ? (
+        <p className="muted">No blocks running at your shops right now.</p>
+      ) : (
+        b.hours.map((h) => {
+          const done = percent(h.completedMinutes, h.requiredMinutes);
+          const ahead = percent(h.completedMinutes + h.allocatedMinutes, h.requiredMinutes) - done;
+          return (
+            <div key={h.shop.id} className="stack" style={{ '--gap': '0.3rem' } as React.CSSProperties}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong>{h.shop.name}</strong>
+                <span className="small muted">{h.block.name}</span>
+              </div>
+              {h.requiredMinutes ? (
+                <>
+                  <div
+                    className="progress"
+                    role="img"
+                    aria-label={`${done}% worked, ${done + ahead}% including rostered shifts`}
+                  >
+                    <span className="done" style={{ width: `${done}%` }} />
+                    <span className="ahead" style={{ width: `${ahead}%` }} />
+                  </div>
+                  <span className="small muted">
+                    {hoursLabel(h.completedMinutes)} worked and {hoursLabel(h.allocatedMinutes)} rostered, of{' '}
+                    {hoursLabel(h.requiredMinutes)} required
+                  </span>
+                </>
+              ) : (
+                <span className="small muted">
+                  {hoursLabel(h.completedMinutes + h.allocatedMinutes)} so far; no required hours set
+                </span>
+              )}
+            </div>
+          );
+        })
+      )}
+      <Link to="/shifts?tab=hours" className="small">
+        More on My shifts
+      </Link>
+    </section>
+  );
+}
+
+function People({ business: b }: { business: MyBusinessDto }) {
+  return (
+    <section
+      className="card stack"
+      aria-labelledby={`people-${b.id}`}
+      style={{ '--gap': '0.5rem' } as React.CSSProperties}
+    >
+      <h3 id={`people-${b.id}`}>People</h3>
+      <ul className="list">
+        {b.people.map((p) => (
+          <li key={p.id} className="list-row">
+            <Avatar name={p.name} size={2.25} />
+            <span className="grow" style={{ minWidth: 0 }}>
+              <strong style={{ display: 'block' }}>
+                {p.name}
+                {p.role === 'primary' ? <span className="muted small"> · main contact</span> : null}
+              </strong>
+              <span className="small row wrap" style={{ '--gap': '0.75rem' } as React.CSSProperties}>
+                <a
+                  href={`mailto:${p.email}`}
+                  className="row"
+                  style={{ '--gap': '0.25rem' } as React.CSSProperties}
+                >
+                  <Mail aria-hidden className="inline-icon" /> {p.email}
+                </a>
+                {p.phone ? (
+                  <a
+                    href={`tel:${p.phone.replace(/\s+/g, '')}`}
+                    className="row"
+                    style={{ '--gap': '0.25rem' } as React.CSSProperties}
+                  >
+                    <Phone aria-hidden className="inline-icon" /> {p.phone}
+                  </a>
+                ) : null}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

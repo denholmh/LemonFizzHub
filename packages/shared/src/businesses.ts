@@ -5,6 +5,7 @@ import {
   type BusinessMemberRole,
   type BusinessStatus,
 } from './domain';
+import type { PersonContact, UserRef } from './dto';
 import type { MyHoursDto, NamedRef } from './rostering';
 import { emailSchema } from './schemas';
 
@@ -75,6 +76,37 @@ export interface BusinessDetailDto {
   /** Shops the viewer may link the business to or unlink it from. */
   editableShopIds: string[];
   createdAt: string;
+}
+
+/** A published shift someone in the business is on. */
+export interface BusinessShiftDto {
+  id: string;
+  date: string;
+  start: string;
+  end: string;
+  roster: NamedRef;
+  shop: NamedRef | null;
+  person: UserRef;
+  /** They've confirmed it. */
+  acknowledged: boolean;
+}
+
+/**
+ * A vendor's own business, as they see it: its people, the shops it trades at, its hours this
+ * block and who in it is on which shift in the next fortnight. Contractual details are admin-only.
+ */
+export interface MyBusinessDto {
+  id: string;
+  name: string;
+  craft: string | null;
+  myRole: BusinessMemberRole;
+  shops: NamedRef[];
+  people: PersonContact[];
+  hours: MyHoursDto[];
+  /** Published shifts in the next two weeks that count for the business, whoever is on them. */
+  upcoming: BusinessShiftDto[];
+  /** The business's chat with the Lemon Fizz admins, when they're in it. */
+  conversationId: string | null;
 }
 
 export interface RemoveBusinessResultDto {

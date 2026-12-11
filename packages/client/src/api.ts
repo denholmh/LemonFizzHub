@@ -62,6 +62,7 @@ import type {
   MeDto,
   MessageDto,
   MessagePage,
+  MyBusinessDto,
   MyFormDto,
   MyHoursDto,
   MyTaskDto,
@@ -264,6 +265,8 @@ export function createApiClient(options: ApiClientOptions) {
 
     me: () => request<MeDto>('GET', '/me'),
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),
+    /** The businesses I belong to: people, shops, hours and who's on which shift. */
+    myBusinesses: () => request<MyBusinessDto[]>('GET', '/me/businesses'),
     shops: () => request<ShopSummary[]>('GET', '/shops'),
     directory: () => request<DirectoryBusinessDto[]>('GET', '/directory'),
     people: () => request<PersonSummaryDto[]>('GET', '/people'),

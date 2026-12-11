@@ -2478,6 +2478,15 @@ a.link-card:hover {
 }
 
 /* Needs attention (admin Today) */
+.my-business-grid {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .my-business-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .dashboard-filter .select {
   width: auto;
   min-width: 11rem;

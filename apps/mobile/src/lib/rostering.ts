@@ -74,8 +74,9 @@ export function relativeDay(date: string): string {
 
 export { shiftPlace } from '@lemonfizz/shared';
 
+/** Rounded, but never 100 until it's all there: 191.5h of 192h is 99%. */
 export const percent = (part: number, whole: number | null) =>
-  whole && whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0;
+  whole && whole > 0 ? Math.min(part < whole ? 99 : 100, Math.round((part / whole) * 100)) : 0;
 
 export const needsAcknowledging = (s: ShiftDto, now = Date.now()) =>
   !s.assignee?.acknowledgedAt && new Date(s.endsAt).getTime() > now;

@@ -2,6 +2,7 @@ import { PERMISSION_KEYS, PERMISSIONS } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
 import { LogOut, Save } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
+import { Link } from 'react-router';
 import { Avatar, Button, PageHeader, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { useMe, useSession } from '../lib/session';
@@ -96,6 +97,9 @@ export function ProfilePage() {
             </p>
           ))}
           <p className="small muted">Shops: {me.shops.map((s) => s.name).join(', ')}</p>
+          <Link to="/business" className="small">
+            People, hours and who's on which shift
+          </Link>
         </section>
       ) : null}
 

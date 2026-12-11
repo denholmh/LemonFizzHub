@@ -14,6 +14,7 @@ import { HomePage } from './pages/Home';
 import { ArticlePage, KnowledgePage } from './pages/Knowledge';
 import { LocationsPage } from './pages/Locations';
 import { MessagesPage } from './pages/Messages';
+import { MyBusinessPage } from './pages/MyBusiness';
 import { MyShiftsPage } from './pages/MyShifts';
 import { NotificationsPage } from './pages/Notifications';
 import { ProfilePage } from './pages/Profile';
@@ -58,6 +59,7 @@ const router = createBrowserRouter([
       { path: '/profile', element: <ProfilePage /> },
       { path: '/admin', element: <AdminPage /> },
       { path: '/shifts', element: <MyShiftsPage /> },
+      { path: '/business', element: <MyBusinessPage /> },
       { path: '/rosters', element: <RostersPage /> },
       { path: '/cover', element: <CoverAdminPage /> },
       { path: '/locations', element: <LocationsPage /> },

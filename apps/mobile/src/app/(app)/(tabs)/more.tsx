@@ -52,6 +52,13 @@ export default function More() {
       </Card>
 
       <Card style={{ paddingVertical: 4 }}>
+        {me.businesses.length ? (
+          <Row
+            label={me.businesses.length > 1 ? 'My businesses' : 'My business'}
+            hint="Your people, hours and who's on which shift"
+            onPress={() => router.push('/business')}
+          />
+        ) : null}
         <Row label="Announcements" onPress={() => router.push('/announcements')} />
         <Row label="Knowledge Hub" onPress={() => router.push('/knowledge')} />
         <Row label="Forms" onPress={() => router.push('/forms')} />

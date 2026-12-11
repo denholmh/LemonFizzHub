@@ -173,6 +173,12 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
 - **Exports:** hours for a shop's block as CSV (required, worked, still to come, in drafts, short by),
   alongside form answers. Both are recorded in the audit log.
 
+- **My business** (web menu and the phone's _More_ tab, for vendors): the business's people with their
+  contact details, the shops it trades at, its hours this block at each shop, and who is on which
+  shift in the next two weeks, including anyone covering for it, with whether each is confirmed, and
+  a link to the business's chat with Lemon Fizz. Plan and private notes stay with the admins. Spaces
+  and agreements join it when they're built.
+
 - **Shift reminders:** from 5pm the day before each published shift (shop time), the person on it gets
   a notification with the time and place, and a nudge to confirm it if they haven't. People told about
   the shift in the last six hours aren't reminded again; moving a shift brings a new reminder. Anyone

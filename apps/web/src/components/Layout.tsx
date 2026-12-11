@@ -70,7 +70,16 @@ export function Layout({ children }: { children: ReactNode }) {
   const workspace: NavItem[] = [
     { to: '/', label: me.isAdmin ? 'Today' : 'Home', icon: <House /> },
     { to: '/messages', label: 'Messages', icon: <MessagesSquare />, badge: unread },
-    ...(me.businesses.length ? [{ to: '/shifts', label: 'My shifts', icon: <CalendarDays /> }] : []),
+    ...(me.businesses.length
+      ? [
+          { to: '/shifts', label: 'My shifts', icon: <CalendarDays /> },
+          {
+            to: '/business',
+            label: me.businesses.length > 1 ? 'My businesses' : 'My business',
+            icon: <Store />,
+          },
+        ]
+      : []),
     {
       to: '/announcements',
       label: 'Announcements',

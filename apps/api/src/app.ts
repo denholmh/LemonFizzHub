@@ -21,6 +21,7 @@ import type { PushProvider } from './notifications/push';
 import { notificationRoutes } from './notifications/routes';
 import { businessRoutes } from './people/businesses';
 import { importRoutes } from './people/import';
+import { myBusinessRoutes } from './people/myBusiness';
 import { peopleRoutes } from './people/routes';
 import { attachRealtime } from './realtime/server';
 import { rosteringRoutes } from './rostering/routes';
@@ -88,6 +89,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
 
   authRoutes(app, ctx);
   peopleRoutes(app, ctx);
+  myBusinessRoutes(app, ctx);
   await fileRoutes(app, ctx);
   chatRoutes(app, chat);
   notificationRoutes(app, ctx, options.push);
