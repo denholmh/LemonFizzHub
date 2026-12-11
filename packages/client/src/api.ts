@@ -68,6 +68,7 @@ import type {
   FormDto,
   FormRequest,
   FormResponsesDto,
+  GenerateBlockRequest,
   GenerateRequest,
   GroupDto,
   GroupRequest,
@@ -483,6 +484,9 @@ export function createApiClient(options: ApiClientOptions) {
       /** Starts a draft in the background; follow it with draftStatus. */
       generate: (id: string, body: GenerateRequest) =>
         request<DraftProgressDto>('POST', `/rosters/${id}/generate`, body),
+      /** The rest of a block, in parts of up to four weeks, one after another. */
+      generateBlock: (id: string, body: GenerateBlockRequest) =>
+        request<DraftProgressDto>('POST', `/rosters/${id}/generate-block`, body),
       /** The draft being made for this roster now, if any. */
       drafting: (id: string) =>
         request<{ progress: DraftProgressDto | null }>('GET', `/rosters/${id}/drafting`),

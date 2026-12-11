@@ -27,7 +27,9 @@ flowchart LR
 The solver and the review of its drafts are working (`services/roster-engine`, _Generate draft_ in
 the web roster builder):
 
-- **Drafts a shop roster for one day, or one to four weeks.** Shift times are chosen inside opening hours on the
+- **Drafts a shop roster for one day, one to four weeks, or the rest of a block.** A block longer than
+  four weeks is drafted in even parts of four weeks or less, one after another in the background; each
+  part counts what the ones before it drafted, and a stop keeps the part in hand and skips the rest. Shift times are chosen inside opening hours on the
   half hour, between the admin's shortest and longest lengths (3 to 4.5 hours by default; a day shorter
   than the shortest shift is one shift). Staffing levels and date overrides are followed.
 - **Hard rules:** availability (weekly and dates), no overlap with shifts on any roster, one shift a

@@ -4,6 +4,7 @@ import {
   type DraftProgressDto,
   type DraftStatusDto,
   dayLabel,
+  draftParts,
   hoursLabel,
   type RosterDto,
   type RosterRunDto,
@@ -20,7 +21,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button, Dialog, FormError, IconButton, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { plural, relative } from '../../lib/format';
-import { errorMessage, percent, rosterKeys, today, useFeatures } from '../../lib/rostering';
+import { errorMessage, percent, rosterKeys, today, useBlocks, useFeatures } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
 
 const HALF_HOURS = Array.from({ length: 21 }, (_, i) => 120 + i * 30); // 2 to 12 hours
@@ -57,17 +58,30 @@ export function GenerateDialog({
     queryFn: () => api.availabilityRequests.summary(roster.shop?.id ?? ''),
     enabled: open && !!roster.shop && roster.canManage,
   });
-  /** "w2" = this week and the next; "d:2026-12-16" = one day. */
+  /** "w2" = this week and the next; "d:2026-12-16" = one day; "b:<id>" = the rest of a block. */
   const [span, setSpan] = useState('w1');
+  const blockList = useBlocks(open ? (roster.shop?.id ?? undefined) : undefined);
   const [shortest, setShortest] = useState(180);
   const [longest, setLongest] = useState(270);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const firstDay = week < today() ? today() : week;
+  // The block this week is in, or the next one to come.
+  const block =
+    (blockList.data ?? []).find((b) => b.startsOn <= firstDay && b.endsOn >= firstDay) ??
+    [...(blockList.data ?? [])]
+      .filter((b) => b.startsOn > today())
+      .sort((a, b) => a.startsOn.localeCompare(b.startsOn))[0];
+  const wholeBlock = span.startsWith('b:') && block ? block : null;
   const weeks = span.startsWith('w') ? Number(span.slice(1)) : 0;
-  const from = weeks ? firstDay : span.slice(2);
-  const to = weeks ? addDays(week, weeks * 7 - 1) : from;
+  const from = wholeBlock
+    ? ([today(), wholeBlock.startsOn].sort()[1] ?? today())
+    : weeks
+      ? firstDay
+      : span.slice(2);
+  const to = wholeBlock ? wholeBlock.endsOn : weeks ? addDays(week, weeks * 7 - 1) : from;
+  const parts = wholeBlock ? draftParts(from, to) : [];
   const remainingDays = Array.from({ length: 7 }, (_, i) => addDays(week, i)).filter((d) => d >= today());
   const past = to < today();
   const inRange = weekShifts.filter((s) => s.date >= from && s.date <= to);
@@ -79,12 +93,10 @@ export function GenerateDialog({
     setBusy(true);
     setError(null);
     try {
-      const draft = await api.rosters.generate(roster.id, {
-        from,
-        to,
-        minShiftMinutes: shortest,
-        maxShiftMinutes: Math.max(shortest, longest),
-      });
+      const lengths = { minShiftMinutes: shortest, maxShiftMinutes: Math.max(shortest, longest) };
+      const draft = wholeBlock
+        ? await api.rosters.generateBlock(roster.id, { blockId: wholeBlock.id, ...lengths })
+        : await api.rosters.generate(roster.id, { from, to, ...lengths });
       onStarted(draft);
     } catch (err) {
       setError(errorMessage(err, 'Could not make a draft.'));
@@ -110,7 +122,7 @@ export function GenerateDialog({
             disabled={past}
             onClick={() => void generate()}
           >
-            {busy ? 'Starting…' : 'Make the draft'}
+            {busy ? 'Starting…' : wholeBlock ? 'Draft the rest of the block' : 'Make the draft'}
           </Button>
         </>
       }
@@ -137,6 +149,13 @@ export function GenerateDialog({
                   </option>
                 ))}
               </optgroup>
+              {block && block.endsOn >= today() ? (
+                <optgroup label="Block">
+                  <option value={`b:${block.id}`}>
+                    The rest of {block.name}, to {dayLabel(block.endsOn)}
+                  </option>
+                </optgroup>
+              ) : null}
               {remainingDays.length > 1 ? (
                 <optgroup label="One day">
                   {remainingDays.map((d) => (
@@ -184,14 +203,21 @@ export function GenerateDialog({
           </div>
         </div>
         <p className="small muted">{past ? 'These dates have passed.' : rangeLabel(from, to)}</p>
+        {wholeBlock && parts.length > 1 ? (
+          <p className="small">
+            Drafted in {parts.length} parts, one after another:{' '}
+            {parts.map((p) => rangeLabel(p.from, p.to)).join('; ')}. Each part counts the hours the ones
+            before it gave out, so shares even out across the block. It carries on if you leave this page.
+          </p>
+        ) : null}
         {weeks && from > week && !past ? (
           <p className="small muted">Days before today are left as they are.</p>
         ) : null}
-        {weeks ? null : <p className="small muted">The rest of the week stays as it is.</p>}
+        {weeks || wholeBlock ? null : <p className="small muted">The rest of the week stays as it is.</p>}
         <div className="callout">
           <CircleAlert aria-hidden />
           <span>
-            {weeks <= 1 ? (
+            {weeks <= 1 && !wholeBlock ? (
               <>
                 {replaced.length
                   ? `${plural(replaced.length, 'unlocked draft')} will be replaced. `
@@ -213,8 +239,10 @@ export function GenerateDialog({
         </div>
         {summary.data ? <AvailabilityNote summary={summary.data} onAsk={onAsk} /> : null}
         <p className="small muted">
-          Drafting usually takes under 15 seconds, up to 30 for four weeks. You can carry on while it works,
-          and stop it early to keep the best draft so far.
+          {wholeBlock && parts.length > 1
+            ? `Each part takes up to 30 seconds, so about ${parts.length * 30 >= 60 ? `${Math.ceil((parts.length * 30) / 60)} minutes` : '30 seconds'} in all. Stopping keeps the part in hand and skips the rest.`
+            : 'Drafting usually takes under 15 seconds, up to 30 for four weeks.'}{' '}
+          You can carry on while it works, and stop it early to keep the best draft so far.
         </p>
         <FormError message={error} />
       </div>
@@ -308,12 +336,15 @@ export function DraftProgressPanel({
     if (!data || ended.current) return;
     if (data.state === 'done') {
       ended.current = true;
-      const run = data.run;
+      const runs = data.runs ?? [data.run];
+      const filled = runs.reduce((n, r) => n + r.filled, 0);
+      const empty = runs.reduce((n, r) => n + r.empty, 0);
       void queryClient.invalidateQueries({ queryKey: rosterKeys.all });
       toast(
-        `Drafted ${plural(run.filled, 'shift')}${run.empty ? `; ${plural(run.empty, 'empty shift')} where nobody could work` : ''}`,
+        `Drafted ${plural(filled, 'shift')}${runs.length > 1 ? ` in ${runs.length} parts` : ''}${empty ? `; ${plural(empty, 'empty shift')} where nobody could work` : ''}${data.note ? `. ${data.note}` : ''}`,
+        data.note ? 'error' : undefined,
       );
-      onEnded(run);
+      onEnded(data.run);
     } else if (data.state === 'cancelled') {
       ended.current = true;
       toast('Stopped before a draft was found. Nothing was changed.');
@@ -389,6 +420,9 @@ export function DraftProgressPanel({
       </div>
       {/* Announced when the step changes, not every second. */}
       <p className="small" role="status">
+        {progress && progress.parts > 1
+          ? `Part ${progress.part} of ${progress.parts}, ${rangeLabel(progress.partFrom, progress.partTo)}: `
+          : ''}
         {headline}
       </p>
       <div

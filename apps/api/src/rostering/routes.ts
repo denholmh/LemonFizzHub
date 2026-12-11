@@ -9,8 +9,10 @@ import {
   type DraftStatusDto,
   dateRange,
   dateRangeQuerySchema,
+  draftParts,
   type FillResultDto,
   fillSchema,
+  generateBlockSchema,
   generateSchema,
   type OpenShiftDto,
   type PublishResultDto,
@@ -27,9 +29,9 @@ import { z } from 'zod';
 import { audit } from '../audit/log';
 import { requireActor } from '../auth/plugin';
 import type { AppContext, RealtimeApi } from '../context';
-import { openingHourOverrides, openingHours, shiftAssignments, shifts, shops } from '../db/schema';
+import { blocks, openingHourOverrides, openingHours, shiftAssignments, shifts, shops } from '../db/schema';
 import { toCsv } from '../lib/csv';
-import { badRequest, forbidden, parse } from '../lib/errors';
+import { badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { canViewRoster, vendorRosterAccess } from './access';
 import { availabilityRoutes, fitFor, loadAvailability } from './availability';
@@ -323,6 +325,41 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       const roster = await loadRoster(ctx.db, id);
       if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
       return reply.code(202).send(await startDraft(ctx, actor, roster, input));
+    },
+  );
+  /**
+   * Drafts the rest of a block: from today (or the block's start) to its last day, in parts of up
+   * to four weeks, one after another in the background. Follow it like any other draft.
+   */
+  app.post(
+    '/rosters/:id/generate-block',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req, reply): Promise<DraftProgressDto> => {
+      const actor = requireActor(req);
+      const { id } = parse(idParams, req.params);
+      const input = parse(generateBlockSchema, req.body);
+      const roster = await loadRoster(ctx.db, id);
+      if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
+      const [block] = await ctx.db.select().from(blocks).where(eq(blocks.id, input.blockId)).limit(1);
+      if (!block || block.shopId !== roster.shopId) throw notFound('Block not found');
+      const [shop] = await ctx.db
+        .select({ timezone: shops.timezone })
+        .from(shops)
+        .where(eq(shops.id, block.shopId));
+      const today = todayIn(tzOr(shop?.timezone ?? null));
+      // Dates as text sort in date order: the later of today and the block's start.
+      const from = [today, block.startsOn].sort()[1] ?? today;
+      const parts = draftParts(from, block.endsOn);
+      const first = parts[0];
+      const last = parts[parts.length - 1];
+      if (!first || !last) throw badRequest('This block has finished');
+      const draft = {
+        from: first.from,
+        to: last.to,
+        minShiftMinutes: input.minShiftMinutes,
+        maxShiftMinutes: input.maxShiftMinutes,
+      };
+      return reply.code(202).send(await startDraft(ctx, actor, roster, draft, parts));
     },
   );
 

@@ -11,6 +11,7 @@ import type {
 import { AVAILABILITY_MODES, COVER_OPTIONS, MAX_SHIFT_MINUTES, ROSTER_KINDS } from './domain';
 import type { UserRef } from './dto';
 import {
+  addDays,
   DATE_RE,
   daysBetween,
   hoursLabel,
@@ -464,12 +465,18 @@ export interface DraftProgressDto {
   unfilledMinutes: number | null;
   /** Someone asked it to stop: it keeps the best draft so far, if there is one. */
   stopping: boolean;
+  /** Drafting a whole block goes in parts of up to four weeks: which one this is, of how many. */
+  part: number;
+  parts: number;
+  partFrom: string;
+  partTo: string;
 }
 
 /** How a background draft is going, or how it ended. */
 export type DraftStatusDto =
   | { state: 'running'; progress: DraftProgressDto }
-  | { state: 'done'; run: RosterRunDto }
+  /** For a block drafted in parts, `runs` has each part's draft and `note` says if any were left. */
+  | { state: 'done'; run: RosterRunDto; runs?: RosterRunDto[]; note?: string }
   | { state: 'cancelled' }
   | { state: 'failed'; error: string; message: string };
 
@@ -966,6 +973,38 @@ export const generateSchema = z
     message: 'Shift lengths go in half hours',
   });
 export type GenerateRequest = z.input<typeof generateSchema>;
+
+/** Drafting the rest of a block: from today (or its start) to its end, in parts of four weeks or less. */
+export const generateBlockSchema = z
+  .object({
+    blockId: z.uuid(),
+    minShiftMinutes: z.number().int().min(60).max(720).default(180),
+    maxShiftMinutes: z.number().int().min(60).max(720).default(270),
+  })
+  .refine((r) => r.minShiftMinutes <= r.maxShiftMinutes, {
+    message: 'The shortest shift must be no longer than the longest',
+  })
+  .refine((r) => r.minShiftMinutes % 30 === 0 && r.maxShiftMinutes % 30 === 0, {
+    message: 'Shift lengths go in half hours',
+  });
+export type GenerateBlockRequest = z.input<typeof generateBlockSchema>;
+
+/**
+ * Splits days into as few parts as the engine allows, of even length: 30 days is two parts of
+ * 15, not 28 and 2, so no part is left with too few days to share fairly.
+ */
+export function draftParts(from: string, to: string): { from: string; to: string }[] {
+  if (to < from) return [];
+  const days = daysBetween(from, to) + 1;
+  const count = Math.ceil(days / GENERATE_MAX_DAYS);
+  const size = Math.ceil(days / count);
+  const parts: { from: string; to: string }[] = [];
+  for (let start = from; start <= to; start = addDays(start, size)) {
+    const end = addDays(start, size - 1);
+    parts.push({ from: start, to: end < to ? end : to });
+  }
+  return parts;
+}
 export const fillSchema = dateRangeQuerySchema;
 
 export const acknowledgeSchema = z.object({ shiftIds: z.array(z.uuid()).min(1).max(200) });

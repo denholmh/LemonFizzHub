@@ -4,6 +4,7 @@ import {
   type DraftProgressDto,
   type DraftStatusDto,
   daysBetween,
+  draftParts,
   minutesOf,
   type RosterDto,
   type RosterRunDto,
@@ -11,9 +12,9 @@ import {
   startOfWeek,
   todayIn,
 } from '@lemonfizz/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gte, lte, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { businesses, businessMembers, businessShops, shops, users } from '../src/db/schema';
+import { blocks, businesses, businessMembers, businessShops, shops, users } from '../src/db/schema';
 import { type EngineResult, httpEngine, type RosterEngine } from '../src/rostering/engine';
 import { splitGap } from '../src/rostering/generate';
 import { api, signIn, startEngine, startTestEnv, type TestEnv } from './helpers';
@@ -401,6 +402,85 @@ describe.skipIf(!engine)('automatic drafts', () => {
     // The roster is free again.
     const again = await generate(claire, { from: WEEK, to: WEEK_END });
     expect(again.status).toBe(201);
+  });
+
+  /** The real engine with a short time limit, so a block's parts draft quickly. */
+  const quick = (real: RosterEngine): RosterEngine => ({
+    solve: (problem, options) => real.solve({ ...problem, timeLimitSeconds: 2 }, options),
+    stop: (runId) => real.stop?.(runId) ?? Promise.resolve(),
+  });
+  async function currentBlock() {
+    const [shop] = await env.ctx.db.select().from(shops).where(eq(shops.slug, 'mount-barker'));
+    const today = todayIn('Australia/Adelaide');
+    const [block] = await env.ctx.db
+      .select()
+      .from(blocks)
+      .where(and(eq(blocks.shopId, shop?.id ?? ''), lte(blocks.startsOn, today), gte(blocks.endsOn, today)));
+    if (!block) throw new Error('no current Mount Barker block');
+    return { block, today };
+  }
+  const startBlock = (who: AuthResponse, body: Record<string, unknown>) =>
+    api<Started>(env, 'POST', `/rosters/${mountBarker()}/generate-block`, { ...as(who), body });
+
+  it('drafts the rest of a block in parts, one after another', { timeout: 90_000 }, async () => {
+    const { block, today } = await currentBlock();
+    const parts = draftParts(today, block.endsOn);
+    expect(parts.length).toBeGreaterThan(1);
+    expect((await startBlock(jane, { blockId: block.id })).status).toBe(403);
+    const [elsewhere] = await env.ctx.db
+      .select()
+      .from(blocks)
+      .where(ne(blocks.shopId, block.shopId))
+      .limit(1);
+    expect((await startBlock(claire, { blockId: elsewhere?.id })).status).toBe(404);
+
+    const real = env.ctx.engine;
+    env.ctx.engine = quick(real);
+    try {
+      const started = await startBlock(claire, { blockId: block.id });
+      expect(started.status).toBe(202);
+      expect(started.body).toMatchObject({
+        from: today,
+        to: block.endsOn,
+        part: 1,
+        parts: parts.length,
+        partFrom: parts[0]?.from,
+        partTo: parts[0]?.to,
+      });
+      // It moves on to the next part by itself.
+      const second = await until(started.body.id, (s) => s.state !== 'running' || s.progress.part === 2);
+      expect(second.state === 'running' ? second.progress.partFrom : parts[1]?.from).toBe(parts[1]?.from);
+      const end = await until(started.body.id);
+      if (end.state !== 'done')
+        throw new Error(`Expected the block to be drafted, got ${JSON.stringify(end)}`);
+      expect(end.note).toBeUndefined();
+      expect(end.runs?.map((r) => [r.from, r.to])).toEqual(parts.map((p) => [p.from, p.to]));
+      expect(end.run.id).toBe(end.runs?.[parts.length - 1]?.id);
+      // Each part is an ordinary run, shown for the weeks it covers.
+      const runs = (await api<RosterRunDto[]>(env, 'GET', `/rosters/${mountBarker()}/runs`, as(claire))).body;
+      for (const r of end.runs ?? []) expect(runs.some((x) => x.id === r.id)).toBe(true);
+    } finally {
+      env.ctx.engine = real;
+    }
+  });
+
+  it('stops after the part in hand when asked, keeping it', { timeout: 60_000 }, async () => {
+    const { block } = await currentBlock();
+    const real = env.ctx.engine;
+    env.ctx.engine = heldEngine(quick(real));
+    try {
+      const started = await startBlock(claire, { blockId: block.id });
+      expect(started.status).toBe(202);
+      await until(started.body.id, (s) => s.state === 'running' && s.progress.unfilledMinutes === 120);
+      await api(env, 'POST', `/rosters/${mountBarker()}/runs/${started.body.id}/stop`, as(claire));
+      const end = await until(started.body.id);
+      if (end.state !== 'done') throw new Error(`Expected the first part to be kept, got ${end.state}`);
+      expect(end.runs).toHaveLength(1);
+      expect(end.run.stoppedEarly).toBe(true);
+      expect(end.note).toMatch(/^Stopped: drafts from .+ weren't made\.$/);
+    } finally {
+      env.ctx.engine = real;
+    }
   });
 });
 
