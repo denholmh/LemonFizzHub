@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { DEFAULT_TIMEZONE } from './domain';
+import type { AttachmentDto } from './files';
 import type { NamedRef } from './rostering';
-import { daysBetween } from './time';
+import { dayLabel, daysBetween, shortTime, utcToZoned } from './time';
 
 /**
  * Spaces, agreement types and agreements: what a business rents, where, on what terms, and the
@@ -118,7 +120,24 @@ export interface AgreementDto {
   signedOn: string | null;
   notes: string | null;
   updatedAt: string;
+  /** The agreement itself, a signed copy, conditions: confidential, like the agreement. */
+  documents: AttachmentDto[];
+  signature: AgreementSignatureDto;
 }
+
+/** Signing in the app: when the business was asked, and who signed as whom, when. */
+export interface AgreementSignatureDto {
+  requestedAt: string | null;
+  signedBy: NamedRef | null;
+  signedName: string | null;
+  signedAt: string | null;
+}
+
+export const signAgreementSchema = z.object({
+  name: z.string().trim().min(3, 'Type your full name').max(120),
+  agree: z.literal(true, { message: 'Tick to say you agree' }),
+});
+export type SignAgreementRequest = z.input<typeof signAgreementSchema>;
 
 export const agreementSchema = z
   .object({
@@ -141,12 +160,39 @@ export const agreementSchema = z
     discountPercent: z.number().int().min(0).max(100).default(0),
     signedOn: date.nullish().transform((v) => v ?? null),
     notes: optionalText(2000),
+    /** Documents uploaded with POST /files. */
+    attachmentIds: z.array(z.uuid()).max(10).default([]),
   })
   .refine((a) => !a.endsOn || a.endsOn >= a.startsOn, {
     message: 'The end date must be on or after the start date',
     path: ['endsOn'],
   });
 export type AgreementRequest = z.input<typeof agreementSchema>;
+
+/** Agreements Lemon Fizz has asked the business to sign that nobody has signed yet. */
+export const awaitingSignature = (list: AgreementDto[]) =>
+  list.filter((a) => a.signature.requestedAt && !a.signature.signedAt && a.status !== 'ended');
+
+/** "Sat 12 Dec, 3:04pm" in Lemon Fizz's time zone. */
+const momentLabel = (iso: string) => {
+  const z = utcToZoned(iso, DEFAULT_TIMEZONE);
+  return `${dayLabel(z.date)}, ${shortTime(z.time)}`;
+};
+
+/**
+ * The agreement's signing, in words: "Signed in the app by Maya Chen, Sat 12 Dec, 3:04pm",
+ * "Waiting for Wattle & Clay to sign (asked Fri 11 Dec, 9am)", or null when it wasn't signed in the app.
+ */
+export function signatureWords(a: AgreementDto): string | null {
+  const s = a.signature;
+  if (s.signedAt) {
+    const who = s.signedBy?.name ?? 'someone who has since left';
+    const as = s.signedName && s.signedName !== s.signedBy?.name ? ` as “${s.signedName}”` : '';
+    return `Signed in the app by ${who}${as}, ${momentLabel(s.signedAt)}`;
+  }
+  if (s.requestedAt) return `Waiting for ${a.business.name} to sign (asked ${momentLabel(s.requestedAt)})`;
+  return null;
+}
 
 // ─── Working things out ──────────────────────────────────────────────────────
 

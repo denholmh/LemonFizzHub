@@ -259,6 +259,9 @@ export function notificationTarget(n: NotificationDto): string {
   if (n.type.startsWith('availability.')) return '/shifts?tab=availability';
   if (n.type === 'renewal.requested') return '/business';
   if (n.type === 'renewal.answered') return '/rosters?tab=hours';
+  if (n.type === 'agreement.sign_requested') return '/business';
+  if (n.type === 'agreement.signed' && typeof n.data.businessId === 'string')
+    return `/businesses/${n.data.businessId}`;
   if (n.type.startsWith('shift.') || n.type.startsWith('cover.')) return '/shifts';
   return '/notifications';
 }

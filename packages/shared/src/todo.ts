@@ -1,4 +1,4 @@
-import type { MyRenewalDto } from './agreements';
+import type { AgreementDto, MyRenewalDto } from './agreements';
 import type { AnnouncementDto } from './announcements';
 import { coverShiftWords, describeCover } from './cover';
 import { DEFAULT_TIMEZONE } from './domain';
@@ -9,7 +9,15 @@ import { taskProgressWords } from './tasks';
 import { dayLabel, timeRangeLabel, zonedToUtc } from './time';
 
 /** Where a to-do item leads: the apps turn this into a screen. */
-export type TodoKind = 'shifts' | 'cover' | 'availability' | 'renewal' | 'form' | 'task' | 'announcement';
+export type TodoKind =
+  | 'shifts'
+  | 'cover'
+  | 'availability'
+  | 'renewal'
+  | 'sign'
+  | 'form'
+  | 'task'
+  | 'announcement';
 
 export interface TodoItem {
   key: string;
@@ -40,6 +48,8 @@ export function buildTodo(
     announcements?: AnnouncementDto[];
     availability?: MyAvailabilityRequestDto[];
     renewals?: MyRenewalDto[];
+    /** Agreements waiting for the person's business to sign. */
+    toSign?: AgreementDto[];
   },
   now = Date.now(),
 ): TodoItem[] {
@@ -99,6 +109,18 @@ export function buildTodo(
       detail: `Stay, leave or change${waiting > 1 ? `, for ${waiting} agreements` : ''}. If we don't hear, you stay.`,
       dueAt,
       urgent: soon(dueAt),
+    });
+  }
+
+  for (const a of sources.toSign ?? []) {
+    items.push({
+      key: `sign:${a.id}`,
+      kind: 'sign',
+      id: a.id,
+      title: `Sign your ${a.type.name} agreement`,
+      detail: `${a.business.name} at ${a.shop.name}${a.space ? `, ${a.space.name}` : ''}. Read it, then sign in the app.`,
+      dueAt: null,
+      urgent: false,
     });
   }
 

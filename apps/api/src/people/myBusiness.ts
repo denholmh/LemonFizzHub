@@ -87,7 +87,7 @@ export function myBusinessRoutes(app: FastifyInstance, ctx: AppContext) {
       )
       .where(and(eq(conversations.kind, 'business'), inArray(conversations.businessId, ids)));
 
-    const theirAgreements = await agreementsForBusinesses(db, ids);
+    const theirAgreements = await agreementsForBusinesses(db, ctx.fileLinks, ids);
 
     return mine.map((b) => ({
       id: b.id,

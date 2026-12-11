@@ -245,17 +245,21 @@ export function AttachmentField({
   tray,
   limit,
   hint = 'Photos, videos, PDFs and Office documents.',
+  label = 'Pictures and files',
+  addLabel = 'Add pictures or files',
 }: {
   tray: ReturnType<typeof usePendingFiles>;
   limit: number;
   hint?: string;
+  label?: string;
+  addLabel?: string;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="field">
       <span id={`${id}-label`} className="label">
-        Pictures and files (optional)
+        {label} <span className="muted">(optional)</span>
       </span>
       <PendingTray files={tray.files} onRemove={tray.remove} />
       <div className="row wrap" style={{ alignItems: 'center' }}>
@@ -266,7 +270,7 @@ export function AttachmentField({
           disabled={tray.files.length >= limit}
           onClick={() => input.current?.click()}
         >
-          Add pictures or files
+          {addLabel}
         </Button>
         <span id={`${id}-hint`} className="hint">
           {hint} Up to {limit}.

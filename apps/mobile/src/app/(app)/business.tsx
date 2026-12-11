@@ -1,4 +1,5 @@
 import {
+  type AgreementDto,
   type BusinessShiftDto,
   colors,
   dayLabel,
@@ -9,12 +10,14 @@ import {
   moneyLabel,
   RENEWAL_LABELS,
   type RenewalDecision,
+  signatureWords,
   timeRangeLabel,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { AccessibilityInfo, Alert, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { MessageFiles } from '../../components/attachments';
 import {
   Button,
   Card,
@@ -27,6 +30,7 @@ import {
   SectionTitle,
   Tag,
   TOUCH,
+  ToggleRow,
 } from '../../components/ui';
 import { api } from '../../lib/api';
 import { errorMessage, percent, relativeDay } from '../../lib/rostering';
@@ -171,32 +175,45 @@ function Business({ business: b }: { business: MyBusinessDto }) {
         <>
           <SectionTitle>Agreements</SectionTitle>
           <Card style={{ gap: 12 }}>
-            {b.agreements.map((a) => (
-              <View key={a.id} accessible style={{ gap: 2 }}>
-                <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>
-                  {a.type.name}
-                  <Text style={{ fontWeight: '400', color: colors.muted }}>
-                    {' '}
-                    · {a.shop.name}
-                    {a.space ? `, ${a.space.name}` : ''}
-                    {a.status === 'ended' ? ' · ended' : ''}
-                  </Text>
-                </Text>
-                <Muted>
-                  {[
-                    a.endsOn
-                      ? `${dayLabel(a.startsOn)} – ${dayLabel(a.endsOn)}`
-                      : `From ${dayLabel(a.startsOn)}`,
-                    a.priceCents != null
-                      ? `${moneyLabel(a.priceCents)} ${FREQUENCY_LABELS[a.frequency]}`
-                      : null,
-                    a.minutesPerWeek ? `${hoursLabel(a.minutesPerWeek)} a week on the roster` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Muted>
-              </View>
-            ))}
+            {b.agreements.map((a) => {
+              const toSign = a.signature.requestedAt && !a.signature.signedAt && a.status !== 'ended';
+              return (
+                <View key={a.id} style={{ gap: 8 }}>
+                  <View accessible style={{ gap: 2 }}>
+                    <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>
+                      {a.type.name}
+                      <Text style={{ fontWeight: '400', color: colors.muted }}>
+                        {' '}
+                        · {a.shop.name}
+                        {a.space ? `, ${a.space.name}` : ''}
+                        {a.status === 'ended' ? ' · ended' : ''}
+                      </Text>
+                    </Text>
+                    <Muted>
+                      {[
+                        a.endsOn
+                          ? `${dayLabel(a.startsOn)} – ${dayLabel(a.endsOn)}`
+                          : `From ${dayLabel(a.startsOn)}`,
+                        a.priceCents != null
+                          ? `${moneyLabel(a.priceCents)} ${FREQUENCY_LABELS[a.frequency]}`
+                          : null,
+                        a.discountPercent ? `${a.discountPercent}% off` : null,
+                        a.minutesPerWeek ? `${hoursLabel(a.minutesPerWeek)} a week on the roster` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Muted>
+                    {a.signature.signedAt ? (
+                      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.leaf }}>
+                        {signatureWords(a)}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {a.documents.length ? <MessageFiles attachments={a.documents} /> : null}
+                  {toSign ? <SignAgreement agreement={a} /> : null}
+                </View>
+              );
+            })}
           </Card>
         </>
       ) : null}
@@ -262,6 +279,67 @@ function NextBlock() {
         </Card>
       ))}
     </>
+  );
+}
+
+/** Signing in the app: switch on "I agree" and type your name. Lemon Fizz is told. */
+function SignAgreement({ agreement: a }: { agreement: AgreementDto }) {
+  const queryClient = useQueryClient();
+  const [agree, setAgree] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = agree && name.trim().length >= 3;
+
+  async function sign() {
+    setBusy(true);
+    try {
+      await api.agreements.sign(a.id, { name: name.trim(), agree: true });
+      await queryClient.invalidateQueries({ queryKey: ['my-businesses'] });
+      AccessibilityInfo.announceForAccessibility('Signed. Lemon Fizz has been told.');
+    } catch (err) {
+      Alert.alert('Could not sign it', errorMessage(err, 'Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View
+      style={{
+        gap: 8,
+        padding: 12,
+        borderRadius: 12,
+        backgroundColor: '#FFF8DC',
+        borderWidth: 1,
+        borderColor: '#F0E3A8',
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Tag label="To sign" tone="lemon" />
+        <Text accessibilityRole="header" style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>
+          Lemon Fizz has asked you to sign this
+        </Text>
+      </View>
+      <Muted>
+        {a.documents.length
+          ? 'Read the terms and the documents first.'
+          : 'Read the terms first. Ask in your chat with Lemon Fizz if anything’s unclear.'}{' '}
+        Signing here is the same as signing on paper.
+      </Muted>
+      <ToggleRow
+        label={`I’ve read it and agree on behalf of ${a.business.name}`}
+        value={agree}
+        onChange={setAgree}
+      />
+      <Field
+        label="Type your full name to sign"
+        value={name}
+        onChangeText={setName}
+        autoComplete="name"
+        maxLength={120}
+      />
+      <Button label="Sign agreement" busy={busy} disabled={!ready} onPress={() => void sign()} />
+    </View>
   );
 }
 

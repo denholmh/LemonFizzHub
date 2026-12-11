@@ -1,4 +1,5 @@
 import {
+  awaitingSignature,
   buildTodo,
   dayLabel,
   hoursLabel,
@@ -12,6 +13,7 @@ import {
   CalendarCheck,
   CalendarDays,
   ClipboardList,
+  FileSignature,
   LifeBuoy,
   ListChecks,
   Megaphone,
@@ -40,6 +42,7 @@ import {
 import { availabilityRequestKey, can, myShiftKeys, today as todayDate } from '../lib/rostering';
 import { useMe } from '../lib/session';
 import { useAnnouncements } from './Announcements';
+import { myBusinessKey } from './MyBusiness';
 import { useMyTasks } from './Tasks';
 
 function Stat({
@@ -347,6 +350,7 @@ const TODO_LINKS: Record<TodoKind, (id: string | null) => string> = {
   cover: () => '/shifts?tab=cover',
   availability: () => '/shifts?tab=availability',
   renewal: () => '/business',
+  sign: () => '/business',
   form: (id) => `/forms/${id}`,
   task: () => '/tasks',
   announcement: () => '/announcements',
@@ -357,6 +361,7 @@ const TODO_ICONS: Record<TodoKind, ReactNode> = {
   cover: <LifeBuoy aria-hidden />,
   availability: <CalendarCheck aria-hidden />,
   renewal: <Store aria-hidden />,
+  sign: <FileSignature aria-hidden />,
   form: <ClipboardList aria-hidden />,
   task: <ListChecks aria-hidden />,
   announcement: <Megaphone aria-hidden />,
@@ -385,9 +390,15 @@ function ThingsToDo() {
     queryFn: api.agreements.myRenewals,
     enabled: isVendor,
   });
+  const businesses = useQuery({
+    queryKey: myBusinessKey,
+    queryFn: api.myBusinesses,
+    enabled: isVendor,
+  });
   const items = buildTodo({
     availability: availability.data,
     renewals: renewals.data,
+    toSign: awaitingSignature(businesses.data?.flatMap((b) => b.agreements) ?? []),
     shifts: shifts.data,
     cover: cover.data,
     forms: forms.data,

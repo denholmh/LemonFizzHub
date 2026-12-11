@@ -2,21 +2,26 @@ import {
   type AgreementDto,
   type AgreementHoursDto,
   type AgreementTypeDto,
+  type AttachmentDto,
+  type AuditPageDto,
   type AuthResponse,
   addDays,
+  awaitingSignature,
   type BusinessDetailDto,
   daysInForce,
   type MyBusinessDto,
   minutesOwed,
+  type NotificationDto,
   type RentDto,
   rentDue,
   type ShopSummary,
   type SpaceDto,
+  signatureWords,
   todayIn,
 } from '@lemonfizz/shared';
 import { and, eq, gte, lte } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { blocks, hourCommitments } from '../src/db/schema';
+import { agreements, attachments, blocks, hourCommitments } from '../src/db/schema';
 import { api, signIn, startTestEnv, type TestEnv } from './helpers';
 
 const TZ = 'Australia/Adelaide';
@@ -246,5 +251,178 @@ describe('agreements', () => {
     ]);
     // Not anyone else's.
     expect((await api(env, 'GET', `/businesses/${fern.id}/agreements`, as(vendor))).status).toBe(403);
+  });
+});
+
+describe('documents and signing in the app', () => {
+  let fern: BusinessDetailDto;
+  let agreement: AgreementDto;
+  let vendor: AuthResponse;
+  let maya: AuthResponse;
+  const PDF = Buffer.from(
+    '%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n',
+  );
+
+  async function upload(who: AuthResponse, name: string) {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(PDF)], { type: 'application/pdf' }), name);
+    const res = await fetch(`${env.baseUrl}/files`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${who.accessToken}` },
+      body: form,
+    });
+    expect(res.status).toBe(201);
+    return (await res.json()) as AttachmentDto;
+  }
+  const termsOf = (a: AgreementDto) => ({
+    shopId: a.shop.id,
+    spaceId: a.space?.id ?? null,
+    typeId: a.type.id,
+    startsOn: a.startsOn,
+    endsOn: a.endsOn,
+    status: a.status,
+    priceCents: a.ownPriceCents,
+    frequency: a.ownFrequency,
+    minutesPerWeek: a.ownMinutesPerWeek,
+    discountPercent: a.discountPercent,
+    signedOn: a.signedOn,
+    notes: a.notes,
+    attachmentIds: a.documents.map((d) => d.id),
+  });
+  const save = (a: AgreementDto, changes: Record<string, unknown>) =>
+    api<AgreementDto & { message?: string }>(env, 'PUT', `/agreements/${a.id}`, {
+      ...as(claire),
+      body: { ...termsOf(a), ...changes },
+    });
+  const sign = (who: AuthResponse, body: Record<string, unknown>) =>
+    api<AgreementDto & { message?: string }>(env, 'POST', `/agreements/${agreement.id}/sign`, {
+      ...as(who),
+      body,
+    });
+  const notes = async (who: AuthResponse) =>
+    (await api<NotificationDto[]>(env, 'GET', '/notifications', as(who))).body;
+  const mine = async () =>
+    (await api<MyBusinessDto[]>(env, 'GET', '/me/businesses', as(vendor))).body.flatMap((b) => b.agreements);
+
+  beforeAll(async () => {
+    fern = (
+      await api<BusinessDetailDto>(env, 'POST', '/businesses', {
+        ...as(claire),
+        body: { name: 'Olive Press' },
+      })
+    ).body;
+    await api(env, 'POST', `/businesses/${fern.id}/people`, {
+      ...as(claire),
+      body: { email: 'olive@example.com', name: 'Olive Hart' },
+    });
+    [vendor, maya] = await Promise.all([signIn(env, 'olive@example.com'), signIn(env, 'maya@example.com')]);
+    const type = (
+      await api<AgreementTypeDto>(env, 'POST', '/agreement-types', {
+        ...as(claire),
+        body: { name: 'Corner', priceCents: 6000, frequency: 'week', minutesPerWeek: 180 },
+      })
+    ).body;
+    agreement = (
+      await api<AgreementDto>(env, 'POST', `/businesses/${fern.id}/agreements`, {
+        ...as(claire),
+        body: { shopId: shopId('Mount Barker'), typeId: type.id, startsOn: today, status: 'draft' },
+      })
+    ).body;
+  });
+
+  it('keeps documents with an agreement, for the business to read', async () => {
+    const doc = await upload(claire, 'Corner agreement.pdf');
+    const saved = await save(agreement, { attachmentIds: [doc.id] });
+    expect(saved.status).toBe(200);
+    agreement = saved.body;
+    expect(agreement.documents.map((d) => d.fileName)).toEqual(['Corner agreement.pdf']);
+    // Someone else's upload can't be slipped in.
+    const theirs = await upload(maya, 'other.pdf');
+    expect((await save(agreement, { attachmentIds: [doc.id, theirs.id] })).status).toBe(400);
+    // A draft stays out of the business's sight until they're asked to sign it.
+    expect(await mine()).toEqual([]);
+  });
+
+  it('asks the business to sign, and only admins who look after agreements can', async () => {
+    expect((await sign(vendor, { name: 'Olive Hart', agree: true })).status).toBe(409);
+    expect((await api(env, 'POST', `/agreements/${agreement.id}/request-signature`, as(jane))).status).toBe(
+      403,
+    );
+    const asked = await api<AgreementDto>(
+      env,
+      'POST',
+      `/agreements/${agreement.id}/request-signature`,
+      as(claire),
+    );
+    expect(asked.status).toBe(200);
+    expect(asked.body.signature.requestedAt).not.toBeNull();
+    agreement = asked.body;
+
+    const theirs = await mine();
+    expect(theirs.map((a) => [a.type.name, a.status, a.documents.length])).toEqual([['Corner', 'draft', 1]]);
+    expect(awaitingSignature(theirs).map((a) => a.id)).toEqual([agreement.id]);
+    const note = (await notes(vendor)).find((n) => n.type === 'agreement.sign_requested');
+    expect(note?.title).toBe('Please sign your Corner agreement');
+    expect(note?.data).toMatchObject({ agreementId: agreement.id });
+  });
+
+  it('lets one of their people sign it, with their typed name', async () => {
+    expect((await sign(vendor, { name: 'Olive Hart' })).status).toBe(400);
+    expect((await sign(vendor, { name: 'OH', agree: true })).status).toBe(400);
+    expect((await sign(maya, { name: 'Maya', agree: true })).status).toBe(403);
+    expect((await sign(claire, { name: 'Claire', agree: true })).status).toBe(403);
+
+    const signed = await sign(vendor, { name: 'Olive Hart', agree: true });
+    expect(signed.status).toBe(200);
+    expect(signed.body.signature).toMatchObject({
+      signedBy: { name: 'Olive Hart' },
+      signedName: 'Olive Hart',
+    });
+    expect(signed.body.signedOn).toBe(today);
+    expect(signatureWords(signed.body)).toMatch(/^Signed in the app by Olive Hart, /);
+    expect(awaitingSignature(await mine())).toEqual([]);
+    expect((await sign(vendor, { name: 'Olive Hart', agree: true })).status).toBe(409);
+    expect((await api(env, 'POST', `/agreements/${agreement.id}/request-signature`, as(claire))).status).toBe(
+      409,
+    );
+
+    const told = (await notes(claire)).find((n) => n.type === 'agreement.signed');
+    expect(told?.title).toBe('Olive Press signed their Corner agreement');
+    const [row] = await env.ctx.db.select().from(agreements).where(eq(agreements.id, agreement.id));
+    expect(row?.signedIp).toBeTruthy();
+    const events = (await api<AuditPageDto>(env, 'GET', '/admin/audit?action=agreement.signed', as(claire)))
+      .body.events;
+    expect(events[0]?.summary).toBe("Olive Hart signed Olive Press's Corner agreement at Mount Barker");
+    agreement = signed.body;
+  });
+
+  it('keeps the signature through small edits, but not through new terms or documents', async () => {
+    const noted = await save(agreement, { status: 'active', notes: 'Paid the bond' });
+    expect(noted.body.signature.signedAt).not.toBeNull();
+    agreement = noted.body;
+
+    const repriced = await save(agreement, { priceCents: 6500 });
+    expect(repriced.body.signature).toEqual({
+      requestedAt: null,
+      signedBy: null,
+      signedName: null,
+      signedAt: null,
+    });
+    expect(repriced.body.signedOn).toBeNull();
+    agreement = repriced.body;
+
+    // Signed again, then the document changes: that needs signing again too.
+    await api(env, 'POST', `/agreements/${agreement.id}/request-signature`, as(claire));
+    agreement = (await sign(vendor, { name: 'Olive Hart', agree: true })).body;
+    const keys = await env.ctx.db
+      .select({ key: attachments.storageKey })
+      .from(attachments)
+      .where(eq(attachments.agreementId, agreement.id));
+    const cleared = await save(agreement, { attachmentIds: [] });
+    expect(cleared.body.documents).toEqual([]);
+    expect(cleared.body.signature.signedAt).toBeNull();
+    // The file itself is gone.
+    expect(keys).toHaveLength(1);
+    expect(await env.ctx.files.size(keys[0]?.key ?? '')).toBeNull();
   });
 });

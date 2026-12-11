@@ -55,6 +55,8 @@ export const NOTIFICATION_TYPES = [
   'availability.requested',
   'renewal.requested',
   'renewal.answered',
+  'agreement.sign_requested',
+  'agreement.signed',
   'system',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

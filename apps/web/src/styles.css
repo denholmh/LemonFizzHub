@@ -2611,3 +2611,22 @@ a.attention > span:last-child {
     box-shadow: none;
   }
 }
+
+/* Agreements: who signed in the app, and the form to sign. */
+.signed-line {
+  color: var(--leaf);
+  font-weight: 600;
+}
+.signed-line svg,
+.sign-status svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}
+.agreement-docs .msg-files {
+  margin-top: 0.25rem;
+}
+.sign-form {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}

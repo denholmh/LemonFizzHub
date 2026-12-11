@@ -47,6 +47,9 @@ export function webPathFor(type: string, data: Record<string, unknown>): string 
   if (type.startsWith('availability.')) return '/shifts?tab=availability';
   if (type === 'renewal.requested') return '/business';
   if (type === 'renewal.answered') return '/rosters?tab=hours';
+  if (type === 'agreement.sign_requested') return '/business';
+  if (type === 'agreement.signed' && typeof data.businessId === 'string')
+    return `/businesses/${data.businessId}`;
   if (type.startsWith('cover.')) return '/shifts?tab=cover';
   if (type.startsWith('shift.')) return '/shifts';
   if (typeof data.announcementId === 'string') return '/announcements';

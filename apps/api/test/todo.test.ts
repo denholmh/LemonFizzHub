@@ -1,5 +1,7 @@
 import {
+  type AgreementDto,
   type AnnouncementDto,
+  awaitingSignature,
   buildTodo,
   type CoverListDto,
   type MyFormDto,
@@ -69,6 +71,39 @@ describe('things to do', () => {
     expect(items[1]?.detail).toContain('at Blackwood');
     expect(items[0]?.urgent).toBe(true);
     expect(items[2]?.urgent).toBe(false);
+  });
+
+  it('asks for agreements waiting to be signed, and only those', () => {
+    const agreement = (id: string, requested: boolean, signed: boolean, status = 'draft') =>
+      ({
+        id,
+        status,
+        type: { id: 't', name: 'Shelf' },
+        business: { id: 'b', name: 'Wattle & Clay' },
+        shop: { id: 's', name: 'Blackwood' },
+        space: { id: 'sp', name: 'A3' },
+        signature: {
+          requestedAt: requested ? inHours(-5) : null,
+          signedBy: signed ? { id: 'u', name: 'Maya' } : null,
+          signedName: signed ? 'Maya' : null,
+          signedAt: signed ? inHours(-1) : null,
+        },
+      }) as unknown as AgreementDto;
+    const list = [
+      agreement('a', true, false),
+      agreement('b', true, true, 'active'),
+      agreement('c', false, false, 'active'),
+      agreement('d', true, false, 'ended'),
+    ];
+    const items = buildTodo({ toSign: awaitingSignature(list) }, NOW);
+    expect(items).toEqual([
+      expect.objectContaining({
+        key: 'sign:a',
+        kind: 'sign',
+        title: 'Sign your Shelf agreement',
+        detail: expect.stringContaining('Wattle & Clay at Blackwood, A3'),
+      }),
+    ]);
   });
 
   it('is empty when there is nothing to do', () => {

@@ -162,6 +162,13 @@
       "when": 1796954132942,
       "tag": "0022_renewals",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796954489629,
+      "tag": "0023_agreement_documents_signing",
+      "breakpoints": true
     }
   ]
 }

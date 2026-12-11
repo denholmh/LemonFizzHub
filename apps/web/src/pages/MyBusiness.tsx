@@ -1,4 +1,5 @@
 import {
+  type AgreementDto,
   type BusinessShiftDto,
   dayLabel,
   FREQUENCY_LABELS,
@@ -9,12 +10,14 @@ import {
   RENEWAL_DECISIONS,
   RENEWAL_LABELS,
   type RenewalDecision,
+  signatureWords,
   timeRangeLabel,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Briefcase, CircleAlert, Mail, MessagesSquare, Phone } from 'lucide-react';
+import { Briefcase, CircleAlert, FileSignature, Mail, MessagesSquare, Phone } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import { Link } from 'react-router';
+import { MessageAttachments } from '../components/Attachments';
 import { Avatar, Button, EmptyState, FormError, PageHeader, Spinner, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { plural } from '../lib/format';
@@ -256,33 +259,123 @@ function Agreements({ business: b }: { business: MyBusinessDto }) {
     >
       <h3 id={`agreements-${b.id}`}>Agreements</h3>
       <ul className="list">
-        {b.agreements.map((a) => (
-          <li key={a.id} className="list-row">
-            <span className="grow">
-              <strong>{a.type.name}</strong>{' '}
-              <span className="muted">
-                {a.shop.name}
-                {a.space ? `, ${a.space.name}` : ''}
-              </span>
-              <span className="small" style={{ display: 'block' }}>
-                {[
-                  a.endsOn
-                    ? `${dayLabel(a.startsOn)} – ${dayLabel(a.endsOn)}`
-                    : `From ${dayLabel(a.startsOn)}`,
-                  a.priceCents != null
-                    ? `${moneyLabel(a.priceCents)} ${FREQUENCY_LABELS[a.frequency]}`
-                    : null,
-                  a.minutesPerWeek ? `${hoursLabel(a.minutesPerWeek)} a week on the roster` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            </span>
-            {a.status === 'ended' ? <span className="tag">Ended</span> : null}
-          </li>
-        ))}
+        {b.agreements.map((a) => {
+          const toSign = a.signature.requestedAt && !a.signature.signedAt && a.status !== 'ended';
+          return (
+            <li key={a.id} className="stack" style={{ '--gap': '0.5rem' } as React.CSSProperties}>
+              <div className="list-row">
+                <span className="grow agreement-docs">
+                  <strong>{a.type.name}</strong>{' '}
+                  <span className="muted">
+                    {a.shop.name}
+                    {a.space ? `, ${a.space.name}` : ''}
+                  </span>
+                  <span className="small" style={{ display: 'block' }}>
+                    {[
+                      a.endsOn
+                        ? `${dayLabel(a.startsOn)} – ${dayLabel(a.endsOn)}`
+                        : `From ${dayLabel(a.startsOn)}`,
+                      a.priceCents != null
+                        ? `${moneyLabel(a.priceCents)} ${FREQUENCY_LABELS[a.frequency]}`
+                        : null,
+                      a.discountPercent ? `${a.discountPercent}% off` : null,
+                      a.minutesPerWeek ? `${hoursLabel(a.minutesPerWeek)} a week on the roster` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {a.signature.signedAt ? (
+                    <span className="small signed-line" style={{ display: 'block' }}>
+                      <FileSignature aria-hidden /> {signatureWords(a)}
+                    </span>
+                  ) : null}
+                  {a.documents.length ? <MessageAttachments attachments={a.documents} /> : null}
+                </span>
+                {a.status === 'ended' ? (
+                  <span className="tag">Ended</span>
+                ) : toSign ? (
+                  <span className="pill pill-lemon">To sign</span>
+                ) : null}
+              </div>
+              {toSign ? <SignAgreement agreement={a} /> : null}
+            </li>
+          );
+        })}
       </ul>
     </section>
+  );
+}
+
+/**
+ * Signing in the app: tick that you've read it and agree, and type your name. It's kept with who
+ * you are, when and from where, and Lemon Fizz is told.
+ */
+function SignAgreement({ agreement: a }: { agreement: AgreementDto }) {
+  const id = useId();
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [agree, setAgree] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function sign(e: FormEvent) {
+    e.preventDefault();
+    if (!agree) return setError('Tick to say you’ve read it and agree.');
+    if (name.trim().length < 3) return setError('Type your full name to sign.');
+    setBusy(true);
+    setError(null);
+    try {
+      await api.agreements.sign(a.id, { name: name.trim(), agree: true });
+      await queryClient.invalidateQueries({ queryKey: myBusinessKey });
+      toast('Signed. Thanks, Lemon Fizz has been told.');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not sign it.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="stack sign-form"
+      onSubmit={sign}
+      aria-labelledby={`${id}-title`}
+      style={{ '--gap': '0.5rem' } as React.CSSProperties}
+    >
+      <h4 id={`${id}-title`} className="small-heading">
+        Lemon Fizz has asked you to sign this
+      </h4>
+      <p className="small muted">
+        {a.documents.length
+          ? 'Read the terms above and the documents first.'
+          : 'Read the terms above first. Ask in your chat with Lemon Fizz if anything’s unclear.'}{' '}
+        Signing here is the same as signing on paper.
+      </p>
+      <label className="check">
+        <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+        <span>I’ve read this agreement and agree to it on behalf of {a.business.name}.</span>
+      </label>
+      <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+        <div className="field">
+          <label htmlFor={`${id}-name`}>Type your full name to sign</label>
+          <input
+            id={`${id}-name`}
+            className="input"
+            autoComplete="name"
+            maxLength={120}
+            placeholder={me.name}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <Button type="submit" variant="primary" icon={<FileSignature />} busy={busy}>
+          Sign agreement
+        </Button>
+      </div>
+      <FormError message={error} />
+    </form>
   );
 }
 

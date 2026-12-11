@@ -1,4 +1,12 @@
-import { addDays, buildTodo, colors, hoursLabel, type TodoKind, timeRangeLabel } from '@lemonfizz/shared';
+import {
+  addDays,
+  awaitingSignature,
+  buildTodo,
+  colors,
+  hoursLabel,
+  type TodoKind,
+  timeRangeLabel,
+} from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
 import { type Href, router } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -130,6 +138,7 @@ const TODO_ROUTES: Record<TodoKind, (id: string | null) => Href> = {
   cover: () => '/shifts',
   availability: () => '/availability',
   renewal: () => '/business',
+  sign: () => '/business',
   form: (id) => `/forms/${id}`,
   task: () => '/tasks',
   announcement: () => '/announcements',
@@ -155,9 +164,15 @@ function TodoCard() {
     queryFn: api.agreements.myRenewals,
     enabled: isVendor,
   });
+  const businesses = useQuery({
+    queryKey: ['my-businesses'],
+    queryFn: api.myBusinesses,
+    enabled: isVendor,
+  });
   const items = buildTodo({
     availability: availability.data,
     renewals: renewals.data,
+    toSign: awaitingSignature(businesses.data?.flatMap((b) => b.agreements) ?? []),
     shifts: shifts.data,
     cover: cover.data,
     forms: useMyForms().data,

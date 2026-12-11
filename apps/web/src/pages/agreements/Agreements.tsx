@@ -14,10 +14,12 @@ import {
   type NamedRef,
   RENEWAL_LABELS,
   type SpaceDto,
+  signatureWords,
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, Download, FileSignature, Pencil, Plus, Trash } from 'lucide-react';
+import { Calculator, Download, FileSignature, Pencil, Plus, Send, Trash } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
+import { AttachmentField, MessageAttachments, usePendingFiles } from '../../components/Attachments';
 import { Button, Dialog, EmptyState, FormError, IconButton, Spinner, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { downloadText } from '../../lib/download';
@@ -483,6 +485,16 @@ export function AgreementsCard({ businessId, businessName }: { businessId: strin
     }
   }
 
+  async function askToSign(a: AgreementDto) {
+    try {
+      await api.agreements.requestSignature(a.id);
+      await queryClient.invalidateQueries({ queryKey: agreementKeys.all });
+      toast(`Asked ${businessName} to sign it`);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not ask them to sign it.'), 'error');
+    }
+  }
+
   return (
     <section className="card stack" aria-labelledby="agreements-heading">
       <div className="card-header" style={{ marginBottom: 0 }}>
@@ -524,10 +536,24 @@ export function AgreementsCard({ businessId, businessName }: { businessId: strin
                     {a.notes}
                   </span>
                 ) : null}
+                {signatureWords(a) ? (
+                  <span
+                    className={`small sign-status ${a.signature.signedAt ? 'signed-line' : 'muted'}`}
+                    style={{ display: 'block' }}
+                  >
+                    <FileSignature aria-hidden /> {signatureWords(a)}
+                  </span>
+                ) : null}
+                {a.documents.length ? <MessageAttachments attachments={a.documents} /> : null}
               </span>
               <span className={STATUS_PILLS[a.status]}>{AGREEMENT_STATUS_LABELS[a.status]}</span>
               {can(me, 'agreements.manage', a.shop.id) ? (
                 <>
+                  {a.status !== 'ended' && !a.signature.signedAt ? (
+                    <Button size="sm" icon={<Send />} onClick={() => void askToSign(a)}>
+                      {a.signature.requestedAt ? 'Ask again' : 'Ask to sign'}
+                    </Button>
+                  ) : null}
                   <IconButton
                     label={`Edit the ${a.type.name} agreement`}
                     size="sm"
@@ -547,7 +573,9 @@ export function AgreementsCard({ businessId, businessName }: { businessId: strin
         </ul>
       )}
       <p className="small muted">
-        Confidential: only admins who look after agreements see these. {businessName} sees its own.
+        Confidential: only admins who look after agreements see these. {businessName} sees its own, with their
+        documents, once they're active or you've asked them to sign. Changing the terms or documents of a
+        signed agreement means asking them to sign again.
       </p>
       <AgreementDialog businessId={businessId} editing={editing} onClose={() => setEditing(null)} />
     </section>
@@ -588,6 +616,8 @@ function AgreementDialog({
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const tray = usePendingFiles();
+  const { reset } = tray;
   const spaces = useQuery({
     queryKey: agreementKeys.spaces(shopId),
     queryFn: () => api.agreements.spaces(shopId),
@@ -609,8 +639,9 @@ function AgreementDialog({
     setDiscount(String(a?.discountPercent ?? 0));
     setSignedOn(a?.signedOn ?? '');
     setNotes(a?.notes ?? '');
+    reset(a?.documents ?? []);
     setError(null);
-  }, [editing]);
+  }, [editing, reset]);
   useEffect(() => {
     if (editing === 'new' && !shopId && myShops[0]) setShopId(myShops[0].id);
   }, [editing, shopId, myShops]);
@@ -622,6 +653,8 @@ function AgreementDialog({
     e.preventDefault();
     if (!editing) return;
     if (!typeId) return setError('Choose the type of agreement.');
+    if (tray.uploading) return setError('Wait for the documents to finish uploading.');
+    if (tray.failed) return setError('Remove the documents that could not be uploaded.');
     setBusy(true);
     setError(null);
     const body = {
@@ -637,6 +670,7 @@ function AgreementDialog({
       discountPercent: Number(discount) || 0,
       signedOn: signedOn || null,
       notes,
+      attachmentIds: tray.readyIds,
     };
     try {
       if (editing === 'new') await api.agreements.create(businessId, body);
@@ -860,6 +894,13 @@ function AgreementDialog({
             onChange={(e) => setNotes(e.target.value)}
           />
         </div>
+        <AttachmentField
+          tray={tray}
+          limit={10}
+          label="Documents"
+          addLabel="Add documents"
+          hint="The agreement itself, a floor plan, anything they should read. The business sees these."
+        />
         <FormError message={error} />
       </form>
     </Dialog>

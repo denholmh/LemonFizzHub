@@ -101,6 +101,7 @@ import type {
   SentAnnouncementDto,
   ShiftDto,
   ShopSummary,
+  SignAgreementRequest,
   SpaceDto,
   SpaceRequest,
   TaskDto,
@@ -301,6 +302,11 @@ export function createApiClient(options: ApiClientOptions) {
         request<AgreementDto>('POST', `/businesses/${businessId}/agreements`, body),
       update: (id: string, body: AgreementRequest) => request<AgreementDto>('PUT', `/agreements/${id}`, body),
       remove: (id: string) => request<void>('DELETE', `/agreements/${id}`),
+      /** Ask the business to read and sign it in the app. */
+      requestSignature: (id: string) => request<AgreementDto>('POST', `/agreements/${id}/request-signature`),
+      /** For the business's people: sign it, with their typed name. */
+      sign: (id: string, body: SignAgreementRequest) =>
+        request<AgreementDto>('POST', `/agreements/${id}/sign`, body),
       blockHours: (blockId: string) =>
         request<AgreementHoursDto>('GET', `/blocks/${blockId}/agreement-hours`),
       applyBlockHours: (blockId: string, businessIds?: string[]) =>

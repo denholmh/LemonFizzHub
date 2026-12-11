@@ -280,8 +280,16 @@ Compared with the scope before her email:
   can end the leavers' agreements on the block's last day in one step. After the deadline only admins
   can record an answer.
 
-Still to come in this stage: documents and signatures on agreements, a Christmas uplift, payment
-status, and onboarding by agreement type.
+- **Documents and signing in the app:** an agreement can carry up to ten documents (the agreement
+  itself, a floor plan), which the business can open on My business. _Ask to sign_ sends it to the
+  business's people (a notification, an email if they don't use the app, and an item in _Things to do_);
+  a draft is shown to them once they're asked. One of them signs by ticking that they've read it and
+  agree, and typing their name; who signed, the name typed, when and from where are kept, the signed
+  date is filled in, the admins are told, and it's in the audit log. Changing a signed agreement's
+  terms or documents clears the signature, so it's signed again; notes and status don't. This is a
+  click-to-sign record, not a certified e-signature service.
+
+Still to come in this stage: a Christmas uplift, payment status, and onboarding by agreement type.
 
 ## Later stages
 

@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS = {
   'agreement.created': 'Agreement added',
   'agreement.changed': 'Agreement changed',
   'agreement.deleted': 'Draft agreement deleted',
+  'agreement.signature_requested': 'Asked to sign an agreement',
+  'agreement.signed': 'Agreement signed',
   'import.people': 'People imported',
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

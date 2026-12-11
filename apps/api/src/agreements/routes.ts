@@ -9,10 +9,12 @@ import {
   type RentDto,
   rentDue,
   type SpaceDto,
+  signAgreementSchema,
   spaceSchema,
   todayIn,
 } from '@lemonfizz/shared';
-import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Actor } from '../access/actor';
@@ -24,19 +26,25 @@ import type { DbOrTx } from '../db/client';
 import {
   agreements,
   agreementTypes,
+  attachments,
   blocks,
   businesses,
+  businessMembers,
   businessShops,
   hourCommitments,
   shops,
   spaces,
+  users,
 } from '../db/schema';
+import { attachmentsOf, removeStored, setAttachments, storageKeysOf } from '../files/routes';
+import type { FileLinks } from '../files/sign';
 import { toCsv } from '../lib/csv';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
-import { tzOr } from '../rostering/common';
+import { notifyUsers, tzOr, usersWithPermission } from '../rostering/common';
 
 const idParams = z.object({ id: z.uuid() });
+const signer = alias(users, 'signer');
 type AgreementRow = typeof agreements.$inferSelect;
 type TypeRow = typeof agreementTypes.$inferSelect;
 
@@ -71,12 +79,14 @@ export async function loadAgreements(db: DbOrTx, where: ReturnType<typeof and>) 
       shopName: shops.name,
       spaceLabel: spaces.label,
       businessName: businesses.name,
+      signerName: signer.name,
     })
     .from(agreements)
     .innerJoin(agreementTypes, eq(agreementTypes.id, agreements.typeId))
     .innerJoin(shops, eq(shops.id, agreements.shopId))
     .innerJoin(businesses, eq(businesses.id, agreements.businessId))
     .leftJoin(spaces, eq(spaces.id, agreements.spaceId))
+    .leftJoin(signer, eq(signer.id, agreements.signedBy))
     .where(where)
     .orderBy(asc(agreements.startsOn), asc(shops.name));
 }
@@ -103,8 +113,43 @@ export function agreementDto(r: Loaded, showMoney: boolean): AgreementDto {
     signedOn: r.a.signedOn,
     notes: r.a.notes,
     updatedAt: r.a.updatedAt.toISOString(),
+    documents: [],
+    signature: {
+      requestedAt: r.a.signatureRequestedAt?.toISOString() ?? null,
+      signedBy: r.a.signedBy ? { id: r.a.signedBy, name: r.signerName ?? '' } : null,
+      signedName: r.a.signedName,
+      signedAt: r.a.signedAt?.toISOString() ?? null,
+    },
   };
 }
+
+/** Fills in each agreement's documents, with signed links. */
+export async function withDocuments(
+  db: DbOrTx,
+  links: FileLinks,
+  dtos: AgreementDto[],
+): Promise<AgreementDto[]> {
+  const docs = await attachmentsOf(
+    db,
+    links,
+    'agreementId',
+    dtos.map((d) => d.id),
+  );
+  return dtos.map((d) => ({ ...d, documents: docs.get(d.id) ?? [] }));
+}
+
+/** Changes to these undo a signature: what was signed is no longer what's agreed. */
+const TERMS = [
+  'shopId',
+  'spaceId',
+  'typeId',
+  'startsOn',
+  'endsOn',
+  'priceCents',
+  'frequency',
+  'minutesPerWeek',
+  'discountPercent',
+] as const;
 
 export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime: RealtimeApi) {
   const db = ctx.db;
@@ -380,7 +425,11 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       actor.scopeOf('people.view_confidential') === 'none'
     )
       throw forbidden();
-    return visible.map((r) => agreementDto(r, may.money(actor, r.a.shopId)));
+    return withDocuments(
+      db,
+      ctx.fileLinks,
+      visible.map((r) => agreementDto(r, may.money(actor, r.a.shopId))),
+    );
   });
 
   app.post('/businesses/:id/agreements', async (req, reply) => {
@@ -391,7 +440,12 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
     const business = await loadBusiness(id);
     await check(input, null, true);
     const agreementId = newId();
-    await db.insert(agreements).values({ id: agreementId, businessId: id, ...input, createdBy: actor.id });
+    const { attachmentIds, ...terms } = input;
+    const dropped = await db.transaction(async (tx) => {
+      await tx.insert(agreements).values({ id: agreementId, businessId: id, ...terms, createdBy: actor.id });
+      return setAttachments(tx, actor.id, { column: 'agreementId', id: agreementId }, attachmentIds);
+    });
+    await removeStored(ctx.files, dropped);
     await linkShop(id, input.shopId, input.status);
     const row = await loadOne(agreementId);
     await audit(
@@ -405,7 +459,8 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       },
       req,
     );
-    return reply.code(201).send(agreementDto(row, true));
+    const [dto] = await withDocuments(db, ctx.fileLinks, [agreementDto(row, true)]);
+    return reply.code(201).send(dto);
   });
 
   app.put('/agreements/:id', async (req): Promise<AgreementDto> => {
@@ -415,10 +470,33 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
     const before = await loadOne(id);
     if (!may.manage(actor, before.a.shopId) || !may.manage(actor, input.shopId)) throw forbidden();
     await check(input, id, input.typeId !== before.a.typeId);
-    await db
-      .update(agreements)
-      .set({ ...input, updatedAt: new Date() })
-      .where(eq(agreements.id, id));
+    const { attachmentIds, ...terms } = input;
+    const heldDocs = await db
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(eq(attachments.agreementId, id));
+    const docsChanged =
+      heldDocs.length !== new Set(attachmentIds).size || heldDocs.some((d) => !attachmentIds.includes(d.id));
+    const termsChanged = docsChanged || TERMS.some((k) => (terms[k] ?? null) !== (before.a[k] ?? null));
+    const unsign =
+      termsChanged && (before.a.signedAt || before.a.signatureRequestedAt)
+        ? {
+            signatureRequestedAt: null,
+            signedBy: null,
+            signedName: null,
+            signedAt: null,
+            signedIp: null,
+            ...(before.a.signedAt ? { signedOn: null } : {}),
+          }
+        : {};
+    const dropped = await db.transaction(async (tx) => {
+      await tx
+        .update(agreements)
+        .set({ ...terms, ...unsign, updatedAt: new Date() })
+        .where(eq(agreements.id, id));
+      return setAttachments(tx, actor.id, { column: 'agreementId', id }, attachmentIds);
+    });
+    await removeStored(ctx.files, dropped);
     await linkShop(before.a.businessId, input.shopId, input.status);
     const row = await loadOne(id);
     await audit(
@@ -434,7 +512,100 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
       },
       req,
     );
-    return agreementDto(row, true);
+    const [dto] = await withDocuments(db, ctx.fileLinks, [agreementDto(row, true)]);
+    if (!dto) throw notFound('Agreement not found');
+    return dto;
+  });
+
+  /** Asks the business to read and sign the agreement in the app. */
+  app.post('/agreements/:id/request-signature', async (req): Promise<AgreementDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const row = await loadOne(id);
+    if (!may.manage(actor, row.a.shopId)) throw forbidden();
+    if (row.a.status === 'ended') throw conflict('This agreement has ended');
+    if (row.a.signedAt) throw conflict(`${row.signerName ?? 'Someone'} has already signed it`);
+    await db
+      .update(agreements)
+      .set({ signatureRequestedAt: new Date(), updatedAt: new Date() })
+      .where(eq(agreements.id, id));
+    const people = await db
+      .select({ userId: businessMembers.userId })
+      .from(businessMembers)
+      .innerJoin(users, eq(users.id, businessMembers.userId))
+      .where(and(eq(businessMembers.businessId, row.a.businessId), ne(users.status, 'disabled')));
+    await notifyUsers(
+      ctx,
+      people.map((p) => p.userId),
+      {
+        type: 'agreement.sign_requested',
+        title: `Please sign your ${row.type.name} agreement`,
+        body: `For ${row.shopName}${row.spaceLabel ? `, ${row.spaceLabel}` : ''}. Read it on My business and sign it there.`,
+        data: { agreementId: id },
+      },
+    );
+    await audit(
+      db,
+      actor,
+      {
+        action: 'agreement.signature_requested',
+        summary: `Asked ${row.businessName} to sign their ${row.type.name} agreement at ${row.shopName}`,
+        target: { type: 'business', id: row.a.businessId, name: row.businessName },
+        details: { agreementId: id },
+      },
+      req,
+    );
+    const [dto] = await withDocuments(db, ctx.fileLinks, [agreementDto(await loadOne(id), true)]);
+    if (!dto) throw notFound('Agreement not found');
+    return dto;
+  });
+
+  /**
+   * One of the business's people signs it: they've read it, tick that they agree and type their
+   * name. Who, as whom, when and from where are kept; the admins are told.
+   */
+  app.post('/agreements/:id/sign', async (req): Promise<AgreementDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const input = parse(signAgreementSchema, req.body);
+    const row = await loadOne(id);
+    if (!actor.businessIds.includes(row.a.businessId)) throw forbidden();
+    if (!row.a.signatureRequestedAt) throw conflict("Lemon Fizz hasn't asked for this to be signed");
+    if (row.a.signedAt) throw conflict('It has already been signed');
+    if (row.a.status === 'ended') throw conflict('This agreement has ended');
+    const now = new Date();
+    await db
+      .update(agreements)
+      .set({
+        signedBy: actor.id,
+        signedName: input.name,
+        signedAt: now,
+        signedIp: req.ip,
+        signedOn: todayIn(tzOr(null)),
+        updatedAt: now,
+      })
+      .where(eq(agreements.id, id));
+    const admins = await usersWithPermission(db, 'agreements.manage', row.a.shopId);
+    await notifyUsers(ctx, admins, {
+      type: 'agreement.signed',
+      title: `${row.businessName} signed their ${row.type.name} agreement`,
+      body: `${input.name}, for ${row.shopName}${row.spaceLabel ? `, ${row.spaceLabel}` : ''}.`,
+      data: { agreementId: id, businessId: row.a.businessId },
+    });
+    await audit(
+      db,
+      actor,
+      {
+        action: 'agreement.signed',
+        summary: `${input.name} signed ${row.businessName}'s ${row.type.name} agreement at ${row.shopName}`,
+        target: { type: 'business', id: row.a.businessId, name: row.businessName },
+        details: { agreementId: id },
+      },
+      req,
+    );
+    const [dto] = await withDocuments(db, ctx.fileLinks, [agreementDto(await loadOne(id), true)]);
+    if (!dto) throw notFound('Agreement not found');
+    return dto;
   });
 
   /** Drafts can go; agreements that were in force are ended instead, so history stays. */
@@ -444,7 +615,9 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
     const row = await loadOne(id);
     if (!may.manage(actor, row.a.shopId)) throw forbidden();
     if (row.a.status !== 'draft') throw conflict('Only drafts can be deleted. End this agreement instead.');
+    const keys = await storageKeysOf(db, 'agreementId', id);
     await db.delete(agreements).where(eq(agreements.id, id));
+    await removeStored(ctx.files, keys);
     await audit(
       db,
       actor,
@@ -660,11 +833,22 @@ export function agreementRoutes(app: FastifyInstance, ctx: AppContext, realtime:
 }
 
 /** A vendor's own agreements, with prices: theirs to see. */
-export async function agreementsForBusinesses(db: DbOrTx, businessIds: string[]): Promise<AgreementDto[]> {
+export async function agreementsForBusinesses(
+  db: DbOrTx,
+  links: FileLinks,
+  businessIds: string[],
+): Promise<AgreementDto[]> {
   if (businessIds.length === 0) return [];
   const rows = await loadAgreements(
     db,
-    and(inArray(agreements.businessId, businessIds), ne(agreements.status, 'draft')),
+    and(
+      inArray(agreements.businessId, businessIds),
+      or(ne(agreements.status, 'draft'), isNotNull(agreements.signatureRequestedAt)),
+    ),
   );
-  return rows.map((r) => agreementDto(r, true));
+  return withDocuments(
+    db,
+    links,
+    rows.map((r) => agreementDto(r, true)),
+  );
 }

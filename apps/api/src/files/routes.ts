@@ -22,11 +22,16 @@ const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 type AttachmentRow = typeof attachments.$inferSelect;
 
-/** Uploaded but not yet part of a message, announcement or article. */
+/** Uploaded but not yet part of a message, announcement, article or agreement. */
 export const unowned = () =>
-  and(isNull(attachments.messageId), isNull(attachments.announcementId), isNull(attachments.articleId));
+  and(
+    isNull(attachments.messageId),
+    isNull(attachments.announcementId),
+    isNull(attachments.articleId),
+    isNull(attachments.agreementId),
+  );
 
-type OwnerColumn = 'announcementId' | 'articleId';
+type OwnerColumn = 'announcementId' | 'articleId' | 'agreementId';
 
 export function toAttachmentDto(row: AttachmentRow, links: FileLinks): AttachmentDto {
   return {

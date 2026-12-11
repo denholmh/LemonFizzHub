@@ -765,6 +765,12 @@ export const agreements = pgTable(
     minutesPerWeek: integer(),
     discountPercent: integer().notNull().default(0),
     signedOn: day(),
+    /** Signing in the app: when the business was asked, and who signed, as whom, when and from where. */
+    signatureRequestedAt: timestamp({ withTimezone: true }),
+    signedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    signedName: text(),
+    signedAt: timestamp({ withTimezone: true }),
+    signedIp: text(),
     notes: text(),
     createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
@@ -913,7 +919,9 @@ export const attachments = pgTable(
     messageId: uuid().references(() => messages.id, { onDelete: 'cascade' }),
     announcementId: uuid().references((): AnyPgColumn => announcements.id, { onDelete: 'cascade' }),
     articleId: uuid().references((): AnyPgColumn => knowledgeArticles.id, { onDelete: 'cascade' }),
-    /** Order within the message, announcement or article. */
+    /** A document on an agreement: confidential, like the agreement. */
+    agreementId: uuid().references((): AnyPgColumn => agreements.id, { onDelete: 'cascade' }),
+    /** Order within the message, announcement, article or agreement. */
     position: integer().notNull().default(0),
     storageKey: text().notNull().unique(),
     fileName: text().notNull(),
@@ -929,14 +937,17 @@ export const attachments = pgTable(
     index('attachments_message_idx').on(t.messageId, t.position),
     index('attachments_pending_idx')
       .on(t.uploaderId, t.createdAt)
-      .where(sql`${t.messageId} is null and ${t.announcementId} is null and ${t.articleId} is null`),
+      .where(
+        sql`${t.messageId} is null and ${t.announcementId} is null and ${t.articleId} is null and ${t.agreementId} is null`,
+      ),
     check('attachments_size_check', sql`${t.sizeBytes} >= 0`),
     check(
       'attachments_one_owner',
-      sql`num_nonnulls(${t.messageId}, ${t.announcementId}, ${t.articleId}) <= 1`,
+      sql`num_nonnulls(${t.messageId}, ${t.announcementId}, ${t.articleId}, ${t.agreementId}) <= 1`,
     ),
     index('attachments_announcement_idx').on(t.announcementId, t.position),
     index('attachments_article_idx').on(t.articleId, t.position),
+    index('attachments_agreement_idx').on(t.agreementId, t.position),
   ],
 );
 
