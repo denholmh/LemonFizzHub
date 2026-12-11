@@ -3,6 +3,7 @@ import type {
   BusinessStatus,
   ConversationKind,
   DevicePlatform,
+  EmailNotificationPref,
   NotificationType,
   UserStatus,
 } from './domain';
@@ -31,6 +32,8 @@ export interface MeDto {
   phone: string | null;
   /** Gets a reminder the afternoon before each shift. */
   shiftReminders: boolean;
+  /** When notifications also go by email. */
+  emailNotifications: EmailNotificationPref;
   isOwner: boolean;
   /** True when the user is the owner or holds any admin role. */
   isAdmin: boolean;

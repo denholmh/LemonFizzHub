@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEVICE_PLATFORMS, LOGIN_CODE_LENGTH, MESSAGE_MAX_LENGTH } from './domain';
+import { DEVICE_PLATFORMS, EMAIL_NOTIFICATION_PREFS, LOGIN_CODE_LENGTH, MESSAGE_MAX_LENGTH } from './domain';
 import { MAX_ATTACHMENTS_PER_MESSAGE } from './files';
 import { PERMISSION_KEYS, type Permission } from './permissions';
 
@@ -86,6 +86,7 @@ export const updateMeSchema = z.object({
   phone: z.string().trim().max(40).nullable().optional(),
   /** A reminder the afternoon before each shift. */
   shiftReminders: z.boolean().optional(),
+  emailNotifications: z.enum(EMAIL_NOTIFICATION_PREFS).optional(),
 });
 export type UpdateMeRequest = z.infer<typeof updateMeSchema>;
 

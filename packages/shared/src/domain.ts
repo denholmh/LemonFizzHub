@@ -22,6 +22,13 @@ export type BusinessStatus = (typeof BUSINESS_STATUSES)[number];
 export const CONVERSATION_KINDS = ['direct', 'group', 'location', 'business'] as const;
 export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
 
+/**
+ * When notifications also go by email. auto: only to people without the phone app (the default,
+ * so nobody misses a new shift); always; off. Chat messages are never emailed.
+ */
+export const EMAIL_NOTIFICATION_PREFS = ['auto', 'always', 'off'] as const;
+export type EmailNotificationPref = (typeof EMAIL_NOTIFICATION_PREFS)[number];
+
 export const DEVICE_PLATFORMS = ['ios', 'android', 'web'] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 

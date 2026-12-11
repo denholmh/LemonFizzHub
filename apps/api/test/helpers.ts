@@ -53,6 +53,8 @@ export interface TestEnv {
   ctx: AppContext;
   baseUrl: string;
   mailer: MemoryMailer;
+  /** Notification emails, kept apart from sign-in emails so tests can count either. */
+  notifyMailer: MemoryMailer;
   push: FakePushProvider;
   close(): Promise<void>;
 }
@@ -90,6 +92,7 @@ export async function startTestEnv(options: { engineUrl?: string } = {}): Promis
   await seed(ctx.db);
 
   const push = new FakePushProvider();
+  const notifyMailer = new MemoryMailer();
   const { app } = await buildApp(ctx, { push });
   await app.listen({ host: '127.0.0.1', port: 0 });
   const { port } = app.server.address() as AddressInfo;
@@ -103,6 +106,8 @@ export async function startTestEnv(options: { engineUrl?: string } = {}): Promis
       realtime: createRedisEmitter(workerRedis),
       queue: ctx.notifyQueue,
       log,
+      mailer: notifyMailer,
+      webOrigin: 'http://localhost:5173',
     }),
     { connection: { url: TEST_REDIS_URL }, concurrency: 1 },
   );
@@ -112,6 +117,7 @@ export async function startTestEnv(options: { engineUrl?: string } = {}): Promis
     ctx,
     baseUrl: `http://127.0.0.1:${port}`,
     mailer,
+    notifyMailer,
     push,
     async close() {
       await worker.close();

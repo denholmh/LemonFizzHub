@@ -26,6 +26,7 @@ export async function buildMe(db: DbOrTx, actor: Actor): Promise<MeDto> {
     email: actor.email,
     phone: user?.phone ?? null,
     shiftReminders: user?.shiftReminders ?? true,
+    emailNotifications: user?.emailNotifications ?? 'auto',
     isOwner: actor.isOwner,
     isAdmin: actor.isAdmin,
     permissions: actor.permissions,

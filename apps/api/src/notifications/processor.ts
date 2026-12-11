@@ -21,6 +21,8 @@ import {
   users,
 } from '../db/schema';
 import { newId } from '../lib/ids';
+import type { Mailer } from '../mail/mailer';
+import { notificationEmail } from '../mail/templates';
 import type { PushMessage, PushProvider } from './push';
 import type { NotifyJob, NotifyQueue } from './queue';
 
@@ -30,6 +32,25 @@ export interface WorkerContext {
   realtime: RealtimeEmitter;
   queue: NotifyQueue;
   log: FastifyBaseLogger;
+  /** Emails notifications to people without the phone app; leave out to never email. */
+  mailer?: Mailer;
+  /** The web app, for links in emails. */
+  webOrigin?: string;
+}
+
+/** Notifications not worth an email: offers to many people that someone else may take first. */
+const NOT_EMAILED = new Set<NotificationType>(['cover.advertised', 'cover.withdrawn', 'system']);
+
+/** The web page a notification opens. */
+export function webPathFor(type: string, data: Record<string, unknown>): string {
+  if (typeof data.conversationId === 'string') return `/messages/${data.conversationId}`;
+  if (type.startsWith('availability.')) return '/shifts?tab=availability';
+  if (type.startsWith('cover.')) return '/shifts?tab=cover';
+  if (type.startsWith('shift.')) return '/shifts';
+  if (typeof data.announcementId === 'string') return '/announcements';
+  if (typeof data.formAssignmentId === 'string') return '/forms';
+  if (typeof data.taskId === 'string') return '/tasks';
+  return '/notifications';
 }
 
 const RECEIPT_DELAY_MS = 15 * 60_000;
@@ -202,6 +223,57 @@ async function onNotify(ctx: WorkerContext, job: Extract<NotifyJob, { kind: 'not
       data: { type: job.type, notificationId: byUser.get(d.userId), ...job.data },
     })),
   );
+  await emailNotification(
+    ctx,
+    job,
+    userIds,
+    new Set(targets.filter((d) => d.platform !== 'web').map((d) => d.userId)),
+  );
+}
+
+/**
+ * Emails the notification to people who'd otherwise miss it: those without the phone app (unless
+ * they've said never), and those who asked for emails as well. One email per notification; a
+ * failed email is logged, never retried, since the inbox has it anyway.
+ */
+async function emailNotification(
+  ctx: WorkerContext,
+  job: Extract<NotifyJob, { kind: 'notify' }>,
+  userIds: string[],
+  withApp: Set<string>,
+) {
+  const { mailer, webOrigin } = ctx;
+  if (!mailer || !webOrigin || NOT_EMAILED.has(job.type)) return;
+  const people = await ctx.db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      pref: users.emailNotifications,
+      status: users.status,
+    })
+    .from(users)
+    .where(inArray(users.id, userIds));
+  const link = `${webOrigin}${webPathFor(job.type, job.data ?? {})}`;
+  for (const p of people) {
+    if (p.status === 'disabled' || p.pref === 'off') continue;
+    if (p.pref === 'auto' && withApp.has(p.id)) continue;
+    try {
+      await mailer.send(
+        notificationEmail({
+          to: p.email,
+          name: p.name,
+          title: job.title,
+          body: job.body,
+          link,
+          settingsLink: `${webOrigin}/profile`,
+          reason: p.pref === 'always' ? 'asked' : 'no_app',
+        }),
+      );
+    } catch (err) {
+      ctx.log.warn({ err, userId: p.id, type: job.type }, 'notification email failed');
+    }
+  }
 }
 
 async function onReceipts(ctx: WorkerContext, job: Extract<NotifyJob, { kind: 'push.receipts' }>) {

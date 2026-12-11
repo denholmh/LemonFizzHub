@@ -2,12 +2,13 @@ import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { sendDueAnnouncements } from './announcements/routes';
 import { pruneAudit } from './audit/log';
-import { loadConfig } from './config';
+import { loadConfig, primaryWebOrigin } from './config';
 import { createDb } from './db/client';
 import { removeStaleUploads } from './files/routes';
 import { diskStore } from './files/store';
 import { remindDueForms, sendDueForms } from './forms/routes';
 import { createLogger } from './logger';
+import { createMailer } from './mail/mailer';
 import { createProcessor } from './notifications/processor';
 import { createPushProvider } from './notifications/push';
 import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
@@ -36,6 +37,8 @@ const worker = new Worker<NotifyJob>(
     realtime: createRedisEmitter(redis),
     queue,
     log,
+    mailer: createMailer(config, log),
+    webOrigin: primaryWebOrigin(config),
   }),
   { connection: { url: config.REDIS_URL }, concurrency: 5 },
 );

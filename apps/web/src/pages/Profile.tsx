@@ -1,4 +1,4 @@
-import { PERMISSION_KEYS, PERMISSIONS } from '@lemonfizz/shared';
+import { type EmailNotificationPref, PERMISSION_KEYS, PERMISSIONS } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
 import { LogOut, Save } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
@@ -170,7 +170,7 @@ function ShiftReminders() {
       aria-labelledby="reminders-heading"
       style={{ '--gap': '0.5rem' } as React.CSSProperties}
     >
-      <h2 id="reminders-heading">Reminders</h2>
+      <h2 id="reminders-heading">Notifications</h2>
       <label className="check">
         <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void change(e.target.checked)} />
         <span>Remind me the afternoon before each shift</span>
@@ -178,6 +178,63 @@ function ShiftReminders() {
       <p className="small muted">
         A notification from 5pm the day before, with the time and place, on your phone and here.
       </p>
+      <EmailChoice />
     </section>
+  );
+}
+
+const EMAIL_CHOICES: { value: EmailNotificationPref; label: string }[] = [
+  { value: 'auto', label: "Only when I don't have the app on a phone" },
+  { value: 'always', label: 'Always, as well as in the app' },
+  { value: 'off', label: 'Never' },
+];
+
+/** When notifications also go by email. Changes at once; put back if it can't be saved. */
+function EmailChoice() {
+  const me = useMe();
+  const { setUser } = useSession();
+  const toast = useToast();
+  const [value, setValue] = useState<EmailNotificationPref>(me.emailNotifications);
+  const [busy, setBusy] = useState(false);
+
+  async function change(next: EmailNotificationPref) {
+    const before = value;
+    setValue(next);
+    setBusy(true);
+    try {
+      setUser(await api.updateMe({ emailNotifications: next }));
+      toast('Email notifications changed');
+    } catch {
+      setValue(before);
+      toast('Could not change your email notifications', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <fieldset
+      className="field stack"
+      style={{ '--gap': '0.35rem', marginTop: '0.75rem' } as React.CSSProperties}
+    >
+      <legend>Email me notifications</legend>
+      {EMAIL_CHOICES.map((c) => (
+        <label key={c.value} className="check">
+          <input
+            type="radio"
+            name="email-notifications"
+            value={c.value}
+            checked={value === c.value}
+            disabled={busy}
+            onChange={() => void change(c.value)}
+          />
+          <span>{c.label}</span>
+        </label>
+      ))}
+      <p className="small muted">
+        New shifts, reminders, cover, availability requests, forms, tasks and announcements go to {me.email}.
+        Chat messages are never emailed.
+      </p>
+    </fieldset>
   );
 }

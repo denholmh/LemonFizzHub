@@ -24,6 +24,7 @@ import {
   COVER_STATUSES,
   DEFAULT_TIMEZONE,
   DEVICE_PLATFORMS,
+  EMAIL_NOTIFICATION_PREFS,
   type Question,
   RESPONDER_KINDS,
   ROSTER_KINDS,
@@ -76,6 +77,7 @@ export const businessStatus = pgEnum('business_status', BUSINESS_STATUSES);
 export const businessMemberRole = pgEnum('business_member_role', BUSINESS_MEMBER_ROLES);
 export const conversationKind = pgEnum('conversation_kind', CONVERSATION_KINDS);
 export const devicePlatform = pgEnum('device_platform', DEVICE_PLATFORMS);
+export const emailNotificationPref = pgEnum('email_notification_pref', EMAIL_NOTIFICATION_PREFS);
 export const rosterKind = pgEnum('roster_kind', ROSTER_KINDS);
 export const shiftStatus = pgEnum('shift_status', SHIFT_STATUSES);
 export const assignmentSource = pgEnum('assignment_source', ASSIGNMENT_SOURCES);
@@ -103,6 +105,8 @@ export const users = pgTable(
     isOwner: boolean().notNull().default(false),
     /** A reminder the afternoon before each shift. Each person can turn it off. */
     shiftReminders: boolean().notNull().default(true),
+    /** When notifications also go by email: only without the phone app (auto), always, or never. */
+    emailNotifications: emailNotificationPref().notNull().default('auto'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     lastActiveAt: timestamp({ withTimezone: true }),

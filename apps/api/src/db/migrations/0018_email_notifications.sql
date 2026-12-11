@@ -1,0 +1,2 @@
+CREATE TYPE "public"."email_notification_pref" AS ENUM('auto', 'always', 'off');--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "email_notifications" "email_notification_pref" DEFAULT 'auto' NOT NULL;

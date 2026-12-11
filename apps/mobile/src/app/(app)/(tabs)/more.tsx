@@ -49,6 +49,7 @@ export default function More() {
       <Card style={{ paddingVertical: 10, gap: 10 }}>
         <CalendarSyncRow />
         <ShiftRemindersRow />
+        <EmailRow />
       </Card>
 
       <Card style={{ paddingVertical: 4 }}>
@@ -180,6 +181,38 @@ function ShiftRemindersRow() {
     <ToggleRow
       label="Shift reminders"
       hint="A notification from 5pm the day before each shift"
+      value={on}
+      disabled={busy}
+      onChange={(next) => void change(next)}
+    />
+  );
+}
+
+/** Notifications by email as well as in the app. Off here means only when there's no app. */
+function EmailRow() {
+  const me = useMe();
+  const { setUser } = useSession();
+  const [on, setOn] = useState(me.emailNotifications === 'always');
+  const [busy, setBusy] = useState(false);
+
+  async function change(next: boolean) {
+    setOn(next);
+    setBusy(true);
+    try {
+      setUser(await api.updateMe({ emailNotifications: next ? 'always' : 'auto' }));
+      AccessibilityInfo.announceForAccessibility(next ? 'Emails on' : 'Emails off');
+    } catch {
+      setOn(!next);
+      notify('Something went wrong', 'Your email setting could not be changed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ToggleRow
+      label="Email me as well"
+      hint={`Notifications also go to ${me.email}. Never chat messages.`}
       value={on}
       disabled={busy}
       onChange={(next) => void change(next)}
