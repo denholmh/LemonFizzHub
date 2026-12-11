@@ -327,6 +327,8 @@ export function createApiClient(options: ApiClientOptions) {
 
     businesses: {
       list: () => request<BusinessSummaryDto[]>('GET', '/businesses'),
+      /** The businesses I manage as a CSV spreadsheet (recorded in the audit log). */
+      export: () => request<{ fileName: string; csv: string }>('GET', '/businesses/export'),
       get: (id: string) => request<BusinessDetailDto>('GET', `/businesses/${id}`),
       create: (business: CreateBusinessRequest) =>
         request<BusinessDetailDto>('POST', '/businesses', business),
@@ -374,6 +376,9 @@ export function createApiClient(options: ApiClientOptions) {
       stopDraft: (id: string, runId: string) =>
         request<DraftStatusDto>('POST', `/rosters/${id}/runs/${runId}/stop`),
       runs: (id: string) => request<RosterRunDto[]>('GET', `/rosters/${id}/runs`),
+      /** A roster's shifts for a date range as a CSV spreadsheet (recorded in the audit log). */
+      export: (id: string, from: string, to: string) =>
+        request<{ fileName: string; csv: string }>('GET', `/rosters/${id}/export${qs({ from, to })}`),
       /** A plain-English summary of a draft (AI), kept with it. */
       explainRun: (id: string, runId: string) =>
         request<{ explanation: string }>('POST', `/rosters/${id}/runs/${runId}/explain`),

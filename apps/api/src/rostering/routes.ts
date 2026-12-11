@@ -1,4 +1,5 @@
 import {
+  ASSIGNMENT_SOURCE_LABELS,
   acknowledgeSchema,
   addDays,
   assignSchema,
@@ -17,13 +18,16 @@ import {
   type ShiftDto,
   todayIn,
   updateShiftSchema,
+  weekdayOf,
 } from '@lemonfizz/shared';
 import { and, eq, gt, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { audit } from '../audit/log';
 import { requireActor } from '../auth/plugin';
 import type { AppContext, RealtimeApi } from '../context';
 import { openingHourOverrides, openingHours, shiftAssignments, shifts, shops } from '../db/schema';
+import { toCsv } from '../lib/csv';
 import { badRequest, forbidden, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { canViewRoster, vendorRosterAccess } from './access';
@@ -51,6 +55,7 @@ import {
 
 const idParams = z.object({ id: z.uuid() });
 const runParams = z.object({ id: z.uuid(), runId: z.uuid() });
+const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const unassignQuery = z.object({ reopen: z.enum(['true', 'false']).default('false') });
 const adminShiftsQuery = z.object({
   from: z.string(),
@@ -345,6 +350,81 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
     const roster = await loadRoster(ctx.db, id);
     if (!actor.can('roster.manage', roster.shopId)) throw forbidden();
     return stopDraft(ctx, roster.id, runId);
+  });
+
+  /**
+   * A roster's shifts for a date range as a spreadsheet (CSV): when, where, who, for which
+   * business, draft or published, confirmed or not. For admins who can see the roster; recorded.
+   */
+  app.get('/rosters/:id/export', async (req) => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const range = parse(dateRangeQuerySchema, req.query);
+    const roster = await loadRoster(ctx.db, id);
+    if (!canViewRoster(actor, roster)) throw forbidden();
+    const tz = await shopTimezone(ctx, roster.shopId);
+    const bounds = rangeBounds(range.from, range.to, tz);
+    const list = await listShifts(
+      ctx.db,
+      and(
+        eq(shifts.rosterId, roster.id),
+        ne(shifts.status, 'cancelled'),
+        gte(shifts.startsAt, bounds.from),
+        lt(shifts.startsAt, bounds.to),
+      ),
+    );
+    const rows: (string | number)[][] = [
+      [
+        'Date',
+        'Day',
+        'Start',
+        'End',
+        'Hours',
+        'Roster',
+        'Shop',
+        'Person',
+        'Business',
+        'Status',
+        'Confirmed',
+        'Hours count at',
+        'How',
+        'Notes',
+      ],
+      ...list.map((s) => {
+        const a = s.assignee;
+        return [
+          s.date,
+          WEEKDAY_NAMES[weekdayOf(s.date) - 1] ?? '',
+          s.start,
+          s.end,
+          Math.round((s.minutes / 60) * 100) / 100,
+          s.roster.name,
+          s.shop?.name ?? '',
+          a?.user.name ?? '',
+          a?.business?.name ?? '',
+          s.status === 'published' ? 'Published' : 'Draft',
+          a && s.status === 'published' ? (a.acknowledgedAt ? 'Yes' : 'No') : '',
+          a?.creditedShop?.name ?? '',
+          a ? ASSIGNMENT_SOURCE_LABELS[a.source] : 'Nobody on it',
+          s.notes ?? '',
+        ];
+      }),
+    ];
+    await audit(
+      ctx.db,
+      actor,
+      {
+        action: 'export.roster',
+        summary: `Exported ${roster.name} for ${range.from} to ${range.to}`,
+        target: { type: 'roster', id: roster.id, name: roster.name },
+      },
+      req,
+    );
+    const slug = roster.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    return { fileName: `roster-${slug}-${range.from}-to-${range.to}.csv`, csv: toCsv(rows) };
   });
 
   /** Recent automatic drafts for a roster, newest first. */

@@ -21,8 +21,10 @@ import {
   ChevronRight,
   CircleAlert,
   Clock,
+  Download,
   Lock,
   Plus,
+  Printer,
   Send,
   Sparkles,
   TriangleAlert,
@@ -31,6 +33,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button, Dialog, EmptyState, IconButton, PageHeader, Spinner, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
+import { downloadText } from '../../lib/download';
 import { plural } from '../../lib/format';
 import {
   byDate,
@@ -211,7 +214,7 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
   });
   const [editing, setEditing] = useState<{ shift: ShiftDto | null; date: string } | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
-  const [busy, setBusy] = useState<'fill' | 'publish' | null>(null);
+  const [busy, setBusy] = useState<'fill' | 'publish' | 'export' | null>(null);
   const [generating, setGenerating] = useState(false);
   const [asking, setAsking] = useState(false);
   const [hiddenRuns, setHiddenRuns] = useState<string[]>([]);
@@ -256,6 +259,18 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
   const totalMinutes = list.reduce((sum, s) => sum + s.minutes, 0);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: rosterKeys.all });
+
+  async function exportWeek() {
+    setBusy('export');
+    try {
+      const { fileName, csv } = await api.rosters.export(roster.id, week, weekEnd(week));
+      downloadText(fileName, csv);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not download the roster.'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function fill() {
     setBusy('fill');
@@ -306,6 +321,17 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
               This week
             </Button>
           ) : null}
+          <IconButton label="Print this week" className="no-print" onClick={() => window.print()}>
+            <Printer />
+          </IconButton>
+          <IconButton
+            label="Download this week as a spreadsheet"
+            className="no-print"
+            disabled={busy === 'export'}
+            onClick={() => void exportWeek()}
+          >
+            <Download />
+          </IconButton>
         </div>
         {roster.canManage ? (
           <div className="row wrap">

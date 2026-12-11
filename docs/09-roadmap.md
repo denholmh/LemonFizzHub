@@ -170,8 +170,12 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   changed, businesses deleted, logins added, removed or changed, required hours and credited-shop
   overrides, and exports are recorded with who, when and what. The owner and access managers read it,
   filtered by kind, under Team & access → _Activity_. Events are kept for two years.
-- **Exports:** hours for a shop's block as CSV (required, worked, still to come, in drafts, short by),
-  alongside form answers. Both are recorded in the audit log.
+- **Exports:** spreadsheets (CSV, opens in Excel) of hours for a shop's block (required, worked,
+  still to come, in drafts, short by), form answers, a roster's shifts for any range up to three
+  months (when, where, who, which business, draft or published, confirmed, where the hours count,
+  notes), and the businesses an admin manages (one row per login, with shops and contact details;
+  plan and private notes stay out). Every export is recorded in the audit log. The roster week also
+  prints on one landscape page for the shop wall.
 
 - **My business** (web menu and the phone's _More_ tab, for vendors): the business's people with their
   contact details, the shops it trades at, its hours this block at each shop, and who is on which

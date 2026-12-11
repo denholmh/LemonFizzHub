@@ -2559,3 +2559,55 @@ a.attention > span:last-child {
   font-size: 0.95rem;
   margin: 0;
 }
+
+/* ─── Printing ─────────────────────────────────────────────────────────────────
+   The roster week prints on its own: the menu, top bar, buttons and draft panels drop away, and
+   the seven days fit across a landscape page. These come last, so they win without !important. */
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+  body {
+    background: #fff;
+  }
+  .sidebar,
+  .topbar,
+  .no-print,
+  .page-header p,
+  .segmented,
+  .run-panel,
+  .toasts,
+  .btn,
+  .icon-btn,
+  .add-shift {
+    display: none;
+  }
+  .app {
+    display: block;
+  }
+  .main-col,
+  .page {
+    margin: 0;
+    padding: 0;
+    max-width: none;
+  }
+  .roster-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    overflow: visible;
+    gap: 4px;
+  }
+  .roster-day,
+  .shift-card {
+    break-inside: avoid;
+    box-shadow: none;
+  }
+  .roster-day * {
+    white-space: normal;
+    text-overflow: clip;
+    overflow: visible;
+  }
+  .card {
+    box-shadow: none;
+  }
+}

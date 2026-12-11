@@ -35,6 +35,7 @@ import {
   shops,
   users,
 } from '../db/schema';
+import { toCsv } from '../lib/csv';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { currentHours } from '../rostering/hours';
@@ -268,6 +269,67 @@ export function businessRoutes(app: FastifyInstance, ctx: AppContext, realtime: 
         people: people.filter((p) => p.businessId === b.id).map(({ id, name, role }) => ({ id, name, role })),
         createdAt: b.createdAt.toISOString(),
       }));
+  });
+
+  /**
+   * The businesses the admin manages as a spreadsheet (CSV): one row per login, with the shops
+   * each trades at and how to reach them. Confidential details stay out. Recorded.
+   */
+  app.get('/businesses/export', async (req) => {
+    const actor = requireActor(req);
+    if (actor.scopeOf(MANAGE) === 'none') throw forbidden();
+    const rows = await ctx.db.select().from(businesses).orderBy(asc(businesses.name));
+    const links = await shopLinks(
+      ctx.db,
+      rows.map((r) => r.id),
+    );
+    const people = await ctx.db
+      .select({
+        businessId: businessMembers.businessId,
+        name: users.name,
+        email: users.email,
+        phone: users.phone,
+        role: businessMembers.role,
+        status: users.status,
+      })
+      .from(businessMembers)
+      .innerJoin(users, eq(users.id, businessMembers.userId))
+      .orderBy(sql`${businessMembers.role} = 'primary' desc`, asc(users.name));
+    const mine = rows.filter((b) =>
+      canManage(
+        actor,
+        links.filter((l) => l.businessId === b.id).map((l) => l.id),
+      ),
+    );
+    const csvRows: string[][] = [
+      ['Business', 'Craft', 'Status', 'Shops', 'Person', 'Main contact', 'Email', 'Mobile', 'Sign-in'],
+    ];
+    for (const b of mine) {
+      const shopNames = links
+        .filter((l) => l.businessId === b.id && l.active)
+        .map((l) => l.name)
+        .join('; ');
+      const theirs = people.filter((p) => p.businessId === b.id);
+      const base = [b.name, b.craft ?? '', b.status, shopNames];
+      if (theirs.length === 0) csvRows.push([...base, '', '', '', '', '']);
+      for (const p of theirs) {
+        csvRows.push([
+          ...base,
+          p.name,
+          p.role === 'primary' ? 'Yes' : '',
+          p.email,
+          p.phone ?? '',
+          p.status === 'disabled' ? 'Turned off' : p.status === 'invited' ? 'Not yet' : 'Yes',
+        ]);
+      }
+    }
+    await audit(
+      ctx.db,
+      actor,
+      { action: 'export.businesses', summary: `Exported ${mine.length} businesses` },
+      req,
+    );
+    return { fileName: 'businesses.csv', csv: toCsv(csvRows) };
   });
 
   app.get('/businesses/:id', async (req): Promise<BusinessDetailDto> => {

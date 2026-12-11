@@ -5,11 +5,12 @@ import {
   hasPermission,
 } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, ChevronRight, FileSpreadsheet, Lock, Plus, Search } from 'lucide-react';
+import { Briefcase, ChevronRight, Download, FileSpreadsheet, Lock, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Avatar, Button, EmptyState, PageHeader, Spinner } from '../../components/ui';
+import { Avatar, Button, EmptyState, PageHeader, Spinner, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
+import { downloadText } from '../../lib/download';
 import { plural } from '../../lib/format';
 import { useMe } from '../../lib/session';
 import { BusinessDialog } from './BusinessDialog';
@@ -46,6 +47,20 @@ export function BusinessesPage() {
   const [shop, setShop] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const toast = useToast();
+
+  async function exportList() {
+    setExporting(true);
+    try {
+      const { fileName, csv } = await api.businesses.export();
+      downloadText(fileName, csv);
+    } catch {
+      toast('Could not export the businesses', 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
   const canImport = hasPermission(me.permissions, me.isOwner, 'people.manage', null);
 
   const shops = useMemo(() => {
@@ -81,6 +96,9 @@ export function BusinessesPage() {
         description="Every vendor business: where it trades, who signs in for it, and its status. Shops and people set here decide shop chats, rosters and the directory."
         actions={
           <>
+            <Button icon={<Download />} busy={exporting} onClick={() => void exportList()}>
+              Export
+            </Button>
             {canImport ? (
               <Button icon={<FileSpreadsheet />} onClick={() => setImporting(true)}>
                 Import from a spreadsheet
