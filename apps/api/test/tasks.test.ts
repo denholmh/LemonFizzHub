@@ -1,9 +1,16 @@
-import type { AuthResponse, MyTaskDto, ShopSummary, TaskDto, TaskProgressDto } from '@lemonfizz/shared';
+import type {
+  AuthResponse,
+  BusinessDetailDto,
+  MyTaskDto,
+  ShopSummary,
+  TaskDto,
+  TaskProgressDto,
+} from '@lemonfizz/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { businesses, businessMembers, notifications, users } from '../src/db/schema';
 import { newId } from '../src/lib/ids';
-import { remindDueTasks } from '../src/tasks/routes';
+import { addLateJoiners, remindDueTasks } from '../src/tasks/routes';
 import { api, signIn, startTestEnv, type TestEnv, waitFor } from './helpers';
 
 let env: TestEnv;
@@ -178,5 +185,76 @@ describe('tasks for a business, and without steps', () => {
     expect((await mine(maya)).find((t) => t.taskId === ok.body.id)?.completedAt).not.toBeNull();
     const undone = await check(maya, forMaya?.id ?? '', null, false);
     expect(undone.body.completedAt).toBeNull();
+  });
+});
+
+describe('onboarding tasks', () => {
+  const deps = () => ({ db: env.ctx.db, notifyQueue: env.ctx.notifyQueue });
+  const WELCOME = {
+    title: 'Welcome to Christies Beach',
+    items: [
+      { id: 'keys00001', label: 'Collect your key from the counter' },
+      { id: 'tour00001', label: 'Read the opening and closing guide' },
+    ],
+    audience: [{ kind: 'shop', id: null as string | null }],
+  };
+
+  it('goes to people who join the shop later, once, and only to newcomers when asked', async () => {
+    const audience = [{ kind: 'shop', id: shop('Christies Beach') }];
+    const sent = await as<TaskDto>(claire, 'POST', '/tasks', {
+      ...WELCOME,
+      audience,
+      autoAdd: true,
+      newcomersOnly: true,
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body).toMatchObject({ assigned: 0, autoAdd: true });
+    // Ravi was already at Christies Beach: left out, now and later.
+    expect(await addLateJoiners(deps())).toBe(0);
+    expect((await mine(ravi)).some((t) => t.taskId === sent.body.id)).toBe(false);
+
+    // A new business starts trading there, with a login.
+    const biz = await as<BusinessDetailDto>(claire, 'POST', '/businesses', {
+      name: 'Tide Pool Pottery',
+      shopIds: [shop('Christies Beach')],
+    });
+    expect(biz.status).toBe(201);
+    const person = await as(claire, 'POST', `/businesses/${biz.body.id}/people`, {
+      email: 'tia@example.com',
+      name: 'Tia Pool',
+    });
+    expect(person.status).toBe(201);
+    expect(await addLateJoiners(deps())).toBe(1);
+    expect(await addLateJoiners(deps())).toBe(0);
+    const tia = await signIn(env, 'tia@example.com');
+    const hers = (await mine(tia)).find((t) => t.taskId === sent.body.id);
+    expect(hers?.items.map((i) => i.label)).toEqual(WELCOME.items.map((i) => i.label));
+    await waitFor(async () =>
+      (await env.ctx.db.select().from(notifications).where(eq(notifications.userId, tia.user.id))).some(
+        (n) => n.type === 'task.assigned' && n.title === 'Task: Welcome to Christies Beach',
+      ),
+    );
+
+    // Turned off: the next newcomer doesn't get it.
+    const off = await as<TaskDto>(claire, 'PUT', `/tasks/${sent.body.id}`, { ...WELCOME, autoAdd: false });
+    expect(off.body.autoAdd).toBe(false);
+    await as(claire, 'POST', `/businesses/${biz.body.id}/people`, {
+      email: 'tom.pool@example.com',
+      name: 'Tom Pool',
+    });
+    expect(await addLateJoiners(deps())).toBe(0);
+  });
+
+  it('also goes to those already there, unless asked not to', async () => {
+    const sent = await as<TaskDto>(claire, 'POST', '/tasks', {
+      ...WELCOME,
+      title: 'Christies Beach safety walk-through',
+      audience: [{ kind: 'shop', id: shop('Christies Beach') }],
+      autoAdd: true,
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body.assigned).toBeGreaterThan(0);
+    expect((await mine(ravi)).some((t) => t.taskId === sent.body.id)).toBe(true);
+    expect(await addLateJoiners(deps())).toBe(0);
   });
 });

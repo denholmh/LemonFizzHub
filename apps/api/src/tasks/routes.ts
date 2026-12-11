@@ -83,6 +83,51 @@ export async function remindDueTasks(deps: Deps, now = new Date()): Promise<numb
   return due.length;
 }
 
+/**
+ * Tasks that also go to people who join later (onboarding): anyone (or any business) now in the
+ * audience who hasn't got it, and wasn't left out on purpose, gets it and is told. Runs every few
+ * minutes in the worker, so nobody has to remember to send it.
+ */
+export async function addLateJoiners(deps: Deps): Promise<number> {
+  const open = await deps.db.select().from(tasks).where(eq(tasks.autoAdd, true));
+  let added = 0;
+  for (const t of open) {
+    const targets = await deps.db
+      .select({ kind: taskTargets.kind, id: taskTargets.targetId })
+      .from(taskTargets)
+      .where(eq(taskTargets.taskId, t.id));
+    const audience: Target[] = targets.map((x) => ({ kind: x.kind, id: x.id }));
+    const have = await deps.db
+      .select({ userId: taskAssignments.userId, businessId: taskAssignments.businessId })
+      .from(taskAssignments)
+      .where(eq(taskAssignments.taskId, t.id));
+    const skip = new Set([...t.autoSkip, ...have.map((a) => a.userId ?? a.businessId ?? '')]);
+    const fresh =
+      t.responder === 'person'
+        ? [...(await recipientsOf(deps.db, audience))]
+            .filter((id) => !skip.has(id))
+            .map((userId) => ({ userId, businessId: null }))
+        : [...(await businessesOf(deps.db, audience))]
+            .filter((id) => !skip.has(id))
+            .map((businessId) => ({ userId: null, businessId }));
+    if (fresh.length === 0) continue;
+    const inserted = await deps.db
+      .insert(taskAssignments)
+      .values(fresh.map((a) => ({ id: newId(), taskId: t.id, ...a })))
+      .onConflictDoNothing()
+      .returning({ userId: taskAssignments.userId, businessId: taskAssignments.businessId });
+    if (inserted.length === 0) continue;
+    added += inserted.length;
+    await notifyUsers(deps, await peopleFor(deps.db, inserted), {
+      type: 'task.assigned',
+      title: `Task: ${t.title}`,
+      body: t.dueAt && t.dueAt > new Date() ? `Due ${whenWords(t.dueAt)}.` : 'Have a look when you can.',
+      data: { taskId: t.id },
+    });
+  }
+  return added;
+}
+
 export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
   const db = ctx.db;
 
@@ -128,6 +173,7 @@ export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
         createdAt: r.createdAt.toISOString(),
         assigned: c?.assigned ?? 0,
         completed: c?.completed ?? 0,
+        autoAdd: r.autoAdd,
       };
     });
   }
@@ -146,10 +192,13 @@ export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
     const id = newId();
     const audience: Target[] = input.audience.map((t) => ({ kind: t.kind, id: t.id }));
 
-    const assignees =
+    const reached =
       input.responder === 'person'
         ? [...(await recipientsOf(db, audience))].map((userId) => ({ userId, businessId: null }))
         : [...(await businessesOf(db, audience))].map((businessId) => ({ userId: null, businessId }));
+    // Newcomers only: those already in the audience are left out, now and later.
+    const newcomersOnly = input.autoAdd && input.newcomersOnly;
+    const assignees = newcomersOnly ? [] : reached;
 
     await db.transaction(async (tx) => {
       await tx.insert(tasks).values({
@@ -160,6 +209,8 @@ export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
         dueAt: input.dueAt ? new Date(input.dueAt) : null,
         responder: input.responder,
         createdBy: actor.id,
+        autoAdd: input.autoAdd,
+        autoSkip: newcomersOnly ? reached.map((a) => a.userId ?? a.businessId ?? '') : [],
       });
       await tx
         .insert(taskTargets)
@@ -197,6 +248,7 @@ export function taskRoutes(app: FastifyInstance, ctx: AppContext) {
         description: input.description,
         items: input.items,
         dueAt,
+        ...(input.autoAdd !== undefined && { autoAdd: input.autoAdd }),
         updatedAt: new Date(),
         // A new due date earns a new reminder.
         remindedAt: dueAt?.getTime() === before.dueAt?.getTime() ? before.remindedAt : null,

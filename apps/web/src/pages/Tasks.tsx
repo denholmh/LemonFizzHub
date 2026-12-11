@@ -243,6 +243,7 @@ function SentTasks({ onEdit }: { onEdit: (t: TaskDto) => void }) {
             {t.responder === 'business' ? ' · once per business' : ''}
             {t.items.length ? ` · ${plural(t.items.length, 'step')}` : ''}
             {t.dueAt ? ` · due ${when(t.dueAt)}` : ''}
+            {t.autoAdd ? ' · newcomers get it too' : ''}
           </span>
           <div className="row wrap" style={{ '--gap': '0.4rem' } as React.CSSProperties}>
             <Button size="sm" icon={<Users />} onClick={() => setProgressOf(t)}>
@@ -338,6 +339,8 @@ function TaskEditor({
   const [dueAt, setDueAt] = useState('');
   const [audience, setAudience] = useState<AudienceTarget[]>([]);
   const [responder, setResponder] = useState<ResponderKind>('person');
+  const [autoAdd, setAutoAdd] = useState(false);
+  const [newcomersOnly, setNewcomersOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isNew = editing === 'new';
@@ -352,8 +355,11 @@ function TaskEditor({
       setDueAt('');
       setAudience([]);
       setResponder('person');
+      setAutoAdd(false);
+      setNewcomersOnly(false);
       return;
     }
+    setAutoAdd(editing.autoAdd);
     setTitle(editing.title);
     setDescription(editing.description ?? '');
     setItems(editing.items);
@@ -378,11 +384,17 @@ function TaskEditor({
           ...details,
           audience: audience.map((t) => ({ kind: t.kind, id: t.id })),
           responder,
+          autoAdd,
+          newcomersOnly: autoAdd && newcomersOnly,
         });
-        toast(`Sent to ${plural(sent.assigned, responder === 'business' ? 'business' : 'person')}`);
+        toast(
+          autoAdd && newcomersOnly
+            ? 'Saved: people who join from now will get it'
+            : `Sent to ${plural(sent.assigned, responder === 'business' ? 'business' : 'person')}`,
+        );
         onCreated();
       } else {
-        await api.tasks.update(editing.id, details);
+        await api.tasks.update(editing.id, { ...details, autoAdd });
         toast('Task saved');
       }
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
@@ -404,7 +416,7 @@ function TaskEditor({
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" form={`${id}-form`} busy={busy}>
-            {isNew ? 'Send task' : 'Save task'}
+            {isNew && !(autoAdd && newcomersOnly) ? 'Send task' : 'Save task'}
           </Button>
         </>
       }
@@ -520,11 +532,50 @@ function TaskEditor({
                 <span>Once per business (anyone at the business can tick it off)</span>
               </label>
             </fieldset>
+            <fieldset className="field stack" style={{ '--gap': '0.35rem' } as React.CSSProperties}>
+              <legend>Newcomers</legend>
+              <label className="check">
+                <input type="checkbox" checked={autoAdd} onChange={(e) => setAutoAdd(e.target.checked)} />
+                <span>Also give it to people who join later, such as a shop's onboarding checklist</span>
+              </label>
+              {autoAdd ? (
+                <>
+                  <label className="check">
+                    <input
+                      type="radio"
+                      name={`${id}-now`}
+                      checked={!newcomersOnly}
+                      onChange={() => setNewcomersOnly(false)}
+                    />
+                    <span>Send it now to everyone already included too</span>
+                  </label>
+                  <label className="check">
+                    <input
+                      type="radio"
+                      name={`${id}-now`}
+                      checked={newcomersOnly}
+                      onChange={() => setNewcomersOnly(true)}
+                    />
+                    <span>Only people who join from now</span>
+                  </label>
+                  <span className="hint">
+                    Newcomers get it within a few minutes of joining a business, or of their business starting
+                    at the shop.
+                  </span>
+                </>
+              ) : null}
+            </fieldset>
           </>
         ) : (
-          <p className="small muted">
-            It stays with the people it went to. Ticks on steps you remove are dropped.
-          </p>
+          <>
+            <p className="small muted">
+              It stays with the people it went to. Ticks on steps you remove are dropped.
+            </p>
+            <label className="check">
+              <input type="checkbox" checked={autoAdd} onChange={(e) => setAutoAdd(e.target.checked)} />
+              <span>Keep giving it to people who join later</span>
+            </label>
+          </>
         )}
       </form>
     </Dialog>

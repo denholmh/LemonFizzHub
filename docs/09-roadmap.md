@@ -162,7 +162,13 @@ That completes the M2 features; testing with the team is still to come.
   videos, PDFs and Office documents (up to 10 on an announcement, 20 on an article); people see the
   pictures and open the documents on the web and the phone.
 
-M3 is complete apart from onboarding checklists, which wait for agreements (M4).
+- **Onboarding checklists by shop:** any task can also go to people who join later. A shop's
+  onboarding checklist is a task to everyone at that shop with _Also give it to people who join
+  later_, sent now to everyone there or only to newcomers. Within a few minutes of someone joining a
+  business that trades there (or their business starting at the shop) they get it and are told. It
+  can be turned off later.
+
+M3 is complete. Onboarding by agreement type waits for agreements (the "Soon" stage).
 
 ### M4 progress
 

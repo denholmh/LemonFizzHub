@@ -39,6 +39,10 @@ export const taskSchema = z
     audience: z.array(audienceTargetSchema).min(1, 'Choose who it goes to').max(100),
     /** person: everyone does it. business: done once per business, by any of its logins. */
     responder: z.enum(RESPONDER_KINDS).default('person'),
+    /** Also give it to people (or businesses) who join the audience later: onboarding. */
+    autoAdd: z.boolean().default(false),
+    /** With autoAdd: only those who join from now, not those already in the audience. */
+    newcomersOnly: z.boolean().default(false),
   })
   .superRefine((t, ctx) => {
     uniqueItems(t, ctx);
@@ -51,7 +55,9 @@ export const taskSchema = z
 export type TaskRequest = z.input<typeof taskSchema>;
 
 /** Changing a task after it's gone out: the words, the steps and the due date, not who it's for. */
-export const updateTaskSchema = z.object(details).superRefine(uniqueItems);
+export const updateTaskSchema = z
+  .object({ ...details, autoAdd: z.boolean().optional() })
+  .superRefine(uniqueItems);
 export type UpdateTaskRequest = z.input<typeof updateTaskSchema>;
 
 /** Tick or untick one step, or the whole task when it has no steps. */
@@ -75,6 +81,8 @@ export interface TaskDto {
   /** People or businesses it went to, and how many have finished. */
   assigned: number;
   completed: number;
+  /** People (or businesses) who join the audience later get it too. */
+  autoAdd: boolean;
 }
 
 export interface TaskProgressRowDto {

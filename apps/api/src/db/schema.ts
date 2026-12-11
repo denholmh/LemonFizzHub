@@ -930,6 +930,10 @@ export const tasks = pgTable('tasks', {
   updatedAt: updatedAt(),
   /** Set when the day-before reminder went out. Cleared if the due date moves. */
   remindedAt: timestamp({ withTimezone: true }),
+  /** Also give it to people (or businesses) who join the audience later: onboarding. */
+  autoAdd: boolean().notNull().default(false),
+  /** Left out on purpose: those already in the audience when it was sent to newcomers only. */
+  autoSkip: jsonb().$type<string[]>().notNull().default([]),
 });
 
 export const taskTargets = pgTable(

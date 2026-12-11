@@ -17,7 +17,7 @@ import { createRedisEmitter } from './realtime/emitter';
 import { remindAvailabilityRequests } from './rostering/availabilityRequests';
 import { escalateOverdueCover } from './rostering/cover';
 import { remindUpcomingShifts } from './rostering/reminders';
-import { remindDueTasks } from './tasks/routes';
+import { addLateJoiners, remindDueTasks } from './tasks/routes';
 
 /**
  * Background worker: push notifications, inbox fan-out, scheduled announcements, cover
@@ -51,8 +51,9 @@ worker.on('ready', () => log.info('worker ready'));
 /**
  * Every minute: send scheduled announcements and forms that are due. Every five: cover requests
  * past their deadline go to the admins, forms closing (or tasks due) within a day remind
- * whoever hasn't finished, people on tomorrow's shifts get a reminder from 5pm, and people
- * asked to check their availability by tomorrow who haven't get one from 9am. Every hour: remove
+ * whoever hasn't finished, newcomers get onboarding tasks, people on tomorrow's shifts get a
+ * reminder from 5pm, and people asked to check their availability by tomorrow who haven't get
+ * one from 9am. Every hour: remove
  * uploads nobody sent, and email people without the phone app about chats waiting for them (once
  * a day at most). Every day: drop audit events over two years old.
  */
@@ -73,6 +74,8 @@ const scheduled = async () => {
       if (reminded) log.info({ reminded }, 'form reminders sent');
       const taskReminders = await remindDueTasks({ db, notifyQueue: queue });
       if (taskReminders) log.info({ taskReminders }, 'task reminders sent');
+      const lateJoiners = await addLateJoiners({ db, notifyQueue: queue });
+      if (lateJoiners) log.info({ lateJoiners }, 'onboarding tasks given to newcomers');
       const shiftReminders = await remindUpcomingShifts({ db, notifyQueue: queue });
       if (shiftReminders) log.info({ shiftReminders }, 'shift reminders sent');
       const availabilityReminders = await remindAvailabilityRequests({ db, notifyQueue: queue });
