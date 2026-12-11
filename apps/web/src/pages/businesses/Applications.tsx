@@ -1,6 +1,6 @@
 import { type AcceptResultDto, type ApplicationDto, dayLabel } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Inbox, X } from 'lucide-react';
+import { Check, Clock, Inbox, X } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { Button, Dialog, EmptyState, FormError, PageHeader, Spinner, useToast } from '../../components/ui';
@@ -16,11 +16,23 @@ export const applicationKeys = {
 
 /** People applying to join: accept (which sets the business up) or decline. */
 export function ApplicationsPage() {
-  const [tab, setTab] = useState<'new' | 'all'>('new');
+  const [tab, setTab] = useState<'new' | 'waiting' | 'all'>('new');
   const list = useQuery({ queryKey: applicationKeys.list(tab), queryFn: () => api.applications.list(tab) });
   const [accepting, setAccepting] = useState<ApplicationDto | null>(null);
   const [declining, setDeclining] = useState<ApplicationDto | null>(null);
   const [result, setResult] = useState<AcceptResultDto | null>(null);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  async function toWaitingList(a: ApplicationDto) {
+    try {
+      await api.applications.wait(a.id);
+      await queryClient.invalidateQueries({ queryKey: applicationKeys.all });
+      toast(`${a.businessName} is on the waiting list`);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not move it.'), 'error');
+    }
+  }
 
   return (
     <div className="page">
@@ -30,9 +42,9 @@ export function ApplicationsPage() {
         description="People applying to join, from the form at /apply (the website can link to it). Accepting sets the business up: its login, shops, chats and a draft agreement to sign, which brings its onboarding."
       />
       <div className="segmented" role="tablist" aria-label="Which applications">
-        {(['new', 'all'] as const).map((t) => (
+        {(['new', 'waiting', 'all'] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-            {t === 'new' ? 'Waiting' : 'All'}
+            {t === 'new' ? 'New' : t === 'waiting' ? 'Waiting list' : 'All'}
           </button>
         ))}
       </div>
@@ -89,11 +101,16 @@ export function ApplicationsPage() {
               </p>
               {a.links ? <p className="small">Links: {a.links}</p> : null}
               {a.message ? <p className="apply-message">{a.message}</p> : null}
-              {a.status === 'new' ? (
+              {a.status === 'new' || a.status === 'waiting' ? (
                 <div className="row wrap">
                   <Button variant="primary" icon={<Check />} onClick={() => setAccepting(a)}>
-                    Accept and set up
+                    {a.status === 'waiting' ? 'Offer a space and set up' : 'Accept and set up'}
                   </Button>
+                  {a.status === 'new' ? (
+                    <Button icon={<Clock />} onClick={() => void toWaitingList(a)}>
+                      Waiting list
+                    </Button>
+                  ) : null}
                   <Button icon={<X />} onClick={() => setDeclining(a)}>
                     Decline
                   </Button>

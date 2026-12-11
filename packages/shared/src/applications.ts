@@ -6,7 +6,7 @@ import { DATE_RE } from './time';
  * Someone applying to join the collective, from the public form (or the website posting to it).
  * An admin accepts it, which sets the business up, or declines it.
  */
-export const APPLICATION_STATUSES = ['new', 'accepted', 'declined'] as const;
+export const APPLICATION_STATUSES = ['new', 'waiting', 'accepted', 'declined'] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
 const text = (max: number) =>

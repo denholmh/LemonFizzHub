@@ -116,6 +116,7 @@ import type {
   ShiftDto,
   ShopSummary,
   SignAgreementRequest,
+  SpaceBoardDto,
   SpaceDto,
   SpaceRequest,
   TaskDto,
@@ -304,10 +305,12 @@ export function createApiClient(options: ApiClientOptions) {
     applications: {
       options: () => request<ApplyOptionsDto>('GET', '/apply/options'),
       apply: (body: ApplicationRequest) => request<void>('POST', '/applications', body),
-      list: (status: 'new' | 'accepted' | 'declined' | 'all' = 'new') =>
+      list: (status: 'new' | 'waiting' | 'accepted' | 'declined' | 'all' = 'new') =>
         request<ApplicationDto[]>('GET', `/applications${qs({ status })}`),
       accept: (id: string, body: AcceptApplicationRequest) =>
         request<AcceptResultDto>('POST', `/applications/${id}/accept`, body),
+      /** Onto the waiting list for a space. */
+      wait: (id: string) => request<ApplicationDto>('POST', `/applications/${id}/wait`),
       decline: (id: string, body: DeclineApplicationRequest) =>
         request<ApplicationDto>('POST', `/applications/${id}/decline`, body),
     },
@@ -351,6 +354,14 @@ export function createApiClient(options: ApiClientOptions) {
       applyBlockHours: (blockId: string, businessIds?: string[]) =>
         request<AgreementHoursDto>('POST', `/blocks/${blockId}/agreement-hours`, { businessIds }),
       rent: (blockId: string) => request<RentDto>('GET', `/blocks/${blockId}/rent`),
+      /** A shop's spaces, and who comes and goes in a block. */
+      spaceBoard: (shopId: string, blockId?: string) =>
+        request<SpaceBoardDto>('GET', `/shops/${shopId}/space-board${qs({ blockId })}`),
+      exportSpaceBoard: (shopId: string, blockId?: string) =>
+        request<{ fileName: string; csv: string }>(
+          'GET',
+          `/shops/${shopId}/space-board/export${qs({ blockId })}`,
+        ),
       setRentUplift: (blockId: string, body: RentUpliftRequest) =>
         request<RentDto>('PUT', `/blocks/${blockId}/rent/uplift`, body),
       /** A change to a business's rent for the block, and what it has paid. */

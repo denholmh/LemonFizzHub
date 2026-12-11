@@ -7,6 +7,7 @@ import { dashboardRoutes } from './admin/dashboard';
 import { adminRoutes } from './admin/routes';
 import { renewalRoutes } from './agreements/renewals';
 import { agreementRoutes } from './agreements/routes';
+import { spaceBoardRoutes } from './agreements/spaceBoard';
 import { fizzRoutes } from './ai/fizz';
 import { aiRoutes } from './ai/routes';
 import { announcementRoutes } from './announcements/routes';
@@ -98,6 +99,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   agreementRoutes(app, ctx, realtime);
   businessDocumentRoutes(app, ctx);
   applicationRoutes(app, ctx);
+  spaceBoardRoutes(app, ctx);
   renewalRoutes(app, ctx);
   await fileRoutes(app, ctx);
   chatRoutes(app, chat);

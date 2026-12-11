@@ -9,6 +9,7 @@ import {
   Citrus,
   ClipboardList,
   House,
+  LayoutGrid,
   LifeBuoy,
   ListChecks,
   LogOut,
@@ -112,6 +113,10 @@ export function Layout({ children }: { children: ReactNode }) {
                 badgeLabel: 'needing cover',
               },
             ]
+          : []),
+        ...(hasPermission(me.permissions, me.isOwner, 'agreements.manage') ||
+        hasPermission(me.permissions, me.isOwner, 'people.view_confidential')
+          ? [{ to: '/spaces', label: 'Spaces', icon: <LayoutGrid /> }]
           : []),
         ...(hasPermission(me.permissions, me.isOwner, 'settings.manage')
           ? [{ to: '/locations', label: 'Locations', icon: <Store /> }]

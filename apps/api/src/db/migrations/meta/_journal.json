@@ -197,6 +197,13 @@
       "when": 1796957780783,
       "tag": "0027_applications",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796958196168,
+      "tag": "0028_application_waiting",
+      "breakpoints": true
     }
   ]
 }

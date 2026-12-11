@@ -2721,3 +2721,55 @@ a.attention > span:last-child {
   border-radius: var(--radius-sm);
   padding: 0.6rem 0.85rem;
 }
+
+/* Spaces: a tile per space, coloured by where it stands. */
+.space-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem;
+}
+.space {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-left-width: 6px;
+}
+.space-label {
+  font-weight: 700;
+}
+.space-state {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.space.free {
+  border-left-color: var(--leaf);
+  background: var(--leaf-soft);
+}
+.space.held {
+  border-left-color: var(--border-strong);
+}
+.space.leaving {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+.space.booked {
+  border-left-color: var(--lemon-strong);
+  background: var(--lemon-soft);
+}
+.space.out {
+  opacity: 0.65;
+  border-style: dashed;
+}
+.grid.two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+}

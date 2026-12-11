@@ -333,6 +333,13 @@ Compared with the scope before her email:
   onboarding), step by step through the app's own checks, and shows what went through. _Decline_ can
   email a note. Both are audited.
 
+- **Spaces (first part of the Spaces stage):** a Spaces page for admins who see agreements shows each
+  shop's spaces as free, held (by whom, until when), leaving (ending in the block, or said they're
+  leaving), booked (someone starts later) or out of use; bump-in and bump-out for a chosen block (who
+  starts and finishes, and whether they've signed), who asked for a change, and the waiting list.
+  Applications can go on the waiting list, oldest first, and be offered a space later. Bump-in and
+  out prints and exports as CSV.
+
 That completes the Soon stage, apart from what needs outside services: payments and invoices
 through Xero, and website applications that set up a vendor automatically, are in Integrations.
 

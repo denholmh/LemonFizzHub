@@ -24,6 +24,7 @@ import { ProfilePage } from './pages/Profile';
 import { RostersPage } from './pages/rosters/RostersPage';
 import { SearchPage } from './pages/Search';
 import { SignInPage } from './pages/SignIn';
+import { SpacesPage } from './pages/SpacesPage';
 import { TasksPage } from './pages/Tasks';
 import { VerifyPage } from './pages/Verify';
 
@@ -66,6 +67,7 @@ const router = createBrowserRouter([
       { path: '/business', element: <MyBusinessPage /> },
       { path: '/fizz', element: <FizzPage /> },
       { path: '/businesses/applications', element: <ApplicationsPage /> },
+      { path: '/spaces', element: <SpacesPage /> },
       { path: '/rosters', element: <RostersPage /> },
       { path: '/cover', element: <CoverAdminPage /> },
       { path: '/locations', element: <LocationsPage /> },

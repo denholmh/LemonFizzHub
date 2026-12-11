@@ -357,6 +357,50 @@ export interface MyRentDto {
   status: RentStatus;
 }
 
+// ─── Spaces at a shop, for a block ───────────────────────────────────────────
+
+export const SPACE_STATES = ['free', 'held', 'leaving', 'booked', 'out_of_use'] as const;
+export type SpaceState = (typeof SPACE_STATES)[number];
+export const SPACE_STATE_LABELS: Record<SpaceState, string> = {
+  free: 'Free',
+  held: 'Held',
+  leaving: 'Leaving',
+  booked: 'Booked',
+  out_of_use: 'Out of use',
+};
+
+/**
+ * A shop's spaces as they stand, and who comes and goes in a block: who's starting (bump-in), who's
+ * finishing or leaving (bump-out), who asked to change, and who's waiting for a space.
+ */
+export interface SpaceBoardDto {
+  shop: NamedRef;
+  block: (NamedRef & { startsOn: string; endsOn: string; renewalDeadline: string | null }) | null;
+  blocks: (NamedRef & { startsOn: string; endsOn: string })[];
+  spaces: {
+    id: string;
+    label: string;
+    kind: string | null;
+    size: string | null;
+    state: SpaceState;
+    /** Who holds it today. */
+    holder: { business: NamedRef; endsOn: string | null } | null;
+    /** Who has it booked from a later date. */
+    next: { business: NamedRef; startsOn: string } | null;
+  }[];
+  bumpIn: { business: NamedRef; type: string; space: string | null; startsOn: string; signed: boolean }[];
+  bumpOut: { business: NamedRef; type: string; space: string | null; endsOn: string; leaving: boolean }[];
+  changes: { business: NamedRef; type: string; space: string | null; note: string | null }[];
+  waiting: {
+    id: string;
+    businessName: string;
+    contactName: string;
+    email: string;
+    type: string | null;
+    since: string;
+  }[];
+}
+
 // ─── Renewals ────────────────────────────────────────────────────────────────
 
 /** Staying for the next block, leaving at the end of this one, or wanting a change. No answer: staying. */

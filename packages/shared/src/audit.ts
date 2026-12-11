@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS = {
   'export.roster': 'Roster exported',
   'export.businesses': 'Businesses exported',
   'export.rent': 'Rent exported',
+  'export.spaces': 'Bump-in and bump-out exported',
   'agreement.created': 'Agreement added',
   'agreement.changed': 'Agreement changed',
   'agreement.deleted': 'Draft agreement deleted',

@@ -23,7 +23,9 @@ import { notifyUsers, usersWithPermission } from '../rostering/common';
 
 const MANAGE = 'people.manage' as const;
 const idParams = z.object({ id: z.uuid() });
-const listQuery = z.object({ status: z.enum(['new', 'accepted', 'declined', 'all']).default('new') });
+const listQuery = z.object({
+  status: z.enum(['new', 'waiting', 'accepted', 'declined', 'all']).default('new'),
+});
 type Row = typeof applications.$inferSelect;
 
 /** Applications an admin may handle: any shop they manage people at, or none chosen. */
@@ -193,7 +195,8 @@ export function applicationRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = parse(idParams, req.params);
     const input = parse(acceptApplicationSchema, req.body);
     const row = await loadOne(actor, id);
-    if (row.status !== 'new') throw conflict('This application has already been dealt with');
+    if (row.status !== 'new' && row.status !== 'waiting')
+      throw conflict('This application has already been dealt with');
     const authorization = req.headers.authorization;
     if (!authorization) throw unauthorized();
     const call = async <T>(method: 'POST', url: string, payload?: unknown) => {
@@ -267,12 +270,28 @@ export function applicationRoutes(app: FastifyInstance, ctx: AppContext) {
     return { application: dto, business, steps };
   });
 
+  /** Not yet: they go on the waiting list for a space, oldest first. */
+  app.post('/applications/:id/wait', async (req): Promise<ApplicationDto> => {
+    const actor = requireActor(req);
+    const { id } = parse(idParams, req.params);
+    const row = await loadOne(actor, id);
+    if (row.status !== 'new') throw conflict('Only new applications can go on the waiting list');
+    await db
+      .update(applications)
+      .set({ status: 'waiting', decidedBy: actor.id, decidedAt: new Date() })
+      .where(eq(applications.id, id));
+    const [dto] = await dtos([await loadOne(actor, id)]);
+    if (!dto) throw notFound('Application not found');
+    return dto;
+  });
+
   app.post('/applications/:id/decline', async (req): Promise<ApplicationDto> => {
     const actor = requireActor(req);
     const { id } = parse(idParams, req.params);
     const input = parse(declineApplicationSchema, req.body);
     const row = await loadOne(actor, id);
-    if (row.status !== 'new') throw conflict('This application has already been dealt with');
+    if (row.status !== 'new' && row.status !== 'waiting')
+      throw conflict('This application has already been dealt with');
     await db
       .update(applications)
       .set({ status: 'declined', decidedBy: actor.id, decidedAt: new Date() })
