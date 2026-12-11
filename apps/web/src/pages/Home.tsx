@@ -482,6 +482,7 @@ function NeedsAttention() {
     vacancies,
     documents,
     unacknowledged,
+    applications,
     rent,
     forms,
     tasks,
@@ -522,6 +523,17 @@ function NeedsAttention() {
               ? `${cover.overdue} past the deadline, waiting on Lemon Fizz`
               : 'Being answered by vendors'}
           </span>
+        </span>
+      </Link>,
+    );
+  }
+  if (applications) {
+    panels.push(
+      <Link key="applications" to="/businesses/applications" className="card card-link attention">
+        <span className="attention-figure">{applications}</span>
+        <span>
+          <strong>{applications === 1 ? 'Application waiting' : 'Applications waiting'}</strong>
+          <span className="small muted">People asking to join the collective</span>
         </span>
       </Link>,
     );

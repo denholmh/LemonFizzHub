@@ -14,6 +14,7 @@ import {
   AGREEMENT_FREQUENCIES,
   AGREEMENT_STATUSES,
   type Answers,
+  APPLICATION_STATUSES,
   ASSIGNMENT_SOURCES,
   ASSIGNMENT_STATUSES,
   AUDIENCE_KINDS,
@@ -987,6 +988,32 @@ export const attachments = pgTable(
     index('attachments_agreement_idx').on(t.agreementId, t.position),
     index('attachments_business_document_idx').on(t.businessDocumentId, t.position),
   ],
+);
+
+export const applicationStatus = pgEnum('application_status', APPLICATION_STATUSES);
+
+/** Someone applying to join, from the public form; accepted (becoming a business) or declined. */
+export const applications = pgTable(
+  'applications',
+  {
+    id: uuid().primaryKey(),
+    status: applicationStatus().notNull().default('new'),
+    businessName: text().notNull(),
+    craft: text(),
+    contactName: text().notNull(),
+    email: text().notNull(),
+    phone: text(),
+    shopIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    agreementTypeId: uuid().references(() => agreementTypes.id, { onDelete: 'set null' }),
+    startsOn: day(),
+    links: text(),
+    message: text(),
+    businessId: uuid().references(() => businesses.id, { onDelete: 'set null' }),
+    decidedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    decidedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('applications_status_idx').on(t.status, t.createdAt)],
 );
 
 export const businessDocumentKind = pgEnum('business_document_kind', BUSINESS_DOCUMENT_KINDS);

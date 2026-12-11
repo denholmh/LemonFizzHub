@@ -2701,3 +2701,23 @@ a.attention > span:last-child {
 .fizz-compose .textarea {
   flex: 1;
 }
+
+/* Applying to join. */
+.apply-trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.apply-done {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--leaf);
+}
+.apply-message {
+  white-space: pre-wrap;
+  background: var(--surface-hover);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.85rem;
+}

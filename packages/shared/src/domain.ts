@@ -60,6 +60,7 @@ export const NOTIFICATION_TYPES = [
   'document.added',
   'document.expiring',
   'document.expired',
+  'application.received',
   'system',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

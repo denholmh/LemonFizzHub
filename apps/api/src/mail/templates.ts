@@ -151,3 +151,36 @@ export function chatDigestEmail(params: {
 </body></html>`;
   return { to, subject, text, html };
 }
+
+/** A short plain message to someone who may not have a login yet, such as an applicant. */
+export function plainEmail(params: {
+  to: string;
+  name: string;
+  subject: string;
+  paragraphs: string[];
+}): MailMessage {
+  const { to, name, subject, paragraphs } = params;
+  const first = name.split(' ')[0] ?? name;
+  const text = [`Hi ${first},`, '', ...paragraphs.flatMap((p) => [p, '']), 'Lemon Fizz Collective'].join(
+    '\n',
+  );
+  const body = paragraphs
+    .map(
+      (p) =>
+        `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`,
+    )
+    .join('');
+  const html = `<!doctype html>
+<html lang="en"><body style="margin:0;background:#FFF9E6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#23262B">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+    <table role="presentation" width="100%" style="max-width:480px;background:#fff;border-radius:18px;padding:28px">
+      <tr><td>
+        <p style="font-size:16px;margin:0 0 12px">Hi ${escapeHtml(first)},</p>
+        ${body}
+        <p style="font-size:16px;margin:16px 0 0">Lemon Fizz Collective</p>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>`;
+  return { to, subject, text, html };
+}

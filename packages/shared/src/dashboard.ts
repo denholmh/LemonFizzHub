@@ -67,6 +67,8 @@ export interface DashboardDto {
     | null;
   /** Announcements asking to be acknowledged that not everyone has, from the last month. */
   unacknowledged: { id: string; title: string; acknowledged: number; recipients: number }[] | null;
+  /** Applications waiting for a decision, for admins who manage people. */
+  applications: number | null;
   /** Rent still to pay in each shop's current block, for admins who see money. */
   rent: { shop: NamedRef; block: NamedRef; outstandingCents: number; businesses: number }[] | null;
   /** Open forms, the least answered first. */

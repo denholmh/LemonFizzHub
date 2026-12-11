@@ -22,6 +22,7 @@ import { knowledgeRoutes } from './knowledge/routes';
 import { HttpError } from './lib/errors';
 import type { PushProvider } from './notifications/push';
 import { notificationRoutes } from './notifications/routes';
+import { applicationRoutes } from './people/applications';
 import { businessRoutes } from './people/businesses';
 import { businessDocumentRoutes } from './people/documents';
 import { importRoutes } from './people/import';
@@ -96,6 +97,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   myBusinessRoutes(app, ctx);
   agreementRoutes(app, ctx, realtime);
   businessDocumentRoutes(app, ctx);
+  applicationRoutes(app, ctx);
   renewalRoutes(app, ctx);
   await fileRoutes(app, ctx);
   chatRoutes(app, chat);

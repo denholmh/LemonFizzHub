@@ -190,6 +190,13 @@
       "when": 1796956126980,
       "tag": "0026_business_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796957780783,
+      "tag": "0027_applications",
+      "breakpoints": true
     }
   ]
 }

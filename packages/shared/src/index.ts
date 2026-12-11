@@ -1,5 +1,6 @@
 export * from './agreements';
 export * from './announcements';
+export * from './applications';
 export * from './audit';
 export * from './businesses';
 export * from './cover';

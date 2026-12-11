@@ -11,6 +11,7 @@ import {
   Download,
   FileSignature,
   FileSpreadsheet,
+  Inbox,
   Lock,
   Plus,
   Search,
@@ -52,6 +53,11 @@ export function BusinessesPage() {
   const navigate = useNavigate();
   const allowed = managesBusinesses(me);
   const list = useQuery({ queryKey: businessKeys.list(), queryFn: api.businesses.list, enabled: allowed });
+  const waiting = useQuery({
+    queryKey: ['applications', 'new'],
+    queryFn: () => api.applications.list('new'),
+    enabled: allowed,
+  });
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('current');
   const [shop, setShop] = useState<string | null>(null);
@@ -108,6 +114,10 @@ export function BusinessesPage() {
         description="Every vendor business: where it trades, who signs in for it, and its status. Shops and people set here decide shop chats, rosters and the directory."
         actions={
           <>
+            <Link to="/businesses/applications" className="btn btn-secondary">
+              <Inbox aria-hidden /> Applications
+              {waiting.data?.length ? <span className="pill pill-lemon">{waiting.data.length}</span> : null}
+            </Link>
             {canTypes ? (
               <Button icon={<FileSignature />} onClick={() => setTypesOpen(true)}>
                 Agreement types

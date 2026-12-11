@@ -29,6 +29,8 @@ export const AUDIT_ACTIONS = {
   'rent.changed': 'Rent or payment recorded',
   'document.changed': 'Business document added or changed',
   'document.deleted': 'Business document removed',
+  'application.accepted': 'Application accepted',
+  'application.declined': 'Application declined',
   'import.people': 'People imported',
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

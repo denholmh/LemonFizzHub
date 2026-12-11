@@ -22,6 +22,7 @@ import {
   agreementTypes,
   announcementReceipts,
   announcements,
+  applications,
   businessDocuments,
   businesses,
   businessShops,
@@ -309,6 +310,22 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
       }));
     }
 
+    // ── Applications waiting for a decision ──
+    let waitingApplications: DashboardDto['applications'] = null;
+    const peopleScope = actor.scopeOf('people.manage');
+    if (peopleScope !== 'none') {
+      const rows = await db
+        .select({ shopIds: applications.shopIds })
+        .from(applications)
+        .where(eq(applications.status, 'new'));
+      waitingApplications = rows.filter(
+        (r) =>
+          peopleScope === 'all' ||
+          r.shopIds.length === 0 ||
+          r.shopIds.some((s) => peopleScope.includes(s) && inFocus(s)),
+      ).length;
+    }
+
     // ── Announcements waiting to be acknowledged, last month ──
     let unacknowledged: DashboardDto['unacknowledged'] = null;
     if (actor.scopeOf('announcements.publish') !== 'none') {
@@ -422,6 +439,7 @@ export function dashboardRoutes(app: FastifyInstance, ctx: AppContext) {
       vacancies,
       documents,
       unacknowledged,
+      applications: waitingApplications,
       rent,
       forms,
       tasks: taskList,

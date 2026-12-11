@@ -4,6 +4,8 @@ import { RealtimeProvider } from './lib/realtime';
 import { useSession } from './lib/session';
 import { AdminPage } from './pages/Admin';
 import { AnnouncementsPage } from './pages/Announcements';
+import { ApplyPage } from './pages/Apply';
+import { ApplicationsPage } from './pages/businesses/Applications';
 import { BusinessesPage } from './pages/businesses/BusinessesPage';
 import { BusinessPage } from './pages/businesses/BusinessPage';
 import { CoverAdminPage } from './pages/Cover';
@@ -47,6 +49,7 @@ function RequireSignedIn() {
 
 const router = createBrowserRouter([
   { path: '/sign-in', element: <SignInPage /> },
+  { path: '/apply', element: <ApplyPage /> },
   { path: '/auth/verify', element: <VerifyPage /> },
   {
     element: <RequireSignedIn />,
@@ -62,6 +65,7 @@ const router = createBrowserRouter([
       { path: '/shifts', element: <MyShiftsPage /> },
       { path: '/business', element: <MyBusinessPage /> },
       { path: '/fizz', element: <FizzPage /> },
+      { path: '/businesses/applications', element: <ApplicationsPage /> },
       { path: '/rosters', element: <RostersPage /> },
       { path: '/cover', element: <CoverAdminPage /> },
       { path: '/locations', element: <LocationsPage /> },

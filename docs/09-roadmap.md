@@ -324,6 +324,15 @@ Compared with the scope before her email:
   confirmed with a button. It works through the app's own endpoints as the person, so it sees only
   what they could; other people's names never go to the AI. Needs the Claude API key. Voice is next.
 
+- **Applications (first part of Integrations):** a public form at `/apply` (the website can link to it,
+  or post the same fields to `POST /applications`) takes a business name, what they make, contact
+  details, shops, the kind of agreement and a start date. It's rate-limited and has a hidden field for
+  bots. The applicant gets a thank-you email, and admins who manage people are told and see it on the
+  dashboard and under Businesses → Applications. _Accept and set up_ creates the business and its
+  shops (so its chats), its login, and a draft agreement sent for signing (which brings that type's
+  onboarding), step by step through the app's own checks, and shows what went through. _Decline_ can
+  email a note. Both are audited.
+
 That completes the Soon stage, apart from what needs outside services: payments and invoices
 through Xero, and website applications that set up a vendor automatically, are in Integrations.
 

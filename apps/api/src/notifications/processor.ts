@@ -48,6 +48,7 @@ export function webPathFor(type: string, data: Record<string, unknown>): string 
   if (type === 'renewal.requested') return '/business';
   if (type === 'renewal.answered') return '/rosters?tab=hours';
   if (type === 'agreement.sign_requested') return '/business';
+  if (type === 'application.received') return '/businesses/applications';
   if (type === 'document.added' || (type === 'document.expired' && data.forAdmins === true))
     return typeof data.businessId === 'string' ? `/businesses/${data.businessId}` : '/businesses';
   if (type === 'document.expiring' || type === 'document.expired') return '/business';

@@ -1,4 +1,6 @@
 import type {
+  AcceptApplicationRequest,
+  AcceptResultDto,
   AddBusinessPersonRequest,
   AdminAssignmentDto,
   AdminDto,
@@ -13,6 +15,9 @@ import type {
   AnnouncementDto,
   AnnouncementRequest,
   ApiErrorBody,
+  ApplicationDto,
+  ApplicationRequest,
+  ApplyOptionsDto,
   ArticleDto,
   ArticleRequest,
   AssignRequest,
@@ -49,6 +54,7 @@ import type {
   CreateShopRequest,
   CreditRequest,
   DashboardDto,
+  DeclineApplicationRequest,
   DevicePlatform,
   DirectoryBusinessDto,
   DraftProgressDto,
@@ -294,6 +300,17 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),
     /** The businesses I belong to: people, shops, hours and who's on which shift. */
     myBusinesses: () => request<MyBusinessDto[]>('GET', '/me/businesses'),
+    /** Joining the collective: the public form, and admins deciding. */
+    applications: {
+      options: () => request<ApplyOptionsDto>('GET', '/apply/options'),
+      apply: (body: ApplicationRequest) => request<void>('POST', '/applications', body),
+      list: (status: 'new' | 'accepted' | 'declined' | 'all' = 'new') =>
+        request<ApplicationDto[]>('GET', `/applications${qs({ status })}`),
+      accept: (id: string, body: AcceptApplicationRequest) =>
+        request<AcceptResultDto>('POST', `/applications/${id}/accept`, body),
+      decline: (id: string, body: DeclineApplicationRequest) =>
+        request<ApplicationDto>('POST', `/applications/${id}/decline`, body),
+    },
     /** A business's insurance, licences and certificates, with when they run out. */
     businessDocuments: {
       list: (businessId: string) =>
