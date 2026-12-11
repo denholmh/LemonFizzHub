@@ -1,5 +1,6 @@
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { recordError, recordWorkerBeat, watchedMailer } from './admin/health';
 import { remindRenewals } from './agreements/renewals';
 import { sendDueAnnouncements } from './announcements/routes';
 import { pruneAudit } from './audit/log';
@@ -31,7 +32,7 @@ const { db, sql } = createDb(config.DATABASE_URL, { max: 5 });
 const redis = new Redis(config.REDIS_URL);
 const queue = createNotifyQueue(config.REDIS_URL);
 const files = diskStore(config.FILES_DIR);
-const mailer = createMailer(config, log);
+const mailer = watchedMailer(createMailer(config, log), redis);
 
 const worker = new Worker<NotifyJob>(
   NOTIFY_QUEUE,
@@ -47,7 +48,15 @@ const worker = new Worker<NotifyJob>(
   { connection: { url: config.REDIS_URL }, concurrency: 5 },
 );
 
-worker.on('failed', (job, err) => log.error({ jobId: job?.id, name: job?.name, err }, 'job failed'));
+worker.on('failed', (job, err) => {
+  log.error({ jobId: job?.id, name: job?.name, err }, 'job failed');
+  recordError(redis, {
+    source: 'notifications',
+    where: `notification job ${job?.name ?? ''}`.trim(),
+    status: null,
+    message: err.message,
+  });
+});
 worker.on('ready', () => log.info('worker ready'));
 
 /**
@@ -101,8 +110,12 @@ const scheduled = async () => {
       if (pruned) log.info({ pruned }, 'old audit events removed');
     }
     tick++;
+    recordWorkerBeat(redis, true);
   } catch (err) {
     log.error({ err }, 'scheduled check failed');
+    const message = err instanceof Error ? err.message : String(err);
+    recordWorkerBeat(redis, false, message);
+    recordError(redis, { source: 'worker', where: 'scheduled checks', status: null, message });
   } finally {
     checking = false;
   }

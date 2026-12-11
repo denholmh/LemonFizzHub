@@ -1,6 +1,7 @@
 import { hasPermission, type NotificationDto } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Activity,
   Bell,
   BookOpen,
   Briefcase,
@@ -122,6 +123,7 @@ export function Layout({ children }: { children: ReactNode }) {
           ? [{ to: '/locations', label: 'Locations', icon: <Store /> }]
           : []),
         ...(canManageAdmins(me) ? [{ to: '/admin', label: 'Team & access', icon: <ShieldCheck /> }] : []),
+        ...(canManageAdmins(me) ? [{ to: '/status', label: 'System status', icon: <Activity /> }] : []),
       ]
     : [];
 

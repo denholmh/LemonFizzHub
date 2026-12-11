@@ -122,6 +122,7 @@ import type {
   SpaceBoxRequest,
   SpaceDto,
   SpaceRequest,
+  SystemStatusDto,
   TaskDto,
   TaskProgressDto,
   TaskRequest,
@@ -299,6 +300,8 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     me: () => request<MeDto>('GET', '/me'),
+    /** How the system is doing: for the owner and admins who manage the team. */
+    systemStatus: () => request<SystemStatusDto>('GET', '/admin/status'),
     /** Fizz, the assistant: send the recent conversation, get a reply with anything to confirm. */
     fizz: (body: FizzRequest) => request<FizzReplyDto>('POST', '/fizz', body),
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),

@@ -344,6 +344,9 @@ Compared with the scope before her email:
   page shows the plan with every space coloured free, booked, leaving or held; the list stays as the
   full, accessible view.
 
+- **System status:** an owner-only page showing whether each part of the Hub is working, the last
+  day's traffic and response times, and recent server errors.
+
 That completes the Soon stage, apart from what needs outside services: payments and invoices
 through Xero, and website applications that set up a vendor automatically, are in Integrations.
 

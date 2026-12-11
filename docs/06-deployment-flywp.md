@@ -189,6 +189,13 @@ Redis holds only queues and transient state; it does not need backing up.
 
 ## Monitoring
 
+- **System status** (Manage → System status, for the owner and admins who manage the team) checks
+  the database, Redis, the roster engine, the background worker's last run, the notification queue,
+  email, file storage, AI and phones, every 30 seconds while open. It also shows the last 24 hours of
+  requests (with response times, slow requests and server errors) and the last 50 server errors from
+  the API, worker, notifications and email. The version shown is the commit the image was built from
+  (`APP_VERSION`, set by the release workflow). It runs on the same server, so it can't report the
+  server itself being down: keep the uptime check below.
 - An uptime check on `https://api.hub.<domain>/readyz` (checks Postgres and Redis) and on the web
   home page, alerting by email or SMS. Uptime Kuma on the same FlyWP account works, as does any hosted
   monitor.

@@ -25,6 +25,7 @@ import { RostersPage } from './pages/rosters/RostersPage';
 import { SearchPage } from './pages/Search';
 import { SignInPage } from './pages/SignIn';
 import { SpacesPage } from './pages/SpacesPage';
+import { SystemStatusPage } from './pages/SystemStatus';
 import { TasksPage } from './pages/Tasks';
 import { VerifyPage } from './pages/Verify';
 
@@ -68,6 +69,7 @@ const router = createBrowserRouter([
       { path: '/fizz', element: <FizzPage /> },
       { path: '/businesses/applications', element: <ApplicationsPage /> },
       { path: '/spaces', element: <SpacesPage /> },
+      { path: '/status', element: <SystemStatusPage /> },
       { path: '/rosters', element: <RostersPage /> },
       { path: '/cover', element: <CoverAdminPage /> },
       { path: '/locations', element: <LocationsPage /> },

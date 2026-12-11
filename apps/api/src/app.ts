@@ -4,7 +4,9 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
 import { dashboardRoutes } from './admin/dashboard';
+import { RequestStats, recordError } from './admin/health';
 import { adminRoutes } from './admin/routes';
+import { statusRoutes } from './admin/status';
 import { renewalRoutes } from './agreements/renewals';
 import { agreementRoutes } from './agreements/routes';
 import { spaceBoardRoutes } from './agreements/spaceBoard';
@@ -75,12 +77,28 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
       return reply.code(status).send({ error: 'bad_request', message: (error as Error).message });
     }
     req.log.error({ err: error }, 'unhandled error');
+    recordError(ctx.redis, {
+      source: 'api',
+      where: `${req.method} ${req.routeOptions.url ?? req.url.split('?')[0]}`,
+      status: 500,
+      message: (error as Error).message ?? String(error),
+    });
     return reply.code(500).send({ error: 'internal', message: 'Something went wrong. Please try again.' });
   });
 
   registerAuth(app, ctx);
   const { api: realtime } = attachRealtime(app, ctx);
   const chat = new ChatService(ctx, realtime);
+
+  // How busy and how fast the API is, for System status. Health checks don't count.
+  const stats = new RequestStats(ctx.redis);
+  stats.start();
+  app.addHook('onResponse', async (req, reply) => {
+    const route = req.routeOptions.url;
+    if (route === '/healthz' || route === '/readyz') return;
+    stats.record(reply.elapsedTime, reply.statusCode);
+  });
+  app.addHook('onClose', async () => stats.stop());
 
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ ok: true }));
   app.get('/readyz', { config: { rateLimit: false } }, async (_req, reply) => {
@@ -107,6 +125,7 @@ export async function buildApp(ctx: AppContext, options: BuildOptions) {
   adminRoutes(app, ctx, realtime);
   auditRoutes(app, ctx);
   dashboardRoutes(app, ctx);
+  statusRoutes(app, ctx);
   businessRoutes(app, ctx, realtime);
   importRoutes(app, ctx, realtime);
   rosteringRoutes(app, ctx, realtime);

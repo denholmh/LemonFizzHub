@@ -42,6 +42,8 @@ const envSchema = z.object({
    * works fully; those shortcuts are hidden.
    */
   ANTHROPIC_API_KEY: z.string().optional(),
+  /** The release running, set when the image is built; shown on System status. */
+  APP_VERSION: z.string().default('dev'),
   AI_MODEL: z.string().default('claude-opus-5-5'),
 
   /** Where shared files are kept: a Docker volume in production. */

@@ -2,6 +2,7 @@ import type { ServerToClientEvents } from '@lemonfizz/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
+import { watchedMailer } from './admin/health';
 import { claudeAssistant, type RosterAssistant } from './ai/assistant';
 import { claudeFizz, type FizzModel } from './ai/fizz';
 import { AccessTokens } from './auth/tokens';
@@ -66,7 +67,7 @@ export function createContext(
     sql,
     redis,
     notifyQueue: createNotifyQueue(config.REDIS_URL),
-    mailer: overrides.mailer ?? createMailer(config, log),
+    mailer: watchedMailer(overrides.mailer ?? createMailer(config, log), redis),
     tokens: new AccessTokens(config.JWT_SECRET, config.ACCESS_TOKEN_TTL_MINUTES),
     engine: overrides.engine ?? httpEngine(config.ENGINE_URL),
     assistant:

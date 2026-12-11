@@ -2852,3 +2852,71 @@ a.attention > span:last-child {
   border-color: #646a72;
   background: rgb(100 106 114 / 0.18);
 }
+
+/* System status. */
+.status-summary {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+.status-summary svg,
+.status-icon svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+}
+.status-summary.ok,
+.status-ok .status-icon {
+  color: var(--leaf);
+}
+.status-summary.ok {
+  background: var(--leaf-soft);
+}
+.status-summary.warning {
+  background: var(--lemon-soft);
+}
+.status-summary.down {
+  background: var(--danger-soft);
+}
+.status-summary.down,
+.status-down .status-icon {
+  color: var(--danger);
+}
+.status-warning .status-icon {
+  color: #a36d00;
+}
+.status-off .status-icon {
+  color: var(--muted);
+}
+.status-summary strong {
+  color: var(--text);
+}
+.traffic {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 3px;
+  height: 5rem;
+  align-items: end;
+}
+.traffic-bar {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  background: var(--surface-hover);
+  border-radius: 3px;
+}
+.traffic-bar > div {
+  width: 100%;
+  min-height: 2px;
+  background: var(--leaf);
+  border-radius: 3px;
+}
+.traffic-bar > div.has-errors {
+  background: var(--danger);
+}
+.nowrap {
+  white-space: nowrap;
+}

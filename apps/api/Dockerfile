@@ -35,7 +35,9 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
  && cp -r apps/api/dist /out/dist
 
 FROM node:${NODE_VERSION}-alpine AS runtime
-ENV NODE_ENV=production PORT=4000
+# The release, shown on System status: the commit the image was built from.
+ARG APP_VERSION=dev
+ENV NODE_ENV=production PORT=4000 APP_VERSION=${APP_VERSION}
 WORKDIR /app
 # Files stay root-owned (read-only to the app); the process runs as the unprivileged node user.
 COPY --from=build /out ./
