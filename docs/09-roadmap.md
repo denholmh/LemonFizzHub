@@ -258,6 +258,23 @@ Compared with the scope before her email:
 | Custom admin permissions, by location, managed by Claire                                                                           | +1.5–2 weeks, mostly already done; about half a week remains, spread across the modules |
 | AI-assisted rostering (added after the meeting)                                                                                    | +2–3 weeks (inside M2), plus usage costs below                                          |
 
+## Soon stage progress
+
+- **Spaces, agreement types and agreements:** spaces per shop on the Locations screen; agreement types
+  (default price, how often, roster hours a week) from Businesses → _Agreement types_; each business's
+  agreements on its page (shop, space, type, dates, its own terms, status, signed date, notes). They're
+  confidential: admins with _Create and change space agreements_ or _See confidential vendor records_
+  see them, and prices need _See financial information_ too. A space can't be held twice at once; an
+  active agreement links the business to the shop. Every change is in the audit log.
+- **Required hours and rent from agreements:** on a shop's Hours tab, _Work out from agreements_
+  previews each business's required hours for the block beside what's set now, and sets them (hours
+  set by hand stay for businesses without agreements, and every figure stays adjustable). _Rent this
+  block_ totals what the agreements charge, pro rata, with a CSV export.
+- **Vendors see their own agreements** on My business, on the web and the phone.
+
+Still to come in this stage: documents and signatures on agreements, a Christmas uplift, renewals
+(stay, leave or change per space), payment status, and onboarding by agreement type.
+
 ## Later stages
 
 | Stage          | Scope                                                                                                                                                                      | Weeks                                          |

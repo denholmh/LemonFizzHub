@@ -5,7 +5,16 @@ import {
   hasPermission,
 } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, ChevronRight, Download, FileSpreadsheet, Lock, Plus, Search } from 'lucide-react';
+import {
+  Briefcase,
+  ChevronRight,
+  Download,
+  FileSignature,
+  FileSpreadsheet,
+  Lock,
+  Plus,
+  Search,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Avatar, Button, EmptyState, PageHeader, Spinner, useToast } from '../../components/ui';
@@ -13,6 +22,7 @@ import { api } from '../../lib/api';
 import { downloadText } from '../../lib/download';
 import { plural } from '../../lib/format';
 import { useMe } from '../../lib/session';
+import { AgreementTypesDialog } from '../agreements/Agreements';
 import { BusinessDialog } from './BusinessDialog';
 import { businessKeys, managesBusinesses, STATUS_PILL } from './common';
 import { ImportDialog } from './ImportDialog';
@@ -48,6 +58,8 @@ export function BusinessesPage() {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [typesOpen, setTypesOpen] = useState(false);
+  const canTypes = hasPermission(me.permissions, me.isOwner, 'settings.manage', null);
   const toast = useToast();
 
   async function exportList() {
@@ -96,6 +108,11 @@ export function BusinessesPage() {
         description="Every vendor business: where it trades, who signs in for it, and its status. Shops and people set here decide shop chats, rosters and the directory."
         actions={
           <>
+            {canTypes ? (
+              <Button icon={<FileSignature />} onClick={() => setTypesOpen(true)}>
+                Agreement types
+              </Button>
+            ) : null}
             <Button icon={<Download />} busy={exporting} onClick={() => void exportList()}>
               Export
             </Button>
@@ -242,6 +259,7 @@ export function BusinessesPage() {
       )}
       <BusinessDialog open={adding} onClose={() => setAdding(false)} />
       <ImportDialog open={importing} onClose={() => setImporting(false)} />
+      {canTypes ? <AgreementTypesDialog open={typesOpen} onClose={() => setTypesOpen(false)} /> : null}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   addDays,
   type BusinessDetailDto,
   daysInForce,
+  type MyBusinessDto,
   minutesOwed,
   type RentDto,
   rentDue,
@@ -227,5 +228,23 @@ describe('agreements', () => {
       .csv;
     expect(csv).toContain('Business,Agreement,Space,Charged,Due this block ($)');
     expect(csv).toContain(`Fern & Fig,Shelf,Shelf A3,week,${(due / 100).toFixed(2)}`);
+  });
+
+  it('shows a vendor their own agreements, with prices, but not drafts', async () => {
+    await api(env, 'POST', `/businesses/${fern.id}/people`, {
+      ...as(claire),
+      body: { email: 'fern@example.com', name: 'Fern Lee' },
+    });
+    await api(env, 'POST', `/businesses/${fern.id}/agreements`, {
+      ...as(claire),
+      body: { shopId: shopId('Blackwood'), typeId: shelf.id, startsOn: today, status: 'draft' },
+    });
+    const vendor = await signIn(env, 'fern@example.com');
+    const mine = (await api<MyBusinessDto[]>(env, 'GET', '/me/businesses', as(vendor))).body;
+    expect(mine[0]?.agreements.map((a) => [a.type.name, a.status, a.priceCents])).toEqual([
+      ['Shelf', 'active', 4050],
+    ]);
+    // Not anyone else's.
+    expect((await api(env, 'GET', `/businesses/${fern.id}/agreements`, as(vendor))).status).toBe(403);
   });
 });

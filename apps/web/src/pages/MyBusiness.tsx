@@ -1,8 +1,10 @@
 import {
   type BusinessShiftDto,
   dayLabel,
+  FREQUENCY_LABELS,
   hoursLabel,
   type MyBusinessDto,
+  moneyLabel,
   timeRangeLabel,
 } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -76,6 +78,7 @@ function BusinessSection({ business: b }: { business: MyBusinessDto }) {
         <ComingUp business={b} />
         <div className="stack">
           <Hours business={b} />
+          {b.agreements.length ? <Agreements business={b} /> : null}
           <People business={b} />
         </div>
       </div>
@@ -231,6 +234,45 @@ function People({ business: b }: { business: MyBusinessDto }) {
                 ) : null}
               </span>
             </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Agreements({ business: b }: { business: MyBusinessDto }) {
+  return (
+    <section
+      className="card stack"
+      aria-labelledby={`agreements-${b.id}`}
+      style={{ '--gap': '0.5rem' } as React.CSSProperties}
+    >
+      <h3 id={`agreements-${b.id}`}>Agreements</h3>
+      <ul className="list">
+        {b.agreements.map((a) => (
+          <li key={a.id} className="list-row">
+            <span className="grow">
+              <strong>{a.type.name}</strong>{' '}
+              <span className="muted">
+                {a.shop.name}
+                {a.space ? `, ${a.space.name}` : ''}
+              </span>
+              <span className="small" style={{ display: 'block' }}>
+                {[
+                  a.endsOn
+                    ? `${dayLabel(a.startsOn)} – ${dayLabel(a.endsOn)}`
+                    : `From ${dayLabel(a.startsOn)}`,
+                  a.priceCents != null
+                    ? `${moneyLabel(a.priceCents)} ${FREQUENCY_LABELS[a.frequency]}`
+                    : null,
+                  a.minutesPerWeek ? `${hoursLabel(a.minutesPerWeek)} a week on the roster` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </span>
+            {a.status === 'ended' ? <span className="tag">Ended</span> : null}
           </li>
         ))}
       </ul>

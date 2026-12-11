@@ -1,0 +1,1045 @@
+import {
+  AGREEMENT_FREQUENCIES,
+  AGREEMENT_STATUS_LABELS,
+  AGREEMENT_STATUSES,
+  type AgreementDto,
+  type AgreementFrequency,
+  type AgreementStatus,
+  type AgreementTypeDto,
+  type BlockDto,
+  dayLabel,
+  FREQUENCY_LABELS,
+  hoursLabel,
+  moneyLabel,
+  type NamedRef,
+  type SpaceDto,
+} from '@lemonfizz/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Calculator, Download, FileSignature, Pencil, Plus, Trash } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
+import { Button, Dialog, EmptyState, FormError, IconButton, Spinner, useToast } from '../../components/ui';
+import { api } from '../../lib/api';
+import { downloadText } from '../../lib/download';
+import { plural } from '../../lib/format';
+import { useShops } from '../../lib/queries';
+import { can, errorMessage, rosterKeys, today } from '../../lib/rostering';
+import { useMe } from '../../lib/session';
+
+export const agreementKeys = {
+  all: ['agreements'] as const,
+  types: () => ['agreements', 'types'] as const,
+  spaces: (shopId: string) => ['agreements', 'spaces', shopId] as const,
+  business: (businessId: string) => ['agreements', 'business', businessId] as const,
+  hours: (blockId: string) => ['agreements', 'hours', blockId] as const,
+  rent: (blockId: string) => ['agreements', 'rent', blockId] as const,
+};
+
+/** "$45 a week", "$300 a block". */
+export const priceWords = (cents: number, frequency: AgreementFrequency) =>
+  `${moneyLabel(cents)} ${FREQUENCY_LABELS[frequency]}`;
+/** Dollars typed by a person, as cents; empty is null. */
+const toCents = (text: string) => (text.trim() === '' ? null : Math.round(Number(text) * 100));
+const toDollars = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2));
+const toMinutes = (text: string) => (text.trim() === '' ? null : Math.round(Number(text) * 60));
+const toHours = (minutes: number | null | undefined) => (minutes == null ? '' : String(minutes / 60));
+const STATUS_PILLS: Record<AgreementStatus, string> = {
+  draft: 'pill pill-lemon',
+  active: 'pill pill-leaf',
+  ended: 'pill',
+};
+
+// ─── Agreement types ─────────────────────────────────────────────────────────
+
+/** Organisation-wide kinds of agreement: default price, how often, and hours owed a week. */
+export function AgreementTypesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const types = useQuery({ queryKey: agreementKeys.types(), queryFn: api.agreements.types, enabled: open });
+  const [editing, setEditing] = useState<AgreementTypeDto | 'new' | null>(null);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  async function remove(t: AgreementTypeDto) {
+    try {
+      await api.agreements.removeType(t.id);
+      await queryClient.invalidateQueries({ queryKey: agreementKeys.types() });
+      toast(`${t.name} deleted`);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not delete it.'), 'error');
+    }
+  }
+
+  return (
+    <>
+      <Dialog
+        open={open}
+        onClose={onClose}
+        title="Agreement types"
+        wide
+        footer={
+          <>
+            <Button onClick={onClose}>Close</Button>
+            <Button variant="primary" icon={<Plus />} onClick={() => setEditing('new')}>
+              Add a type
+            </Button>
+          </>
+        }
+      >
+        <p className="small muted">
+          Each agreement has a type: a shelf, a shift vendor place, Young Entrepreneurs. A type's price, how
+          often it's charged and the roster hours it owes are the defaults; an agreement can set its own.
+        </p>
+        {types.isPending ? (
+          <Spinner />
+        ) : types.data?.length ? (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">Type</th>
+                  <th scope="col">Price</th>
+                  <th scope="col">Roster hours</th>
+                  <th scope="col">Agreements</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {types.data.map((t) => (
+                  <tr key={t.id}>
+                    <td>
+                      <strong>{t.name}</strong> {t.active ? null : <span className="pill">Turned off</span>}
+                      {t.description ? (
+                        <span className="small muted" style={{ display: 'block' }}>
+                          {t.description}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td>{t.priceCents == null ? '—' : priceWords(t.priceCents, t.frequency)}</td>
+                    <td>{t.minutesPerWeek ? `${hoursLabel(t.minutesPerWeek)} a week` : 'None'}</td>
+                    <td>{t.agreements}</td>
+                    <td>
+                      <span
+                        className="row"
+                        style={{ justifyContent: 'flex-end', '--gap': '0.3rem' } as React.CSSProperties}
+                      >
+                        <IconButton label={`Edit ${t.name}`} size="sm" onClick={() => setEditing(t)}>
+                          <Pencil />
+                        </IconButton>
+                        {t.agreements === 0 ? (
+                          <IconButton label={`Delete ${t.name}`} size="sm" onClick={() => void remove(t)}>
+                            <Trash />
+                          </IconButton>
+                        ) : null}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState icon={<FileSignature />} title="No agreement types yet">
+            <p>Add the kinds of agreement Lemon Fizz offers, then record each business's agreements.</p>
+          </EmptyState>
+        )}
+      </Dialog>
+      <TypeEditor editing={editing} onClose={() => setEditing(null)} />
+    </>
+  );
+}
+
+function TypeEditor({ editing, onClose }: { editing: AgreementTypeDto | 'new' | null; onClose: () => void }) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [price, setPrice] = useState('');
+  const [frequency, setFrequency] = useState<AgreementFrequency>('week');
+  const [hours, setHours] = useState('');
+  const [active, setActive] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    const t = editing === 'new' ? null : editing;
+    setName(t?.name ?? '');
+    setDescription(t?.description ?? '');
+    setPrice(toDollars(t?.priceCents));
+    setFrequency(t?.frequency ?? 'week');
+    setHours(toHours(t?.minutesPerWeek));
+    setActive(t?.active ?? true);
+    setError(null);
+  }, [editing]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    setBusy(true);
+    setError(null);
+    const body = {
+      name,
+      description,
+      priceCents: toCents(price),
+      frequency,
+      minutesPerWeek: toMinutes(hours),
+      active,
+    };
+    try {
+      if (editing === 'new') await api.agreements.createType(body);
+      else await api.agreements.updateType(editing.id, body);
+      await queryClient.invalidateQueries({ queryKey: agreementKeys.all });
+      toast(editing === 'new' ? `${name.trim()} added` : 'Saved');
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the type.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={editing !== null}
+      onClose={onClose}
+      title={editing === 'new' ? 'New agreement type' : 'Edit agreement type'}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={`${id}-form`} variant="primary" busy={busy}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="stack" onSubmit={save}>
+        <div className="field">
+          <label htmlFor={`${id}-name`}>Name</label>
+          <input
+            id={`${id}-name`}
+            className="input"
+            value={name}
+            maxLength={80}
+            required
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-desc`}>
+            Description <span className="muted">(optional)</span>
+          </label>
+          <textarea
+            id={`${id}-desc`}
+            className="textarea"
+            rows={2}
+            maxLength={500}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+          <div className="field">
+            <label htmlFor={`${id}-price`}>
+              Price ($) <span className="muted">(optional)</span>
+            </label>
+            <input
+              id={`${id}-price`}
+              className="input"
+              type="number"
+              min={0}
+              step={0.01}
+              inputMode="decimal"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-freq`}>Charged</label>
+            <select
+              id={`${id}-freq`}
+              className="select"
+              value={frequency}
+              onChange={(e) => setFrequency(e.target.value as AgreementFrequency)}
+            >
+              {AGREEMENT_FREQUENCIES.map((f) => (
+                <option key={f} value={f}>
+                  {FREQUENCY_LABELS[f]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-hours`}>
+              Roster hours a week <span className="muted">(optional)</span>
+            </label>
+            <input
+              id={`${id}-hours`}
+              className="input"
+              type="number"
+              min={0}
+              max={60}
+              step={0.5}
+              inputMode="decimal"
+              value={hours}
+              onChange={(e) => setHours(e.target.value)}
+            />
+          </div>
+        </div>
+        {editing !== 'new' ? (
+          <label className="check">
+            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+            <span>Can be chosen for new agreements</span>
+          </label>
+        ) : null}
+        <FormError message={error} />
+      </form>
+    </Dialog>
+  );
+}
+
+// ─── Spaces ──────────────────────────────────────────────────────────────────
+
+/** A shop's spaces: add, rename, mark out of use, or delete one never used. */
+export function SpacesDialog({ shop, onClose }: { shop: NamedRef | null; onClose: () => void }) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const spaces = useQuery({
+    queryKey: agreementKeys.spaces(shop?.id ?? ''),
+    queryFn: () => api.agreements.spaces(shop?.id ?? ''),
+    enabled: !!shop,
+  });
+  const [editing, setEditing] = useState<SpaceDto | null>(null);
+  const [label, setLabel] = useState('');
+  const [kind, setKind] = useState('');
+  const [size, setSize] = useState('');
+  const [outOfUse, setOutOfUse] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function edit(s: SpaceDto | null) {
+    setEditing(s);
+    setLabel(s?.label ?? '');
+    setKind(s?.kind ?? '');
+    setSize(s?.size ?? '');
+    setOutOfUse(s?.outOfUse ?? false);
+    setError(null);
+  }
+  const refresh = () => queryClient.invalidateQueries({ queryKey: agreementKeys.spaces(shop?.id ?? '') });
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!shop) return;
+    setBusy(true);
+    setError(null);
+    const body = { label, kind, size, outOfUse };
+    try {
+      if (editing) await api.agreements.updateSpace(editing.id, body);
+      else await api.agreements.createSpace(shop.id, body);
+      await refresh();
+      toast(editing ? 'Saved' : `${label.trim()} added`);
+      edit(null);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the space.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(s: SpaceDto) {
+    try {
+      await api.agreements.removeSpace(s.id);
+      await refresh();
+      toast(`${s.label} deleted`);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not delete it.'), 'error');
+    }
+  }
+
+  return (
+    <Dialog
+      open={!!shop}
+      onClose={onClose}
+      title={`Spaces at ${shop?.name ?? ''}`}
+      wide
+      footer={<Button onClick={onClose}>Close</Button>}
+    >
+      <div className="stack">
+        {spaces.isPending ? (
+          <Spinner />
+        ) : spaces.data?.length ? (
+          <ul className="list">
+            {spaces.data.map((s) => (
+              <li key={s.id} className="list-row">
+                <span className="grow">
+                  <strong>{s.label}</strong>{' '}
+                  <span className="small muted">{[s.kind, s.size].filter(Boolean).join(' · ')}</span>
+                  <span className="small" style={{ display: 'block' }}>
+                    {s.outOfUse ? 'Out of use' : s.heldBy ? `Held by ${s.heldBy.name}` : 'Free'}
+                  </span>
+                </span>
+                <IconButton label={`Edit ${s.label}`} size="sm" onClick={() => edit(s)}>
+                  <Pencil />
+                </IconButton>
+                {!s.heldBy ? (
+                  <IconButton label={`Delete ${s.label}`} size="sm" onClick={() => void remove(s)}>
+                    <Trash />
+                  </IconButton>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">No spaces yet. Add the shelves, cabinets and bays businesses rent here.</p>
+        )}
+
+        <form className="stack card" onSubmit={save} style={{ '--gap': '0.6rem' } as React.CSSProperties}>
+          <h3 className="small-heading">{editing ? `Edit ${editing.label}` : 'Add a space'}</h3>
+          <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+            <div className="field">
+              <label htmlFor={`${id}-label`}>Name</label>
+              <input
+                id={`${id}-label`}
+                className="input"
+                value={label}
+                maxLength={60}
+                required
+                placeholder="e.g. Shelf A3"
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-kind`}>
+                Kind <span className="muted">(optional)</span>
+              </label>
+              <input
+                id={`${id}-kind`}
+                className="input"
+                value={kind}
+                maxLength={40}
+                placeholder="Shelf, cabinet, bay"
+                onChange={(e) => setKind(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-size`}>
+                Size <span className="muted">(optional)</span>
+              </label>
+              <input
+                id={`${id}-size`}
+                className="input"
+                value={size}
+                maxLength={60}
+                placeholder="e.g. 60 cm"
+                onChange={(e) => setSize(e.target.value)}
+              />
+            </div>
+          </div>
+          {editing ? (
+            <label className="check">
+              <input type="checkbox" checked={outOfUse} onChange={(e) => setOutOfUse(e.target.checked)} />
+              <span>Out of use: can't be given to anyone</span>
+            </label>
+          ) : null}
+          <FormError message={error} />
+          <div className="row">
+            {editing ? <Button onClick={() => edit(null)}>Cancel</Button> : null}
+            <Button type="submit" variant="primary" busy={busy} icon={editing ? undefined : <Plus />}>
+              {editing ? 'Save space' : 'Add space'}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Dialog>
+  );
+}
+
+// ─── A business's agreements ─────────────────────────────────────────────────
+
+const dates = (a: Pick<AgreementDto, 'startsOn' | 'endsOn'>) =>
+  a.endsOn ? `${dayLabel(a.startsOn)} – ${dayLabel(a.endsOn)}` : `From ${dayLabel(a.startsOn)}`;
+
+/** On a business's page, for admins who can see its agreements. */
+export function AgreementsCard({ businessId, businessName }: { businessId: string; businessName: string }) {
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const list = useQuery({
+    queryKey: agreementKeys.business(businessId),
+    queryFn: () => api.agreements.forBusiness(businessId),
+  });
+  const [editing, setEditing] = useState<AgreementDto | 'new' | null>(null);
+  const canAdd = can(me, 'agreements.manage');
+
+  async function remove(a: AgreementDto) {
+    try {
+      await api.agreements.remove(a.id);
+      await queryClient.invalidateQueries({ queryKey: agreementKeys.all });
+      toast('Draft deleted');
+    } catch (err) {
+      toast(errorMessage(err, 'Could not delete it.'), 'error');
+    }
+  }
+
+  return (
+    <section className="card stack" aria-labelledby="agreements-heading">
+      <div className="card-header" style={{ marginBottom: 0 }}>
+        <h2 id="agreements-heading">Agreements</h2>
+        {canAdd ? (
+          <Button size="sm" icon={<Plus />} onClick={() => setEditing('new')}>
+            Add agreement
+          </Button>
+        ) : null}
+      </div>
+      {list.isPending ? (
+        <Spinner />
+      ) : list.isError ? (
+        <p className="muted">{errorMessage(list.error, 'Could not load the agreements.')}</p>
+      ) : list.data.length === 0 ? (
+        <p className="muted">No agreements recorded yet.</p>
+      ) : (
+        <ul className="list">
+          {list.data.map((a) => (
+            <li key={a.id} className="list-row">
+              <span className="grow">
+                <strong>{a.type.name}</strong>{' '}
+                <span className="muted">
+                  {a.shop.name}
+                  {a.space ? `, ${a.space.name}` : ''}
+                </span>
+                <span className="small" style={{ display: 'block' }}>
+                  {[
+                    dates(a),
+                    a.minutesPerWeek ? `${hoursLabel(a.minutesPerWeek)} a week on the roster` : null,
+                    a.priceCents != null ? priceWords(a.priceCents, a.frequency) : null,
+                    a.discountPercent ? `${a.discountPercent}% off` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                {a.notes ? (
+                  <span className="small muted" style={{ display: 'block' }}>
+                    {a.notes}
+                  </span>
+                ) : null}
+              </span>
+              <span className={STATUS_PILLS[a.status]}>{AGREEMENT_STATUS_LABELS[a.status]}</span>
+              {can(me, 'agreements.manage', a.shop.id) ? (
+                <>
+                  <IconButton
+                    label={`Edit the ${a.type.name} agreement`}
+                    size="sm"
+                    onClick={() => setEditing(a)}
+                  >
+                    <Pencil />
+                  </IconButton>
+                  {a.status === 'draft' ? (
+                    <IconButton label="Delete this draft" size="sm" onClick={() => void remove(a)}>
+                      <Trash />
+                    </IconButton>
+                  ) : null}
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="small muted">
+        Confidential: only admins who look after agreements see these. {businessName} sees its own.
+      </p>
+      <AgreementDialog businessId={businessId} editing={editing} onClose={() => setEditing(null)} />
+    </section>
+  );
+}
+
+function AgreementDialog({
+  businessId,
+  editing,
+  onClose,
+}: {
+  businessId: string;
+  editing: AgreementDto | 'new' | null;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const shops = useShops();
+  const types = useQuery({
+    queryKey: agreementKeys.types(),
+    queryFn: api.agreements.types,
+    enabled: editing !== null,
+  });
+  const myShops = (shops.data ?? []).filter((s) => can(me, 'agreements.manage', s.id));
+  const [shopId, setShopId] = useState('');
+  const [spaceId, setSpaceId] = useState('');
+  const [typeId, setTypeId] = useState('');
+  const [startsOn, setStartsOn] = useState(today());
+  const [endsOn, setEndsOn] = useState('');
+  const [status, setStatus] = useState<AgreementStatus>('active');
+  const [price, setPrice] = useState('');
+  const [frequency, setFrequency] = useState<AgreementFrequency | ''>('');
+  const [hours, setHours] = useState('');
+  const [discount, setDiscount] = useState('0');
+  const [signedOn, setSignedOn] = useState('');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const spaces = useQuery({
+    queryKey: agreementKeys.spaces(shopId),
+    queryFn: () => api.agreements.spaces(shopId),
+    enabled: !!shopId && editing !== null,
+  });
+
+  useEffect(() => {
+    if (!editing) return;
+    const a = editing === 'new' ? null : editing;
+    setShopId(a?.shop.id ?? '');
+    setSpaceId(a?.space?.id ?? '');
+    setTypeId(a?.type.id ?? '');
+    setStartsOn(a?.startsOn ?? today());
+    setEndsOn(a?.endsOn ?? '');
+    setStatus(a?.status ?? 'active');
+    setPrice(toDollars(a?.ownPriceCents));
+    setFrequency(a?.ownFrequency ?? '');
+    setHours(toHours(a?.ownMinutesPerWeek));
+    setDiscount(String(a?.discountPercent ?? 0));
+    setSignedOn(a?.signedOn ?? '');
+    setNotes(a?.notes ?? '');
+    setError(null);
+  }, [editing]);
+  useEffect(() => {
+    if (editing === 'new' && !shopId && myShops[0]) setShopId(myShops[0].id);
+  }, [editing, shopId, myShops]);
+
+  const type = types.data?.find((t) => t.id === typeId);
+  const choosable = (types.data ?? []).filter((t) => t.active || t.id === typeId);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    if (!typeId) return setError('Choose the type of agreement.');
+    setBusy(true);
+    setError(null);
+    const body = {
+      shopId,
+      spaceId: spaceId || null,
+      typeId,
+      startsOn,
+      endsOn: endsOn || null,
+      status,
+      priceCents: toCents(price),
+      frequency: frequency || null,
+      minutesPerWeek: toMinutes(hours),
+      discountPercent: Number(discount) || 0,
+      signedOn: signedOn || null,
+      notes,
+    };
+    try {
+      if (editing === 'new') await api.agreements.create(businessId, body);
+      else await api.agreements.update(editing.id, body);
+      await queryClient.invalidateQueries({ queryKey: agreementKeys.all });
+      await queryClient.invalidateQueries({ queryKey: ['businesses'] });
+      toast(editing === 'new' ? 'Agreement added' : 'Agreement saved');
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save the agreement.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={editing !== null}
+      onClose={onClose}
+      wide
+      title={editing === 'new' ? 'New agreement' : 'Edit agreement'}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={`${id}-form`} variant="primary" busy={busy}>
+            Save agreement
+          </Button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="stack" onSubmit={save}>
+        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+          <div className="field">
+            <label htmlFor={`${id}-shop`}>Shop</label>
+            <select
+              id={`${id}-shop`}
+              className="select"
+              value={shopId}
+              required
+              onChange={(e) => {
+                setShopId(e.target.value);
+                setSpaceId('');
+              }}
+            >
+              {myShops.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-space`}>Space</label>
+            <select
+              id={`${id}-space`}
+              className="select"
+              value={spaceId}
+              onChange={(e) => setSpaceId(e.target.value)}
+            >
+              <option value="">No particular space</option>
+              {(spaces.data ?? []).map((s) => (
+                <option key={s.id} value={s.id} disabled={s.outOfUse && s.id !== spaceId}>
+                  {s.label}
+                  {s.outOfUse ? ' (out of use)' : s.heldBy ? ` (held by ${s.heldBy.name})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-type`}>Type</label>
+            <select
+              id={`${id}-type`}
+              className="select"
+              value={typeId}
+              required
+              onChange={(e) => setTypeId(e.target.value)}
+            >
+              <option value="">Choose…</option>
+              {choosable.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {types.data && types.data.length === 0 ? (
+          <p className="small muted">Add agreement types first, from Businesses → Agreement types.</p>
+        ) : null}
+        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+          <div className="field">
+            <label htmlFor={`${id}-start`}>Starts</label>
+            <input
+              id={`${id}-start`}
+              className="input"
+              type="date"
+              required
+              value={startsOn}
+              onChange={(e) => setStartsOn(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-end`}>
+              Ends <span className="muted">(optional)</span>
+            </label>
+            <input
+              id={`${id}-end`}
+              className="input"
+              type="date"
+              min={startsOn}
+              value={endsOn}
+              onChange={(e) => setEndsOn(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-status`}>Status</label>
+            <select
+              id={`${id}-status`}
+              className="select"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as AgreementStatus)}
+            >
+              {AGREEMENT_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {AGREEMENT_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-signed`}>
+              Signed <span className="muted">(optional)</span>
+            </label>
+            <input
+              id={`${id}-signed`}
+              className="input"
+              type="date"
+              value={signedOn}
+              onChange={(e) => setSignedOn(e.target.value)}
+            />
+          </div>
+        </div>
+        <fieldset className="field stack" style={{ '--gap': '0.5rem' } as React.CSSProperties}>
+          <legend>Terms</legend>
+          <span className="hint">
+            {type
+              ? `Leave blank to use the ${type.name} defaults: ${
+                  type.priceCents != null ? priceWords(type.priceCents, type.frequency) : 'no price'
+                }, ${type.minutesPerWeek ? `${hoursLabel(type.minutesPerWeek)} a week` : 'no roster hours'}.`
+              : 'Leave blank to use the type’s defaults.'}
+          </span>
+          <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+            <div className="field">
+              <label htmlFor={`${id}-price`}>Price ($)</label>
+              <input
+                id={`${id}-price`}
+                className="input"
+                type="number"
+                min={0}
+                step={0.01}
+                inputMode="decimal"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-freq`}>Charged</label>
+              <select
+                id={`${id}-freq`}
+                className="select"
+                value={frequency}
+                onChange={(e) => setFrequency(e.target.value as AgreementFrequency | '')}
+              >
+                <option value="">As the type</option>
+                {AGREEMENT_FREQUENCIES.map((f) => (
+                  <option key={f} value={f}>
+                    {FREQUENCY_LABELS[f]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-hours`}>Roster hours a week</label>
+              <input
+                id={`${id}-hours`}
+                className="input"
+                type="number"
+                min={0}
+                max={60}
+                step={0.5}
+                inputMode="decimal"
+                value={hours}
+                onChange={(e) => setHours(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-discount`}>Discount (%)</label>
+              <input
+                id={`${id}-discount`}
+                className="input"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+              />
+            </div>
+          </div>
+        </fieldset>
+        <div className="field">
+          <label htmlFor={`${id}-notes`}>
+            Notes <span className="muted">(optional, confidential)</span>
+          </label>
+          <textarea
+            id={`${id}-notes`}
+            className="textarea"
+            rows={2}
+            maxLength={2000}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </div>
+        <FormError message={error} />
+      </form>
+    </Dialog>
+  );
+}
+
+// ─── A block: hours and rent from agreements ─────────────────────────────────
+
+/** On the Hours tab: work required hours out from agreements (for admins who adjust hours). */
+export function AgreementHoursButton({ shopId, block }: { shopId: string; block: BlockDto }) {
+  const me = useMe();
+  const [open, setOpen] = useState(false);
+  if (!can(me, 'hours.manage', shopId)) return null;
+  return (
+    <>
+      <Button icon={<Calculator />} onClick={() => setOpen(true)}>
+        Work out from agreements
+      </Button>
+      <AgreementHoursDialog block={open ? block : null} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/** On the Hours tab: the rent the block's agreements bring in (financial). */
+export function BlockRent({ shopId, block }: { shopId: string; block: BlockDto }) {
+  const me = useMe();
+  if (!can(me, 'finance.view', shopId) && !can(me, 'agreements.manage', shopId)) return null;
+  return <RentCard block={block} />;
+}
+
+function AgreementHoursDialog({ block, onClose }: { block: BlockDto | null; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const preview = useQuery({
+    queryKey: agreementKeys.hours(block?.id ?? ''),
+    queryFn: () => api.agreements.blockHours(block?.id ?? ''),
+    enabled: !!block,
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changes = (preview.data?.rows ?? []).filter(
+    (r) => r.agreements > 0 && r.currentMinutes !== r.calculatedMinutes,
+  );
+
+  async function apply() {
+    if (!block) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.agreements.applyBlockHours(block.id);
+      await queryClient.invalidateQueries({ queryKey: agreementKeys.hours(block.id) });
+      await queryClient.invalidateQueries({ queryKey: rosterKeys.hours(block.id) });
+      toast(`Required hours set for ${plural(changes.length, 'business')}`);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not set the hours.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={!!block}
+      onClose={onClose}
+      wide
+      title={`Required hours from agreements, ${block?.name ?? ''}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={busy} disabled={changes.length === 0} onClick={() => void apply()}>
+            {changes.length ? `Set ${plural(changes.length, 'business')}` : 'Nothing to change'}
+          </Button>
+        </>
+      }
+    >
+      <p className="small muted">
+        Each active agreement owes its roster hours a week for the days it's in force during the block, to the
+        half hour. Businesses without agreements keep the hours set by hand, and you can still adjust any
+        figure afterwards.
+      </p>
+      {preview.isPending ? (
+        <Spinner />
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">Business</th>
+                <th scope="col">Agreements</th>
+                <th scope="col">Set now</th>
+                <th scope="col">From agreements</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(preview.data?.rows ?? []).map((r) => {
+                const differs = r.agreements > 0 && r.currentMinutes !== r.calculatedMinutes;
+                return (
+                  <tr key={r.business.id}>
+                    <th scope="row">{r.business.name}</th>
+                    <td>{r.agreements || '—'}</td>
+                    <td>{r.currentMinutes == null ? 'Not set' : hoursLabel(r.currentMinutes)}</td>
+                    <td>
+                      {r.agreements ? (
+                        <strong className={differs ? undefined : 'muted'}>
+                          {hoursLabel(r.calculatedMinutes)}
+                        </strong>
+                      ) : (
+                        <span className="muted">Kept as is</span>
+                      )}
+                      {differs ? (
+                        <span className="pill pill-lemon" style={{ marginLeft: '0.4rem' }}>
+                          Changes
+                        </span>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <FormError message={error} />
+    </Dialog>
+  );
+}
+
+function RentCard({ block }: { block: BlockDto }) {
+  const toast = useToast();
+  const rent = useQuery({
+    queryKey: agreementKeys.rent(block.id),
+    queryFn: () => api.agreements.rent(block.id),
+  });
+  const [exporting, setExporting] = useState(false);
+  if (!rent.data || rent.data.rows.length === 0) return null;
+
+  async function exportRent() {
+    setExporting(true);
+    try {
+      const { fileName, csv } = await api.agreements.exportRent(block.id);
+      downloadText(fileName, csv);
+    } catch (err) {
+      toast(errorMessage(err, 'Could not export the rent.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <section
+      className="card stack rent-card"
+      aria-labelledby={`rent-${block.id}`}
+      style={{ '--gap': '0.5rem', width: '100%' } as React.CSSProperties}
+    >
+      <div className="card-header" style={{ marginBottom: 0 }}>
+        <h3 id={`rent-${block.id}`}>Rent this block</h3>
+        <Button size="sm" icon={<Download />} busy={exporting} onClick={() => void exportRent()}>
+          Export CSV
+        </Button>
+      </div>
+      <p>
+        <strong>{moneyLabel(rent.data.totalCents)}</strong>{' '}
+        <span className="muted">due from {plural(rent.data.rows.length, 'business')}</span>
+      </p>
+      <details>
+        <summary className="small">By business</summary>
+        <ul className="plain-list small">
+          {rent.data.rows.map((r) => (
+            <li key={r.business.id}>
+              <strong>{r.business.name}</strong> {moneyLabel(r.dueCents)}{' '}
+              <span className="muted">
+                ({r.agreements.map((a) => `${a.type}${a.space ? `, ${a.space}` : ''}`).join('; ')})
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="small muted">
+        What the agreements charge for the block, pro rata. Payments aren't tracked yet.
+      </p>
+    </section>
+  );
+}

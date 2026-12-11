@@ -28,7 +28,9 @@ import { Link, useParams } from 'react-router';
 import { Avatar, Button, EmptyState, Spinner, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { plural, relative } from '../../lib/format';
-import { errorMessage, percent } from '../../lib/rostering';
+import { can, errorMessage, percent } from '../../lib/rostering';
+import { useMe } from '../../lib/session';
+import { AgreementsCard } from '../agreements/Agreements';
 import { BusinessDialog } from './BusinessDialog';
 import { businessKeys, invalidateBusinesses, STATUS_PILL } from './common';
 import { AddPersonDialog, PersonDialog, RemoveBusinessDialog } from './PeopleDialogs';
@@ -38,6 +40,8 @@ export function BusinessPage() {
   const business = useQuery({ queryKey: businessKeys.detail(id), queryFn: () => api.businesses.get(id) });
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const me = useMe();
+  const seesAgreements = can(me, 'agreements.manage') || can(me, 'people.view_confidential');
 
   if (business.isPending) return <Spinner />;
   if (!business.data) {
@@ -92,6 +96,7 @@ export function BusinessPage() {
         <PeopleCard business={b} />
         <div className="stack">
           <ShopsCard business={b} />
+          {seesAgreements ? <AgreementsCard businessId={b.id} businessName={b.name} /> : null}
           <HoursCard business={b} />
         </div>
         <DetailsCard business={b} onEdit={() => setEditing(true)} />

@@ -1,6 +1,6 @@
 import { DEFAULT_TIMEZONE, type LocationDto } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarRange, Lock, MapPin, Pencil, Plus, RotateCcw, Store, Trash } from 'lucide-react';
+import { CalendarRange, LayoutGrid, Lock, MapPin, Pencil, Plus, RotateCcw, Store, Trash } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Button, Dialog, EmptyState, PageHeader, Spinner, useToast } from '../components/ui';
@@ -8,6 +8,7 @@ import { api } from '../lib/api';
 import { plural } from '../lib/format';
 import { can, errorMessage, rosterKeys } from '../lib/rostering';
 import { useMe } from '../lib/session';
+import { SpacesDialog } from './agreements/Agreements';
 
 const locationKeys = { list: ['locations'] as const };
 
@@ -29,6 +30,7 @@ export function LocationsPage() {
     enabled: can(me, 'settings.manage'),
   });
   const [editing, setEditing] = useState<LocationDto | 'new' | null>(null);
+  const [spacesOf, setSpacesOf] = useState<LocationDto | null>(null);
   const [removing, setRemoving] = useState<LocationDto | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -111,6 +113,9 @@ export function LocationsPage() {
                         <Link to={`/rosters?shop=${l.id}&tab=settings`} className="btn btn-ghost btn-sm">
                           <CalendarRange aria-hidden /> Roster & hours
                         </Link>
+                        <Button size="sm" icon={<LayoutGrid />} onClick={() => setSpacesOf(l)}>
+                          Spaces
+                        </Button>
                         <Button size="sm" icon={<Pencil />} onClick={() => setEditing(l)}>
                           Edit
                         </Button>
@@ -172,6 +177,7 @@ export function LocationsPage() {
       )}
       <LocationDialog location={editing} onClose={() => setEditing(null)} />
       <RemoveDialog location={removing} onClose={() => setRemoving(null)} />
+      <SpacesDialog shop={spacesOf} onClose={() => setSpacesOf(null)} />
     </div>
   );
 }

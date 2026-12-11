@@ -1,8 +1,11 @@
 import {
   type BusinessShiftDto,
   colors,
+  dayLabel,
+  FREQUENCY_LABELS,
   hoursLabel,
   type MyBusinessDto,
+  moneyLabel,
   timeRangeLabel,
 } from '@lemonfizz/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -156,6 +159,40 @@ function Business({ business: b }: { business: MyBusinessDto }) {
           })
         )}
       </Card>
+
+      {b.agreements.length ? (
+        <>
+          <SectionTitle>Agreements</SectionTitle>
+          <Card style={{ gap: 12 }}>
+            {b.agreements.map((a) => (
+              <View key={a.id} accessible style={{ gap: 2 }}>
+                <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>
+                  {a.type.name}
+                  <Text style={{ fontWeight: '400', color: colors.muted }}>
+                    {' '}
+                    · {a.shop.name}
+                    {a.space ? `, ${a.space.name}` : ''}
+                    {a.status === 'ended' ? ' · ended' : ''}
+                  </Text>
+                </Text>
+                <Muted>
+                  {[
+                    a.endsOn
+                      ? `${dayLabel(a.startsOn)} – ${dayLabel(a.endsOn)}`
+                      : `From ${dayLabel(a.startsOn)}`,
+                    a.priceCents != null
+                      ? `${moneyLabel(a.priceCents)} ${FREQUENCY_LABELS[a.frequency]}`
+                      : null,
+                    a.minutesPerWeek ? `${hoursLabel(a.minutesPerWeek)} a week on the roster` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Muted>
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
 
       <SectionTitle>People</SectionTitle>
       <Card style={{ gap: 4 }}>

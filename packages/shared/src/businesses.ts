@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AgreementDto } from './agreements';
 import {
   BUSINESS_MEMBER_ROLES,
   BUSINESS_STATUSES,
@@ -107,6 +108,8 @@ export interface MyBusinessDto {
   upcoming: BusinessShiftDto[];
   /** The business's chat with the Lemon Fizz admins, when they're in it. */
   conversationId: string | null;
+  /** Its agreements (not drafts), with their terms: the business's own to see. */
+  agreements: AgreementDto[];
 }
 
 export interface RemoveBusinessResultDto {
