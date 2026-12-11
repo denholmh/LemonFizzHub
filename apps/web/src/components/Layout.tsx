@@ -256,6 +256,7 @@ function ThemeToggle() {
 export function notificationTarget(n: NotificationDto): string {
   const conversationId = n.data.conversationId;
   if (typeof conversationId === 'string') return `/messages/${conversationId}`;
+  if (n.type.startsWith('availability.')) return '/shifts?tab=availability';
   if (n.type.startsWith('shift.') || n.type.startsWith('cover.')) return '/shifts';
   return '/notifications';
 }

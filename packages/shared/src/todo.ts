@@ -1,13 +1,14 @@
 import type { AnnouncementDto } from './announcements';
 import { coverShiftWords, describeCover } from './cover';
+import { DEFAULT_TIMEZONE } from './domain';
 import type { MyFormDto } from './forms';
-import type { CoverListDto, ShiftDto } from './rostering';
+import type { CoverListDto, MyAvailabilityRequestDto, ShiftDto } from './rostering';
 import type { MyTaskDto } from './tasks';
 import { taskProgressWords } from './tasks';
-import { dayLabel, timeRangeLabel } from './time';
+import { dayLabel, timeRangeLabel, zonedToUtc } from './time';
 
 /** Where a to-do item leads: the apps turn this into a screen. */
-export type TodoKind = 'shifts' | 'cover' | 'form' | 'task' | 'announcement';
+export type TodoKind = 'shifts' | 'cover' | 'availability' | 'form' | 'task' | 'announcement';
 
 export interface TodoItem {
   key: string;
@@ -25,7 +26,8 @@ const SOON_MS = 48 * 60 * 60 * 1000;
 
 /**
  * Everything waiting on the person, most pressing first: new shifts to confirm, cover they've been
- * asked to give, forms to fill in, tasks to finish and announcements to confirm. Built from what the
+ * asked to give, availability to check, forms to fill in, tasks to finish and announcements to
+ * confirm. Built from what the
  * apps already load, so the web and the phone show the same list.
  */
 export function buildTodo(
@@ -35,6 +37,7 @@ export function buildTodo(
     forms?: MyFormDto[];
     tasks?: MyTaskDto[];
     announcements?: AnnouncementDto[];
+    availability?: MyAvailabilityRequestDto[];
   },
   now = Date.now(),
 ): TodoItem[] {
@@ -66,6 +69,19 @@ export function buildTodo(
       detail: describeCover(r, 'target') || coverShiftWords(r.shift),
       dueAt: r.deadline,
       urgent: soon(r.deadline),
+    });
+  }
+
+  for (const r of sources.availability ?? []) {
+    const dueAt = zonedToUtc(r.dueOn, '23:59', DEFAULT_TIMEZONE).toISOString();
+    items.push({
+      key: `availability:${r.id}`,
+      kind: 'availability',
+      id: r.id,
+      title: `Check your availability for ${r.shop.name}`,
+      detail: "Save it, even if nothing's changed, so they know you've checked",
+      dueAt,
+      urgent: soon(dueAt),
     });
   }
 

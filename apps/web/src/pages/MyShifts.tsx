@@ -36,7 +36,7 @@ import { useSearchParams } from 'react-router';
 import { Button, EmptyState, IconButton, PageHeader, Spinner, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { plural } from '../lib/format';
-import { byDate, errorMessage, myShiftKeys, percent, today } from '../lib/rostering';
+import { availabilityRequestKey, byDate, errorMessage, myShiftKeys, percent, today } from '../lib/rostering';
 import { CalendarLinkButton } from './CalendarLink';
 import { CoverDialog, CoverRequestsTab, useCover } from './Cover';
 
@@ -528,6 +528,7 @@ export function AvailabilityEditor({ initial, onSaved }: { initial: Availability
   const [note, setNote] = useState(initial.note ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const asked = useQuery({ queryKey: availabilityRequestKey, queryFn: api.availabilityRequests.mine });
 
   useEffect(() => {
     setWeekly(toWeekly(initial));
@@ -561,7 +562,8 @@ export function AvailabilityEditor({ initial, onSaved }: { initial: Availability
       const saved = await api.availability.save(body);
       queryClient.setQueryData(myShiftKeys.availability(), saved);
       await queryClient.invalidateQueries({ queryKey: myShiftKeys.open() });
-      toast('Availability saved');
+      await queryClient.invalidateQueries({ queryKey: availabilityRequestKey });
+      toast(asked.data?.length ? "Availability saved, and they know you've checked" : 'Availability saved');
       onSaved?.();
     } catch (err) {
       setError(errorMessage(err, 'Could not save your availability.'));
@@ -572,6 +574,18 @@ export function AvailabilityEditor({ initial, onSaved }: { initial: Availability
 
   return (
     <form className="stack" onSubmit={save} aria-label="Availability">
+      {asked.data?.length ? (
+        <div className="callout">
+          <CalendarCheck aria-hidden />
+          <span>
+            {asked.data
+              .map((r) => `${r.shop.name} asked you to check this by ${dayLabel(r.dueOn)}`)
+              .join('; ')}
+            . Saving it, even if nothing's changed, lets them know you've checked.
+            {asked.data.map((r) => (r.note ? <em key={r.id}> “{r.note}”</em> : null))}
+          </span>
+        </div>
+      ) : null}
       <section className="card stack" aria-labelledby="usual-week">
         <div>
           <h2 id="usual-week">Your usual week</h2>

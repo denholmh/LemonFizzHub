@@ -179,6 +179,13 @@ M3 is complete apart from onboarding checklists, which wait for agreements (M4).
   a link to the business's chat with Lemon Fizz. Plan and private notes stay with the admins. Spaces
   and agreements join it when they're built.
 
+- **Availability requests:** before planning a block, an admin asks a shop's vendors (everyone in a
+  business that trades there) to check their availability by a date, with an optional note. They get
+  a notification and an item in _Things to do_ on the web and phone; saving their availability, even
+  unchanged, counts as checking it. Whoever hasn't by the day before gets a reminder. The admin sees
+  who has and hasn't, with when each last updated, from _Ask for availability_ on the roster. People
+  who never answer are still treated as available, as now (open decision 3).
+
 - **Shift reminders:** from 5pm the day before each published shift (shop time), the person on it gets
   a notification with the time and place, and a nudge to confirm it if they haven't. People told about
   the shift in the last six hours aren't reminded again; moving a shift brings a new reminder. Anyone

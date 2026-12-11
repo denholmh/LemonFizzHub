@@ -17,6 +17,8 @@ import type {
   AuthResponse,
   AvailabilityDto,
   AvailabilityRequest,
+  AvailabilityRequestDto,
+  AvailabilityRequestInput,
   BlockDto,
   BlockRequest,
   BusinessDetailDto,
@@ -62,6 +64,7 @@ import type {
   MeDto,
   MessageDto,
   MessagePage,
+  MyAvailabilityRequestDto,
   MyBusinessDto,
   MyFormDto,
   MyHoursDto,
@@ -267,6 +270,15 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (changes: UpdateMeRequest) => request<MeDto>('PATCH', '/me', changes),
     /** The businesses I belong to: people, shops, hours and who's on which shift. */
     myBusinesses: () => request<MyBusinessDto[]>('GET', '/me/businesses'),
+    availabilityRequests: {
+      /** Open requests for me to check my availability. */
+      mine: () => request<MyAvailabilityRequestDto[]>('GET', '/me/availability-requests'),
+      /** Recent requests at a shop, with who has checked. */
+      list: (shopId: string) =>
+        request<AvailabilityRequestDto[]>('GET', `/shops/${shopId}/availability-requests`),
+      send: (shopId: string, body: AvailabilityRequestInput) =>
+        request<AvailabilityRequestDto>('POST', `/shops/${shopId}/availability-requests`, body),
+    },
     shops: () => request<ShopSummary[]>('GET', '/shops'),
     directory: () => request<DirectoryBusinessDto[]>('GET', '/directory'),
     people: () => request<PersonSummaryDto[]>('GET', '/people'),

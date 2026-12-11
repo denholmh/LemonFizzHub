@@ -28,6 +28,7 @@ import { badRequest, forbidden, parse } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { canViewRoster, vendorRosterAccess } from './access';
 import { availabilityRoutes, fitFor, loadAvailability } from './availability';
+import { availabilityRequestRoutes } from './availabilityRequests';
 import { calendarRoutes } from './calendar';
 import { logChange, notifyUsers, openingOn, rangeBounds, shiftInstants, tzOr } from './common';
 import { coverRoutes } from './cover';
@@ -74,6 +75,7 @@ export function rosteringRoutes(app: FastifyInstance, ctx: AppContext, realtime:
   settingsRoutes(app, ctx, realtime);
   locationRoutes(app, ctx, realtime);
   availabilityRoutes(app, ctx);
+  availabilityRequestRoutes(app, ctx);
   hoursRoutes(app, ctx);
   calendarRoutes(app, ctx);
   ruleRoutes(app, ctx);

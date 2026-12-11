@@ -120,6 +120,13 @@
       "when": 1796946689051,
       "tag": "0016_shift_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796951413642,
+      "tag": "0017_availability_requests",
+      "breakpoints": true
     }
   ]
 }

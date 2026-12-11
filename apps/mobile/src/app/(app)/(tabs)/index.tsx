@@ -128,6 +128,7 @@ function AnnouncementsCard() {
 const TODO_ROUTES: Record<TodoKind, (id: string | null) => Href> = {
   shifts: () => '/shifts',
   cover: () => '/shifts',
+  availability: () => '/availability',
   form: (id) => `/forms/${id}`,
   task: () => '/tasks',
   announcement: () => '/announcements',
@@ -143,7 +144,13 @@ function TodoCard() {
     enabled: isVendor,
   });
   const cover = useQuery({ queryKey: ['cover'], queryFn: api.cover.list });
+  const availability = useQuery({
+    queryKey: ['availability-requests', 'mine'],
+    queryFn: api.availabilityRequests.mine,
+    enabled: isVendor,
+  });
   const items = buildTodo({
+    availability: availability.data,
     shifts: shifts.data,
     cover: cover.data,
     forms: useMyForms().data,

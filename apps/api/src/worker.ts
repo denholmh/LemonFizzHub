@@ -12,6 +12,7 @@ import { createProcessor } from './notifications/processor';
 import { createPushProvider } from './notifications/push';
 import { createNotifyQueue, NOTIFY_QUEUE, type NotifyJob } from './notifications/queue';
 import { createRedisEmitter } from './realtime/emitter';
+import { remindAvailabilityRequests } from './rostering/availabilityRequests';
 import { escalateOverdueCover } from './rostering/cover';
 import { remindUpcomingShifts } from './rostering/reminders';
 import { remindDueTasks } from './tasks/routes';
@@ -45,7 +46,8 @@ worker.on('ready', () => log.info('worker ready'));
 /**
  * Every minute: send scheduled announcements and forms that are due. Every five: cover requests
  * past their deadline go to the admins, forms closing (or tasks due) within a day remind
- * whoever hasn't finished, and people on tomorrow's shifts get a reminder from 5pm. Every hour: remove uploads nobody sent. Every day: drop audit events
+ * whoever hasn't finished, people on tomorrow's shifts get a reminder from 5pm, and people
+ * asked to check their availability by tomorrow who haven't get one from 9am. Every hour: remove uploads nobody sent. Every day: drop audit events
  * over two years old.
  */
 let checking = false;
@@ -67,6 +69,8 @@ const scheduled = async () => {
       if (taskReminders) log.info({ taskReminders }, 'task reminders sent');
       const shiftReminders = await remindUpcomingShifts({ db, notifyQueue: queue });
       if (shiftReminders) log.info({ shiftReminders }, 'shift reminders sent');
+      const availabilityReminders = await remindAvailabilityRequests({ db, notifyQueue: queue });
+      if (availabilityReminders) log.info({ availabilityReminders }, 'availability reminders sent');
     }
     if (tick % 60 === 0) {
       const removed = await removeStaleUploads({ db, files });

@@ -40,6 +40,9 @@ export const rosterKeys = {
   rules: (shopId: string) => ['rosters', 'rules', shopId] as const,
 };
 
+/** Open requests for me to check my availability. */
+export const availabilityRequestKey = ['availability-requests', 'mine'] as const;
+
 export const myShiftKeys = {
   all: ['my-shifts'] as const,
   list: (from: string, to: string) => ['my-shifts', 'list', from, to] as const,

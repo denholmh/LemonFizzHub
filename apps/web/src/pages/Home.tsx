@@ -9,6 +9,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
+  CalendarCheck,
   CalendarDays,
   ClipboardList,
   LifeBuoy,
@@ -36,7 +37,7 @@ import {
   useUnreadMessages,
   useUnreadNotifications,
 } from '../lib/queries';
-import { can, myShiftKeys, today as todayDate } from '../lib/rostering';
+import { availabilityRequestKey, can, myShiftKeys, today as todayDate } from '../lib/rostering';
 import { useMe } from '../lib/session';
 import { useAnnouncements } from './Announcements';
 import { useMyTasks } from './Tasks';
@@ -344,6 +345,7 @@ function ShiftsCard() {
 const TODO_LINKS: Record<TodoKind, (id: string | null) => string> = {
   shifts: () => '/shifts',
   cover: () => '/shifts?tab=cover',
+  availability: () => '/shifts?tab=availability',
   form: (id) => `/forms/${id}`,
   task: () => '/tasks',
   announcement: () => '/announcements',
@@ -352,6 +354,7 @@ const TODO_LINKS: Record<TodoKind, (id: string | null) => string> = {
 const TODO_ICONS: Record<TodoKind, ReactNode> = {
   shifts: <CalendarDays aria-hidden />,
   cover: <LifeBuoy aria-hidden />,
+  availability: <CalendarCheck aria-hidden />,
   form: <ClipboardList aria-hidden />,
   task: <ListChecks aria-hidden />,
   announcement: <Megaphone aria-hidden />,
@@ -370,7 +373,13 @@ function ThingsToDo() {
   const forms = useMyForms();
   const tasks = useMyTasks();
   const announcements = useAnnouncements();
+  const availability = useQuery({
+    queryKey: availabilityRequestKey,
+    queryFn: api.availabilityRequests.mine,
+    enabled: isVendor,
+  });
   const items = buildTodo({
+    availability: availability.data,
     shifts: shifts.data,
     cover: cover.data,
     forms: forms.data,

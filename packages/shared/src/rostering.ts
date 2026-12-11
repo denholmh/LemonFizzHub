@@ -182,6 +182,39 @@ export interface AvailabilityExceptionDto {
   note: string | null;
 }
 
+/** Someone asked to check their availability, and whether they have since. */
+export interface AvailabilityRequestPersonDto {
+  user: UserRef;
+  businesses: NamedRef[];
+  /** When they last saved their availability; null if never. */
+  updatedAt: string | null;
+  done: boolean;
+}
+
+/** A request to a shop's vendors to check their availability, with who has. */
+export interface AvailabilityRequestDto {
+  id: string;
+  shop: NamedRef;
+  dueOn: string;
+  note: string | null;
+  createdBy: UserRef | null;
+  createdAt: string;
+  done: number;
+  total: number;
+  /** Those still to check first. */
+  people: AvailabilityRequestPersonDto[];
+}
+
+/** An open request for the signed-in person to check their availability. */
+export interface MyAvailabilityRequestDto {
+  id: string;
+  shop: NamedRef;
+  dueOn: string;
+  note: string | null;
+  askedBy: UserRef | null;
+  createdAt: string;
+}
+
 export interface AvailabilityDto {
   userId: string;
   /** All seven days, Monday first. */
@@ -866,6 +899,18 @@ export type ResolveCoverRequest = z.input<typeof resolveCoverSchema>;
 
 /** Longest range the engine drafts in one go. */
 export const GENERATE_MAX_DAYS = 28;
+
+/** Asking a shop's vendors to check their availability by a date. */
+export const availabilityRequestSchema = z.object({
+  dueOn: dateSchema,
+  note: z
+    .string()
+    .trim()
+    .max(500)
+    .nullish()
+    .transform((v) => v || null),
+});
+export type AvailabilityRequestInput = z.input<typeof availabilityRequestSchema>;
 
 export const generateSchema = z
   .object({

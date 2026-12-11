@@ -9,7 +9,7 @@ import {
   WEEKDAYS,
   type Weekday,
 } from '@lemonfizz/shared';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -76,6 +76,10 @@ const dayName = (d: Weekday) => WEEKDAY_NAMES[d - 1] ?? '';
 
 function Editor({ initial }: { initial: AvailabilityDto }) {
   const queryClient = useQueryClient();
+  const asked = useQuery({
+    queryKey: ['availability-requests', 'mine'],
+    queryFn: api.availabilityRequests.mine,
+  });
   const scroll = useRef<ScrollViewInstance>(null);
   const [weekly, setWeekly] = useState<WeeklyDraft>(() => toWeekly(initial));
   const [dates, setDates] = useState<DateWindow[]>(() => toDates(initial));
@@ -105,6 +109,7 @@ function Editor({ initial }: { initial: AvailabilityDto }) {
       const saved = await api.availability.save(toRequest(weekly, dates, note));
       queryClient.setQueryData(myShiftKeys.availability(), saved);
       await queryClient.invalidateQueries({ queryKey: myShiftKeys.open() });
+      await queryClient.invalidateQueries({ queryKey: ['availability-requests'] });
       AccessibilityInfo.announceForAccessibility('Availability saved');
       if (router.canGoBack()) router.back();
       else router.replace('/shifts');
@@ -125,6 +130,23 @@ function Editor({ initial }: { initial: AvailabilityDto }) {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
+        {asked.data?.length ? (
+          <Card style={{ gap: 4, borderLeftWidth: 5, borderLeftColor: colors.zest }}>
+            <Text style={{ fontSize: 16, color: colors.ink }}>
+              {asked.data
+                .map((r) => `${r.shop.name} asked you to check this by ${dayLabel(r.dueOn)}.`)
+                .join(' ')}
+            </Text>
+            {asked.data.map((r) =>
+              r.note ? (
+                <Text key={r.id} style={{ fontSize: 15, fontStyle: 'italic', color: colors.ink }}>
+                  “{r.note}”
+                </Text>
+              ) : null,
+            )}
+            <Muted>Saving it, even if nothing's changed, lets them know you've checked.</Muted>
+          </Card>
+        ) : null}
         <View style={{ gap: 4 }}>
           <Muted>
             Admins see this when rostering and get a warning if they put you on outside it.

@@ -686,6 +686,28 @@ export const availabilityProfiles = pgTable('availability_profiles', {
 
 // ─── Chat ────────────────────────────────────────────────────────────────────
 
+/**
+ * An admin asking a shop's vendors to check their availability by a date, before planning the
+ * roster. Who was asked is worked out when it's read (people in businesses trading at the shop);
+ * someone has checked once they've saved their availability since it was sent.
+ */
+export const availabilityRequests = pgTable(
+  'availability_requests',
+  {
+    id: uuid().primaryKey(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    dueOn: day().notNull(),
+    note: text(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    /** When the day-before reminder went. */
+    remindedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index('availability_requests_shop_idx').on(t.shopId, t.createdAt)],
+);
+
 export const conversations = pgTable(
   'conversations',
   {

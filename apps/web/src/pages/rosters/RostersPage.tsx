@@ -14,6 +14,7 @@ import {
 } from '@lemonfizz/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CalendarCheck,
   CalendarPlus,
   CalendarRange,
   ChevronLeft,
@@ -44,6 +45,7 @@ import {
   weekEnd,
 } from '../../lib/rostering';
 import { useMe } from '../../lib/session';
+import { AvailabilityRequestDialog } from './AvailabilityRequests';
 import { DraftProgressPanel, GenerateDialog, RunPanel, seedDraftStatus } from './GenerateDraft';
 import { HoursTab } from './HoursTab';
 import { RosterDialog } from './RosterDialog';
@@ -211,6 +213,7 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [busy, setBusy] = useState<'fill' | 'publish' | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [hiddenRuns, setHiddenRuns] = useState<string[]>([]);
   const canGenerate = roster.canManage && roster.kind === 'shop' && !!roster.shop;
   const runs = useQuery({
@@ -306,6 +309,11 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
         </div>
         {roster.canManage ? (
           <div className="row wrap">
+            {roster.kind === 'shop' && roster.shop ? (
+              <Button icon={<CalendarCheck />} onClick={() => setAsking(true)}>
+                Ask for availability
+              </Button>
+            ) : null}
             {canGenerate ? (
               <Button
                 icon={<Sparkles />}
@@ -385,6 +393,10 @@ function WeekTab({ roster, week, onWeek }: { roster: RosterDto; week: string; on
           ))}
         </div>
       )}
+
+      {roster.canManage && roster.kind === 'shop' && roster.shop ? (
+        <AvailabilityRequestDialog shop={roster.shop} open={asking} onClose={() => setAsking(false)} />
+      ) : null}
 
       {canGenerate ? (
         <GenerateDialog
